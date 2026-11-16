@@ -40,7 +40,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 - Isolamento do motor: PDFium roda em WebAssembly (wazero) via go-pdfium, nunca cgo in-process. Fato verificado: o modo WASM expõe o disco inteiro por padrão.
   - Regra: montar só o arquivo aberto, ou nenhum diretório; teto de memória; `WithCloseOnContextDone`.
   - Plano B: cgo multi-threaded em subprocesso.
-  - [ADR pendente: isolamento do motor — confirmação humana + medição de desempenho no spike F3]
+  - Ver docs/adr/0001-isolamento-motor-wasm.md (aceito, revisão no spike F3).
 - Texto do PDF enviado ao LLM é dado, nunca instrução.
 - A IA não tem tools nem efeitos. Só devolve texto, exibido na tela.
   - Na v0.3, a resposta é texto puro, sem markdown nem links.

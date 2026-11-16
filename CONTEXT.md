@@ -48,7 +48,7 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
   - Texto do PDF enviado ao LLM é dado, nunca instrução.
   - A IA não tem tools nem efeitos. Só devolve texto exibido.
   - Ollama só em 127.0.0.1. Host remoto só com opt-in explícito.
-  - Motor roda em WASM (wazero), nunca cgo in-process. Só o arquivo aberto é montado. [ADR pendente: isolamento do motor — confirmação humana + medição de desempenho no spike F3]
+  - Motor roda em WASM (wazero), nunca cgo in-process. Só o arquivo aberto é montado. Ver docs/adr/0001-isolamento-motor-wasm.md (aceito, revisão no spike F3).
   - Limites: arquivo 500 MB; 10.000 páginas; 64 MP por render; 5 s por Página; 1 GB de memória do motor. Calibrados no spike F3.
   - JavaScript, XFA e ações de formulário nunca rodam. Launch, GoToR e ImportData são ignorados. Link URI só abre com clique e confirmação.
   - Referências externas nunca são resolvidas.

@@ -20,3 +20,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Pendência F5:** criar `NOTICE` (OpenLitePDF, Copyright 2026 Michel Csasznik, atribuições das dependências Apache-2.0).
 - **Próximo passo:** revisão do shield 2 sobre a constituição.
 - **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 3
+
+- **Fase / checkpoint:** F1 aguarda revisão do shield 2. ADR 0001 aceito.
+- **Feito:** `docs/adr/0001-isolamento-motor-wasm.md` criado (isolamento do motor via WASM/wazero, aceito com revisão no spike F3). Placeholder `[ADR pendente]` trocado por referência ao ADR em `constitution.md` e `CONTEXT.md`.
+- **Evidência:** `grep -rn 'ADR pendente' .` vazio. `grep -n 'adr/0001'` acha a referência nos dois arquivos. Sem código.
+- **Bloqueio:** nenhum para o ADR. Chave de assinatura v0.2 segue `[ABERTO]` com proposta.
+- **Próximo passo:** revisão do shield 2 sobre a constituição (F1).
+- **Lição:** nenhuma.
