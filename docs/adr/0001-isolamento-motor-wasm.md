@@ -45,13 +45,16 @@ PDFium roda em WebAssembly, no runtime wazero (pure Go), pelo modo
 O spike F3 mede:
 
 - abrir PDF de 300 páginas: meta < 1 s, com cache de compilação do wazero;
-- RSS: meta < 150 MB.
+- RSS: meta < 150 MB;
+- binário com WASM embutido: meta < 40 MB.
 
 Critérios de segurança medidos no spike F3:
 
 - (a) teste plantado com FS montado reprova;
 - (b) PDF com `/JS` não executa nada;
 - (c) `pdfium.wasm` sem V8/XFA confirmado;
-- (d) binário com WASM embutido < 40 MB.
+- (e) go-pdfium modo WASM aceita o Documento por `io.ReadSeeker` sem FS montado.
+
+Se um critério de segurança reprovar, o WASM não entra na v0.1: abrir ADR 0002 com o plano B (cgo em subprocesso) e bloquear F4 até PASS.
 
 Se a meta furar, abrir ADR 0002 avaliando o plano B.

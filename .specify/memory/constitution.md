@@ -5,7 +5,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 ## 1. Escopo
 
 - OpenLitePDF abre, lê e anota um Documento PDF local por vez, e grava a Anotação no próprio arquivo.
-- O que fica fora: edição de conteúdo, assinatura, formulário e Export entram só nas versões v0.2 e v0.3. Conversão externa (ex.: LibreOffice) entra só na v0.2, como opcional.
+- O que fica fora da v0.1: edição de conteúdo, assinatura, formulário e Export entram na v0.2. O Módulo IA entra na v0.3. Conversão externa (ex.: LibreOffice) entra só na v0.2, como opcional.
 - A v0.1 grava só no arquivo aberto, nos temporários, no backup e no cache de compilação do motor em `~/Library/Caches/OpenLitePDF/wazero` (diretório 0700). Da v0.2 em diante, o Export grava só no caminho escolhido no diálogo de salvar. O conversor externo é opcional e só é chamado se já estiver instalado.
 
 ## 2. Código
@@ -31,7 +31,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
   - timeout: 5 s por Página;
   - memória do motor: 1 GB.
   Cada limite tem fixture de negativo plantado: bomba de compressão, referência circular, página gigante, arquivo de mais de 500 MB (gerado no teste, não versionado) e PDF com mais de 10.000 páginas.
-- pdfcpu roda num subprocesso worker do próprio binário, com GOMEMLIMIT e kill no timeout. Crash do worker vira erro mostrado ao usuário. Fixture de referência circular prova que o app sobrevive.
+- pdfcpu roda num subprocesso worker do próprio binário, com GOMEMLIMIT e kill no timeout. Crash do worker vira erro mostrado ao usuário. Fixture de referência circular prova que o app sobrevive. GOMEMLIMIT é limite mole; o pai mede o RSS do worker e mata acima de 1 GB. A fixture da bomba de compressão prova o kill. O worker grava só o temporário; o rename é feito pelo pai.
   - Motivo: `recover` não pega erro fatal do runtime, e GOMEMLIMIT vale para o processo inteiro. Por isso o isolamento é por processo, não por `recover`.
 - JavaScript, XFA e ações de formulário nunca rodam. O build WASM (`pdfium.wasm`) do go-pdfium sem V8/XFA [verificar no spike F3]; o teste com `/JS` é a prova.
 - Ações Launch, GoToR e ImportData são ignoradas.

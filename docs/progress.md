@@ -39,3 +39,13 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** os três itens acima, medidos no spike F3. Chave de assinatura v0.2 segue `[ABERTO]` com proposta.
 - **Próximo passo:** shield revisão 3, só sobre o diff desta sessão.
 - **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 5
+
+- **Fase / checkpoint:** shield revisão 3 = PASS COM RESSALVAS. **F1 fechada 2026-11-16.** Próxima fase: F2 (spec + pesquisa).
+- **Feito:** ressalvas X1, X2, X3, (a), (b) e (c) aplicadas. Commit `docs(F1): apply shield review 3 caveats, close F1`. Constituição: escopo da v0.1 reescrito; worker pdfcpu com kill por RSS acima de 1 GB e rename feito pelo pai. ADR 0001: critério (e) `io.ReadSeeker` no WASM; binário < 40 MB movido para metas; plano de reprovação com ADR 0002 e bloqueio de F4. CONTEXT: backup em subdiretório por hash do caminho canônico; worker com kill por RSS.
+- **Evidência:** greps de DONE_WHEN por arquivo. Sem código.
+- **Bloqueio:** nenhum para F2. Pendências medidas no spike F3: GOMEMLIMIT e kill por RSS do worker; `io.ReadSeeker` no WASM; V8/XFA no `pdfium.wasm`; binário < 40 MB. Chave de assinatura v0.2 segue `[ABERTO]`.
+- **Pendência F5:** criar `NOTICE` (OpenLitePDF, Copyright 2026 Michel Csasznik, atribuições das dependências Apache-2.0).
+- **Próximo passo:** F2, spec + pesquisa.
+- **Lição:** nenhuma.

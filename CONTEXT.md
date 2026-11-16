@@ -27,7 +27,7 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
 ## Decisões da F0
 
 - **Motor de PDF**: PDFium via `github.com/klippa-app/go-pdfium` (MIT). Serve para render e extração de texto.
-- **Gravação de Anotação**: `github.com/pdfcpu/pdfcpu` (Apache-2.0). Roda num subprocesso worker do próprio binário, com GOMEMLIMIT e kill no timeout.
+- **Gravação de Anotação**: `github.com/pdfcpu/pdfcpu` (Apache-2.0). Roda num subprocesso worker do próprio binário, com GOMEMLIMIT (limite mole), kill no timeout e kill pelo pai acima de 1 GB de RSS.
 - **UI**: Gio ou Fyne. [ABERTO: decidir em F3 com spike].
 - **Licenças**: permissivas (MIT, BSD, Apache-2.0). AGPL e GPL proibidas. MuPDF e go-fitz foram rejeitados por licença.
 - **Roadmap**:
@@ -52,5 +52,5 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
   - Limites: arquivo 500 MB; 10.000 páginas; 64 MP por render; 5 s por Página; 1 GB de memória do motor. Calibrados no spike F3.
   - JavaScript, XFA e ações de formulário nunca rodam. Launch, GoToR e ImportData são ignorados. Link URI só abre com clique e confirmação.
   - Referências externas nunca são resolvidas.
-- **Escrita de Anotação**: atômica, por temp + rename. Antes do primeiro save da sessão, o original vai para backup em `~/Library/Application Support/OpenLitePDF/backups/` (últimos 5 por Documento).
+- **Escrita de Anotação**: atômica, por temp + rename. Antes do primeiro save da sessão, o original vai para backup em `~/Library/Application Support/OpenLitePDF/backups/`, em subdiretório pelo hash do caminho canônico (últimos 5 por subdiretório).
 - **Escrita por versão**: v0.1 grava só no arquivo aberto, nos temporários, no backup e no cache de compilação do motor. Export (v0.2) grava só no caminho escolhido no diálogo de salvar.
