@@ -17,8 +17,10 @@ PDFium roda em WebAssembly, no runtime wazero (pure Go), pelo modo
 
 ## Regras obrigatórias
 
-- Montar só o arquivo aberto, ou nenhum diretório. Fato do README do
-  go-pdfium: o modo WASM expõe o disco inteiro por padrão.
+- Nenhum diretório montado; o Documento entra por `io.ReadSeeker`. Fato do
+  README do go-pdfium: o modo WASM expõe o disco inteiro por padrão.
+- Cache de compilação do wazero em `~/Library/Caches/OpenLitePDF/wazero`
+  (diretório 0700).
 - Teto de memória para o motor.
 - `WithCloseOnContextDone` para que o timeout pare o motor.
 - Uma instância por Documento, ou reciclagem. WASM não devolve memória ao
@@ -44,5 +46,12 @@ O spike F3 mede:
 
 - abrir PDF de 300 páginas: meta < 1 s, com cache de compilação do wazero;
 - RSS: meta < 150 MB.
+
+Critérios de segurança medidos no spike F3:
+
+- (a) teste plantado com FS montado reprova;
+- (b) PDF com `/JS` não executa nada;
+- (c) `pdfium.wasm` sem V8/XFA confirmado;
+- (d) binário com WASM embutido < 40 MB.
 
 Se a meta furar, abrir ADR 0002 avaliando o plano B.

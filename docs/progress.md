@@ -25,7 +25,17 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 
 - **Fase / checkpoint:** F1 aguarda revisão do shield 2. ADR 0001 aceito.
 - **Feito:** `docs/adr/0001-isolamento-motor-wasm.md` criado (isolamento do motor via WASM/wazero, aceito com revisão no spike F3). Placeholder `[ADR pendente]` trocado por referência ao ADR em `constitution.md` e `CONTEXT.md`.
-- **Evidência:** `grep -rn 'ADR pendente' .` vazio. `grep -n 'adr/0001'` acha a referência nos dois arquivos. Sem código.
+- **Evidência:** sem `ADR pendente` em constitution.md e CONTEXT.md (restam só menções históricas neste arquivo). `grep -n 'adr/0001'` acha a referência nos dois arquivos. Sem código.
 - **Bloqueio:** nenhum para o ADR. Chave de assinatura v0.2 segue `[ABERTO]` com proposta.
 - **Próximo passo:** revisão do shield 2 sobre a constituição (F1).
+- **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 4
+
+- **Fase / checkpoint:** F1 em revisão. Shield revisão 2 = BLOQUEANTE (1 alta N1; médias N2-N5; baixas N6-N7). Achados aplicados. Aguarda shield revisão 3 (só o diff).
+- **Feito:** commit `docs(F1): apply shield review 2 findings`. pdfcpu passa a rodar em subprocesso worker, com GOMEMLIMIT e kill no timeout (N1). Cache de compilação do motor em `~/Library/Caches/OpenLitePDF/wazero` (N2). Nenhum diretório montado no wazero; Documento entra por `io.ReadSeeker` (N3). Fixture de `/JS` com build WASM sem V8/XFA marcado para verificar no spike F3 (N4). Aviso de assinatura invalidada antes de gravar (N5). Backup em subdiretório por hash do caminho canônico (N6). Fixtures de arquivo > 500 MB e > 10.000 páginas (N7). ADR ganhou critérios de segurança (a)-(d). Chave de idempotência agora decidida no `plan.md` da feature de Anotação.
+- **Evidência:** `git log --oneline -1` mostra o commit. Sem código.
+- **Itens não medidos para F3:** pdfcpu aceita `context`? `pdfium.wasm` sem V8/XFA? binário < 40 MB com WASM embutido?
+- **Bloqueio:** os três itens acima, medidos no spike F3. Chave de assinatura v0.2 segue `[ABERTO]` com proposta.
+- **Próximo passo:** shield revisão 3, só sobre o diff desta sessão.
 - **Lição:** nenhuma.
