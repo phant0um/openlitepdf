@@ -75,3 +75,51 @@ Fixture nova: `spike/pdfcpu/testdata/bomb-objstm.pdf` (1,57 MB; `cmd/genhostile`
 
 - A13 e A14: não tocados.
 - Bug de `child_status` no worker: registrado, não corrigido.
+
+## A13 (bounded)
+
+**Veredito A13: CONFIRMADA (com escopo).** Sob sandbox que mata o processo no primeiro `file-read-data` fora da allowlist, `testdata/extref.pdf` passou limpo: pdfcpu (parse+validate), pdfcpu `AddAnnotationsAsIncrement` e PDFium WASM (render pág. 1 com `FPDF_RENDER_FLAG_ANNOT`) terminaram sem SIGKILL. Nenhuma tentativa de ler `/tmp/olp-extref-target.pdf` (GoToR), `/usr/bin/true` (Launch), `/etc/hosts` (URI file://) ou fonte externa. Escopo: só leitura de conteúdo (`file-read-data`); `stat`/metadata não é detectado.
+
+**Achado lateral:** pdfcpu, por padrão, lê/cria `~/Library/Application Support/pdfcpu/config.yml` (panic se não consegue). O probe usa `model.ConfigPath = "disable"`; o worker de produção deve fazer o mesmo.
+
+**Método de detecção (AC6.8, sem root):** o perfil usa `(deny file-read-data (with send-signal SIGKILL) ...)`. O pai testa `WaitStatus.Signaled() && Signal()==SIGKILL`. Descartados, medidos: `(deny ... (with report))` é rejeitado por `sandbox-exec` (exit 65); deny não aparece em `log show` sem root (testado com `cat /etc/passwd` negado: `cat` recebeu EPERM, log vazio); `fs_usage` exige root; `DYLD_INSERT_LIBRARIES` não serve para binário Go. `file-read*` inteiro mata o runtime Go no `stat` de componentes de caminho (exit 137 já no start), por isso o escopo é `file-read-data`. Pegadinha: literal precisa do caminho real (`/private/etc/passwd`); `/etc/passwd` não casa (symlink) e o `cat` leu o arquivo.
+
+**Perfil final (literal, gerado por `sandboxProfile`):**
+```
+(version 1)
+(allow default)
+(deny file-read-data (with send-signal SIGKILL)
+  (require-not
+    (require-any
+      (literal "<executável do probe>")
+      (subpath "/private/tmp/olp-work-<rand>")   ; cópia da entrada
+      (subpath "/usr/lib")
+      (subpath "/System/Library/Frameworks")
+      (subpath "/System/Library/PrivateFrameworks")
+      (subpath "/System/Volumes/Preboot/Cryptexes")
+      (subpath "/private/var/db")
+      (subpath "/private/var/folders")
+      (subpath "/dev")
+      (literal "/")
+    )
+  )
+)
+```
+`/private/var/db` e `/private/var/folders` são ambos necessários (bisseção: sozinho nenhum basta). Ficam permitidos, mas não contêm os alvos do fixture.
+
+**Saídas literais** (`go build -o $TMPDIR/pp ./cmd/probe; pp extref <pdf> [--plant]`, `sandbox_profile_out` omitido):
+```
+basic.pdf:
+{"child_exit_err":"","child_ms":1252.78,"child_out":"{\"cmd\":\"extref-inner\",\"pdfcpu_err\":\"\",\"pdfcpu_increment_err\":\"\",\"pdfcpu_ok\":true,\"pdfium_render_err\":\"\"}","cmd":"extref","killed_by_sandbox":false,"plant":false,"verdict":"PASS_CLEAN"}
+extref.pdf:
+{"child_exit_err":"","child_ms":1225.296,"child_out":"{\"cmd\":\"extref-inner\",\"pdfcpu_err\":\"\",\"pdfcpu_increment_err\":\"\",\"pdfcpu_ok\":true,\"pdfium_render_err\":\"\"}","cmd":"extref","killed_by_sandbox":false,"plant":false,"verdict":"PASS_CLEAN"}
+extref.pdf --plant:
+{"child_exit_err":"signal: killed","child_ms":1249.5,"child_out":"","cmd":"extref","killed_by_sandbox":true,"plant":true,"verdict":"PLANT_DETECTED(ok)"}
+```
+O plant morre após ~1,25 s (depois de todo o trabalho), logo o negativo é pego no ponto da leitura plantada e não no start. Antes do ajuste de perfil, todo caso morria em ~8 ms: esse resultado seria falso verde para o plant, e o passo clean o desmascara.
+
+**Recomendação AC6.8:**
+- Prefira allowlist (usada aqui): detecta qualquer leitura de conteúdo nova, não só os alvos do fixture. Custo: lista dependente do SO/runtime (revalidar a cada versão de macOS ou Go). Denylist só provaria os alvos conhecidos.
+- Gate = clean sem SIGKILL + plant com SIGKILL, nos mesmos binário e perfil. Os dois lados são obrigatórios.
+- `sandbox-exec` é deprecated pela Apple, sem garantia de estabilidade do SBPL. Serve como teste/gate de dev em macOS. Para produção, usar App Sandbox (entitlements) no worker empacotado; não depender de `sandbox-exec`. Em Linux, o equivalente seria seccomp/Landlock (não testado aqui).
+- Limite: A13 vale para este fixture e esta versão de pdfcpu/go-pdfium; metadata (`stat`) e rede (`(allow default)` não nega rede) não foram cobertos.

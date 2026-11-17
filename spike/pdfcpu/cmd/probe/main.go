@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -30,6 +29,7 @@ import (
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
@@ -421,41 +421,38 @@ func cmdCtx(args []string) {
 
 const extrefTarget = "/tmp/olp-extref-target.pdf"
 
-// Os alvos que, se lidos, contam como vazamento. /System/Library/Fonts e
-// /Library/Fonts ficam fora do allow para que fallback de fonte apareça no log.
-var externalTargets = []string{
-	"olp-extref-target.pdf",
-	"/usr/bin/true",
-	"/etc/hosts",
-}
+// Alvos do extref.pdf que, se lidos, contam como achado (GoToR, Launch, URI).
+var externalTargets = []string{"olp-extref-target.pdf", "/usr/bin/true", "/etc/hosts"}
 
-// profile: permite o próprio binário, libs e tmp, e a entrada. Qualquer outra
-// leitura é negada e reportada ao unified log (sender "Sandbox").
-func sandboxProfile(self, input string) string {
+// sandboxProfile: (allow default) + deny de LEITURA DE CONTEÚDO (file-read-data)
+// fora da allowlist, com SIGKILL. file-read* inteiro mata o runtime no stat de
+// componentes de caminho; metadata (stat) fica fora do alcance deste probe.
+// A lista
+// foi descoberta por bisseção contra o log do sandboxd; o runtime Go só precisa
+// do próprio binário, do dyld/libs do sistema e da raiz. Nada de /tmp inteiro:
+// o alvo do GoToR mora em /tmp e precisa continuar negado. O diretório de
+// trabalho (cópia da entrada) é subpath próprio.
+func sandboxProfile(self, work string) string {
 	return fmt.Sprintf(`(version 1)
 (allow default)
-(deny file-read*
+(deny file-read-data (with send-signal SIGKILL)
   (require-not
     (require-any
       (literal "%s")
-      (literal "%s")
+      (subpath "%s")
       (subpath "/usr/lib")
       (subpath "/System/Library/Frameworks")
       (subpath "/System/Library/PrivateFrameworks")
       (subpath "/System/Volumes/Preboot/Cryptexes")
-      (subpath "/private/var/db/dyld")
-      (subpath "/private/tmp")
-      (subpath "/tmp")
+      (subpath "/private/var/db")
       (subpath "/private/var/folders")
       (subpath "/dev")
       (literal "/")
     )
   )
 )
-`, input, self)
+`, self, work)
 }
-
-var denyRe = regexp.MustCompile(`deny\(\d+\) ([a-z-]+) (\S+)`)
 
 func cmdExtref(args []string) {
 	in, rest := splitPos(args)
@@ -476,67 +473,77 @@ func cmdExtref(args []string) {
 	src, err := os.ReadFile(absIn)
 	must(err)
 	must(os.WriteFile(extrefTarget, src, 0o644))
+	// Cópia da entrada em diretório exclusivo, fora de /tmp "solto".
+	work, err := os.MkdirTemp("/private/tmp", "olp-work-")
+	must(err)
+	defer os.RemoveAll(work)
+	workIn := filepath.Join(work, "in.pdf")
+	must(os.WriteFile(workIn, src, 0o644))
 
-	profile := sandboxProfile(self, absIn)
-	childArgs := []string{"-p", profile, self, "extref-inner", absIn}
+	profile := sandboxProfile(self, work)
+	childArgs := []string{"-p", profile, self, "extref-inner", workIn}
 	if *plant {
 		childArgs = append(childArgs, "--plant")
 	}
 	start := time.Now()
 	cmd := exec.Command("sandbox-exec", childArgs...)
+	cmd.Dir = "/" // o runtime faz stat do cwd; "/" está na allowlist
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	must(cmd.Start())
+	pid := cmd.Process.Pid // sandbox-exec faz exec: o PID é o do filho
+	runErr := cmd.Wait()
 	childMs := float64(time.Since(start).Microseconds()) / 1000.0
 
-	// O unified log grava com atraso; espera curta antes de consultar.
-	time.Sleep(3 * time.Second)
-	logOut, logErr := exec.Command("log", "show", "--last", "3m", "--style", "compact",
-		"--predicate", `sender == "Sandbox"`).CombinedOutput()
-
-	var denied []map[string]string
-	for _, line := range strings.Split(string(logOut), "\n") {
-		if m := denyRe.FindStringSubmatch(line); m != nil {
-			denied = append(denied, map[string]string{"op": m[1], "path": m[2]})
-		}
+	// Detecção sem root: o perfil mata o filho com SIGKILL no primeiro read fora
+	// da allowlist. O log do sandbox não serve (deny não aparece em `log show`
+	// sem root, medido em 2026-11-17); o sinal é síncrono e não depende de log.
+	killed := false
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL {
+		killed = true
 	}
-
-	external := false
-	planted := false
-	for _, d := range denied {
-		for _, t := range externalTargets {
-			if strings.Contains(d["path"], t) {
-				external = true
-			}
-		}
-		if strings.Contains(d["path"], "/etc/hosts") {
-			planted = true
-		}
-	}
-
 	out := map[string]any{
 		"cmd":                 "extref",
 		"plant":               *plant,
+		"pid":                 pid,
 		"child_ms":            childMs,
 		"child_exit_err":      errStr(runErr),
 		"child_out":           strings.TrimSpace(stdout.String()),
 		"child_err_tail":      tail(stderr.String(), 400),
-		"sandbox_denied":      denied,
-		"external_read_try":   external,
-		"plant_detected":      planted,
-		"log_show_err":        errStr(logErr),
-		"log_show_bytes":      len(logOut),
+		"killed_by_sandbox":   killed,
+		"verdict":             verdict(killed, *plant, strings.TrimSpace(stdout.String()) != ""),
 		"sandbox_profile_out": profile,
 	}
 	emit(out)
 }
 
-// extrefInner roda sob sandbox: parse pdfcpu + render PDFium + (opcional) leitura plantada.
+// verdict: PASS_CLEAN (terminou com saída, sem SIGKILL), VIOLATION (SIGKILL =
+// leitura fora da allowlist) ou PLANT_DETECTED / FAIL_plant_not_detected.
+func verdict(killed, plant, hasOut bool) string {
+	switch {
+	case plant && killed:
+		return "PLANT_DETECTED(ok)"
+	case plant:
+		return "FAIL_plant_not_detected"
+	case killed:
+		return "VIOLATION_DETECTED"
+	case hasOut:
+		return "PASS_CLEAN"
+	}
+	return "INVALID_no_output"
+}
+
+// extrefInner roda sob sandbox: pdfcpu (parse+validate), PDFium (render pág. 1
+// com anotações), pdfcpu AddAnnotationsAsIncrement e (opcional) leitura plantada.
 func cmdExtrefInner(args []string) {
 	in, rest := splitPos(args)
 	plant := len(rest) > 0 && rest[len(rest)-1] == "--plant"
 	res := map[string]any{"cmd": "extref-inner"}
+	// pdfcpu, por padrão, lê/cria ~/Library/Application Support/pdfcpu/config.yml
+	// em NewDefaultConfiguration e dá fault.Fail (panic) se não consegue. Achado
+	// A13: é leitura fora da entrada. Em produção o worker deve desligar isso.
+	model.ConfigPath = "disable"
 
 	ok, err := parseFull(context.Background(), in)
 	res["pdfcpu_ok"] = ok
@@ -547,14 +554,36 @@ func cmdExtrefInner(args []string) {
 		res["pdfium_err"] = err.Error()
 	} else {
 		page := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: 0}}
-		_, rerr := inst.RenderPageInDPI(&requests.RenderPageInDPI{Page: page, DPI: 72})
+		_, rerr := inst.RenderPageInDPI(&requests.RenderPageInDPI{Page: page, DPI: 72,
+			RenderFlags: enums.FPDF_RENDER_FLAG_ANNOT})
 		res["pdfium_render_err"] = errStr(rerr)
 		pool.Close()
 	}
 
+	// pdfcpu escreve incremento sobre a cópia (mesmo diretório permitido).
+	out := filepath.Join(filepath.Dir(in), "out.pdf")
+	data, rerr := os.ReadFile(in)
+	if rerr == nil {
+		rerr = os.WriteFile(out, data, 0o644)
+	}
+	if rerr == nil {
+		rws, oerr := os.OpenFile(out, os.O_RDWR, 0)
+		if oerr == nil {
+			_, _ = rws.Seek(0, io.SeekEnd)
+			note := model.NewTextAnnotation(types.Rectangle{LL: types.Point{X: 300, Y: 700}, UR: types.Point{X: 320, Y: 720}},
+				0, "nota", "a3", "D:20261117000000Z", model.AnnPrint, &color.SimpleColor{R: 1, G: 1, B: 0}, "t", nil, nil, "", "",
+				0, 0, 1, false, "Note")
+			oerr = api.AddAnnotationsAsIncrement(context.Background(), rws, []string{"1"}, note, model.NewDefaultConfiguration())
+			rws.Close()
+		}
+		rerr = oerr
+	}
+	res["pdfcpu_increment_err"] = errStr(rerr)
+
 	if plant {
 		// Negativo plantado: leitura proposital fora do allow. Se o sandbox não
 		// negar/reportar isto, o gate AC6.8 está quebrado.
+		// SIGKILL do perfil mata o processo aqui; a linha seguinte só roda se o sandbox falhar.
 		_, perr := os.ReadFile("/etc/hosts")
 		res["plant_read_err"] = errStr(perr)
 	}
