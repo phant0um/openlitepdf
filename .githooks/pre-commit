@@ -31,9 +31,10 @@ done <<EOF
 $staged
 EOF
 
-# gitleaks usa o go.mod do repo: a ferramenta vem da diretiva tool, sem install global.
+# gitleaks vem do módulo tools/gitleaks (grafo próprio, fora do go.mod do produto), sem install
+# global. O -modfile aponta para ele; sem isso a ferramenta resolveria no go.mod principal.
 # --redact: o segredo achado nunca aparece no terminal nem no log do commit.
-if ! go tool gitleaks git --pre-commit --staged --redact --no-banner; then
+if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged --redact --no-banner; then
 	echo "pre-commit: gitleaks reprova o commit (achado ou erro da ferramenta)"
 	fail=1
 fi

@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -15,10 +15,18 @@ test:
 vet:
 	$(GO) vet ./...
 
-# `go tool` executa a versão fixada no go.mod (directive tool), e não um binário
-# no PATH. Assim o lint é o mesmo em todo clone e não exige install global.
+# Ferramentas ficam em módulos próprios (tools/<nome>/go.mod), não na diretiva `tool` do
+# go.mod principal. Motivo: todo módulo que entra no grafo MVS do produto herda as versões
+# que as ferramentas pinam. golangci-lint e gitleaks trazem ~250 deps em conflito (gitleaks
+# fixa wazero v1.9.0 via go-re2; o produto vai precisar de wazero v1.12.0). Cada módulo de
+# ferramenta tem o próprio grafo, então nenhuma versão vaza para o binário.
+# `go tool -modfile=` executa a versão fixada no módulo indicado, sem install global.
+GOLANGCI := $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
+GITLEAKS := $(GO) tool -modfile=tools/gitleaks/go.mod gitleaks
+
+# Lint do código. O binário vem do tools/golangci-lint/go.mod, o mesmo em todo clone.
 lint:
-	$(GO) tool golangci-lint run ./...
+	$(GOLANGCI) run ./...
 
 # Negativo plantado: o gate só vale se reprovar um import proibido de verdade.
 # O arquivo é criado, o lint roda e um trap o apaga mesmo se algo falhar no meio.
@@ -26,7 +34,7 @@ lint:
 lint-negative:
 	@trap 'rm -f internal/domain/zz_planted.go' EXIT; \
 	printf 'package domain\n\nimport "os"\n\nvar _ = os.Args\n' > internal/domain/zz_planted.go; \
-	out=$$($(GO) tool golangci-lint run ./internal/domain/... 2>&1); code=$$?; \
+	out=$$($(GOLANGCI) run ./internal/domain/... 2>&1); code=$$?; \
 	echo "$$out"; \
 	if [ $$code -eq 0 ]; then echo "lint-negative: FALHA, lint passou com import proibido"; exit 1; fi; \
 	if ! echo "$$out" | grep -q "import 'os'.*(depguard)"; then echo "lint-negative: FALHA, reprovou mas não pelo depguard de 'os'"; exit 1; fi; \
@@ -81,13 +89,24 @@ hooks-negative:
 
 # Varre o histórico inteiro com gitleaks. --redact impede que o segredo achado vá para o log.
 gitleaks:
-	$(GO) tool gitleaks git --redact --no-banner .
+	$(GITLEAKS) git --redact --no-banner .
 
-# actionlint vive num módulo de ferramenta próprio (tools/actionlint/go.mod), não no go.mod
-# principal. Motivo: golangci-lint pina gosec, que exige go.yaml.in/yaml/v4 rc.6, enquanto
-# actionlint exige rc.3. Os dois não cabem no mesmo grafo de módulos (MVS escolhe rc.6 e o
-# actionlint não compila). Um modfile separado isola os dois grafos. Continua sendo diretiva
-# `tool` (sem install global); só o arquivo de módulo muda, via `-modfile`.
+# Gate de isolamento: o go.mod principal não pode ter diretiva `tool`. Se tiver, a ferramenta
+# volta para o grafo MVS do produto e as versões dela voltam a vazar. Ver o comentário de
+# GOLANGCI acima. O script aceita o caminho do go.mod, e o negativo usa isso.
+tools-isolated:
+	@sh scripts/tools-isolated.sh
+
+# Negativo plantado: copia o go.mod para temp, põe uma linha `tool` e roda o gate sobre a cópia.
+# Tem que reprovar com a mensagem do gate. Antes, o controle: o go.mod real tem de passar.
+tools-isolated-negative:
+	@sh scripts/tools-isolated-negative.sh
+
+# actionlint vive num módulo de ferramenta próprio (tools/actionlint/go.mod), pelo mesmo
+# motivo do GOLANGCI acima: no grafo MVS do produto ele conflitaria com as outras ferramentas
+# (golangci-lint pina gosec, que exige go.yaml.in/yaml/v4 rc.6, enquanto actionlint exige
+# rc.3, e o MVS escolhe rc.6 e o actionlint não compila). Continua sendo `go tool` sem install
+# global; só o arquivo de módulo muda, via `-modfile`.
 ACTIONLINT := $(GO) tool -modfile=tools/actionlint/go.mod actionlint
 
 # Lint dos workflows: actionlint valida sintaxe; o check próprio exige pin por SHA e permissions.
@@ -150,4 +169,4 @@ fixtures-test:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative

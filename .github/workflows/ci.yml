@@ -33,6 +33,10 @@ jobs:
         run: |
           go mod download
           go mod verify
+          # Cada ferramenta tem go.mod e go.sum próprios (tools/<nome>/). Verificar só o do
+          # produto deixaria o hash de uma ferramenta sem conferência; o -modfile não serve aqui,
+          # por isso o cd: go mod verify trabalha no módulo do diretório atual.
+          for d in tools/*/; do (cd "$d" && go mod verify) || exit 1; done
       - name: Gates (make ci)
         run: make ci
       - name: Segredo no histórico (gitleaks)

@@ -15,9 +15,11 @@ git config user.email negativo@localhost
 git config commit.gpgsign false
 # Hook apontado do repo real: o teste exercita o .githooks/pre-commit de verdade, não uma cópia.
 git config core.hooksPath "$root/.githooks"
-# O hook chama `go tool gitleaks`, que lê o go.mod do repo onde roda. Copiar go.mod e go.sum
-# faz a ferramenta resolver a mesma versão pinada, sem install global.
+# O hook chama `go tool -modfile=tools/gitleaks/go.mod gitleaks`: o módulo da ferramenta tem
+# de estar no repo temporário, senão o go não acha o modfile e o hook quebra antes do gitleaks.
+# Copiar go.mod, go.sum e o módulo da ferramenta faz a versão pinada resolver, sem install global.
 cp "$root/go.mod" "$root/go.sum" .
+mkdir tools && cp -R "$root/tools/gitleaks" tools/
 
 # Controle positivo: código limpo tem de passar. Sem ele, um hook quebrado que reprova
 # tudo faria os dois negativos abaixo parecerem válidos.
