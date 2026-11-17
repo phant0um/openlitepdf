@@ -8,15 +8,15 @@ Fase 0 — Spike: concluída na F3 (docs/spike/).
 
 ## Fase 1 — Esqueleto (F5)
 
-- [ ] T001 → none. go.mod `openlitepdf`, deps fixadas (x/text direta), go.sum. go.mod. AC: constitution §2.
-- [ ] T002 → T001. Makefile `test vet lint build integration perf size app`. Makefile.
-- [ ] T003 → T001. golangci com depguard; negativo plantado. .golangci.yml.
+- [x] T001 → none. go.mod `openlitepdf`, deps fixadas (x/text direta), go.sum. go.mod. AC: constitution §2.
+- [x] T002 → T001. Makefile `test vet lint build integration perf size app`. Makefile.
+- [x] T003 → T001. golangci com depguard; negativo plantado. .golangci.yml.
 - [ ] T004 → T002, T003. Pre-commit e CI com permissions mínimas, lockfile; negativos plantados. .pre-commit-config.yaml, .github/workflows/ci.yml.
 - [ ] T005 → T001. NOTICE gerado por `go-licenses` (versão fixada) + componentes do `pdfium.wasm` + NOTICE do wazero; negativo plantado: dependência sem atribuição reprova. NOTICE, Makefile (`make notice`).
 - [ ] T006 → T001. Gerador de fixtures determinísticas (sem goldens), incluindo `hostile-hidden-dup.pdf` e `actions.pdf` com a lista do AC6.6, `hidden-dup-oc.pdf` (`/OC` OFF) e `hidden-dup-ap.pdf` (`/AP` vazio). testdata/gen/. AC: AC4.15, AC6.1, AC6.6, AC6.8.
 - [ ] T007 → T006. Fixtures assinadas `signed.pdf` e `signed-v13.pdf` em módulo separado; conferir licença do gerador antes de usar; verificador de ByteRange (prefixo original e messageDigest). testdata/gen/. AC: AC4.6, AC4.10.
 - [ ] T008 [P] → none. HUMANO: anotar `annots-preview.pdf` no Preview.app; versionar com SHA-256 e procedência; contar `%%EOF` (A10). testdata/. AC: AC5.1.
-- [ ] T009 → T002. Gate `make size` com negativo plantado. Makefile. AC: AC1.5.
+- [x] T009 → T002. Gate `make size` com negativo plantado. Makefile. AC: AC1.5.
 
 Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negativo plantado.
 
