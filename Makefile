@@ -6,7 +6,7 @@ BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
 	hooks hooks-negative gitleaks gitleaks-config gitleaks-config-negative gitleaks-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
-	fixtures fixtures-check fixtures-negative fixtures-test
+	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -183,7 +183,34 @@ fixtures-test:
 	@out=$$(gofmt -l testdata/gen); if [ -n "$$out" ]; then echo "$$out"; echo "fixtures-test: FALHA, gofmt"; exit 1; fi
 	$(GO) -C testdata/gen test ./...
 
+# Fixtures assinadas (T007). O gerador é outro módulo (testdata/gen/signed) porque o pdfsign
+# não pode entrar no grafo do produto nem no do T006. Fora do ci para regenerar: a assinatura
+# CMS não é determinística, então regenerar muda o sha256 e o PROVENANCE tem de ser atualizado.
+SIGNED_BASE := $(FIXTURES_DIR)/basic.pdf
+
+signed-fixtures:
+	$(GO) -C testdata/gen/signed run . -base $(SIGNED_BASE) -out $(FIXTURES_DIR)
+
+# Verificador de ByteRange sobre os dois PDFs commitados, mais o sha256 contra o PROVENANCE.
+signed-check:
+	$(GO) run ./internal/testutil/byterange/cmd/verify -provenance $(FIXTURES_DIR)/signed.PROVENANCE.md $(FIXTURES_DIR)/signed.pdf $(FIXTURES_DIR)/signed-v13.pdf
+
+# Negativo plantado: troca 1 byte do trecho coberto de uma cópia. Sem -provenance, para o erro
+# ser só do digest e não do sha256. Tem que reprovar com "messageDigest".
+signed-negative:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp $(FIXTURES_DIR)/signed.pdf "$$tmp"/ || exit 1; \
+	alvo="$$tmp/signed.pdf"; \
+	b=$$(od -An -tu1 -j 20 -N 1 "$$alvo" | tr -d ' '); \
+	novo=$$(( (b + 1) % 256 )); \
+	printf "\\$$(printf '%03o' $$novo)" | dd of="$$alvo" bs=1 seek=20 count=1 conv=notrunc 2>/dev/null; \
+	out=$$($(GO) run ./internal/testutil/byterange/cmd/verify "$$alvo" 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "signed-negative: FALHA, verificador passou com 1 byte alterado"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "byterange: FALHA.*messageDigest"; then echo "signed-negative: FALHA, reprovou sem o erro de messageDigest"; exit 1; fi; \
+	echo "signed-negative: ok (verificador reprovou 1 byte alterado por messageDigest)"
+
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative

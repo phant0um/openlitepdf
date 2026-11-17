@@ -61,7 +61,12 @@ func conferir(dir string) int {
 	// Glob devolve em ordem lexicográfica, então a saída é estável.
 	sobrando, _ := filepath.Glob(filepath.Join(dir, "*.pdf"))
 	for _, p := range sobrando {
-		if !esperados[filepath.Base(p)] {
+		// As assinadas (T007) ficam no mesmo diretório, mas não são geradas aqui: a assinatura
+		// não é determinística. Têm gate próprio (make signed-check) e PROVENANCE.
+		if esperados[filepath.Base(p)] || ehAssinada(filepath.Base(p)) {
+			continue
+		}
+		{
 			fmt.Printf("fixtures-check: FALHA, %s não é gerado por testdata/gen\n", filepath.Base(p))
 			falhas++
 		}
@@ -71,4 +76,10 @@ func conferir(dir string) int {
 	}
 	fmt.Printf("fixtures-check: ok (%d fixtures, byte a byte)\n", len(fixtures))
 	return 0
+}
+
+// ehAssinada reconhece as fixtures do T007 pelo nome exato, não por prefixo, para que um PDF
+// novo com nome parecido continue caindo na reprovação de "não é gerado".
+func ehAssinada(nome string) bool {
+	return nome == "signed.pdf" || nome == "signed-v13.pdf"
 }
