@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks gitleaks-config gitleaks-config-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -88,8 +88,19 @@ hooks-negative:
 	@sh scripts/hooks-negative.sh
 
 # Varre o histórico inteiro com gitleaks. --redact impede que o segredo achado vá para o log.
-gitleaks:
-	$(GITLEAKS) git --redact --no-banner .
+# `--ignore-gitleaks-allow` ignora o comentário `gitleaks:allow` na linha: sem ele, quem
+# commita um segredo só põe o comentário e o gate cala. A flag é persistente no root do
+# gitleaks v8.30.1 (cmd/root.go), vale para `git` e `--pre-commit`.
+gitleaks: gitleaks-config
+	$(GITLEAKS) git --redact --no-banner --ignore-gitleaks-allow .
+
+# Gate de bypass: sem .gitleaksignore e sem .gitleaks.toml no repo. Ver scripts/gitleaks-config.sh.
+gitleaks-config:
+	@sh scripts/gitleaks-config.sh
+
+# Negativo plantado: arquivo de bypass num diretório temporário tem de reprovar o gate.
+gitleaks-config-negative:
+	@sh scripts/gitleaks-config-negative.sh
 
 # Gate de isolamento: o go.mod principal não pode ter diretiva `tool`. Se tiver, a ferramenta
 # volta para o grafo MVS do produto e as versões dela voltam a vazar. Ver o comentário de
@@ -169,4 +180,4 @@ fixtures-test:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative

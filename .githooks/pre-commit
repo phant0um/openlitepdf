@@ -34,7 +34,8 @@ EOF
 # gitleaks vem do módulo tools/gitleaks (grafo próprio, fora do go.mod do produto), sem install
 # global. O -modfile aponta para ele; sem isso a ferramenta resolveria no go.mod principal.
 # --redact: o segredo achado nunca aparece no terminal nem no log do commit.
-if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged --redact --no-banner; then
+# --ignore-gitleaks-allow: sem ele, um `gitleaks:allow` na linha do segredo passaria o commit.
+if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged --redact --no-banner --ignore-gitleaks-allow; then
 	echo "pre-commit: gitleaks reprova o commit (achado ou erro da ferramenta)"
 	fail=1
 fi
