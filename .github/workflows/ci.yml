@@ -1,0 +1,42 @@
+# CI do OpenLitePDF. Roda em macOS porque o produto é só macOS: o build usa cgo e a
+# confinação do worker usa sandbox-exec, que não existe em Linux.
+name: ci
+
+# Permissão mínima no topo: só leitura do repo. Sem isto o GITHUB_TOKEN herda escrita por
+# padrão, e um passo comprometido poderia alterar o repo. Não adicione nada além disto.
+permissions:
+  contents: read
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: macos-latest
+    env:
+      # -mod=readonly: o go.sum é a trava de versões. Se faltar entrada, o build falha
+      # em vez de reescrever go.mod e aceitar uma dependência sem revisão.
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Sem credencial gravada no .git: o job não faz push, então nenhum passo precisa do token.
+          persist-credentials: false
+          # Histórico inteiro: o gitleaks varre todos os commits, não só o último.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # A versão do Go vem do go.mod: uma só fonte de verdade para dev e CI.
+          go-version-file: go.mod
+      - name: Baixar e verificar dependências
+        run: |
+          go mod download
+          go mod verify
+      - name: Gates (make ci)
+        run: make ci
+      - name: Segredo no histórico (gitleaks)
+        run: make gitleaks
+      - name: gofmt
+        # gofmt -l não reprova sozinho; o test -z transforma qualquer saída em falha.
+        run: test -z "$(gofmt -l .)"

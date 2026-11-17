@@ -4,7 +4,8 @@
 GO ?= go
 BIN := bin/openlitepdf
 
-.PHONY: test vet lint lint-negative build integration perf size size-negative app ci
+.PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
+	hooks hooks-negative gitleaks workflow-lint workflow-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -66,5 +67,38 @@ app:
 	@echo "T080"
 	@exit 1
 
+# Hook pre-commit versionado em `.githooks/`. `core.hooksPath` aponta o git para lá.
+# Config LOCAL do repo (sem --global): só este clone muda, e o hook fica no histórico.
+hooks:
+	git config core.hooksPath .githooks
+	@echo "hooks: core.hooksPath = .githooks (local ao repo)"
+
+# Negativo plantado do hook: repo temporário fora da árvore, controle positivo e dois
+# negativos (gofmt e gitleaks). O script explica por que o controle vem primeiro.
+hooks-negative:
+	@sh scripts/hooks-negative.sh
+
+# Varre o histórico inteiro com gitleaks. --redact impede que o segredo achado vá para o log.
+gitleaks:
+	$(GO) tool gitleaks git --redact --no-banner .
+
+# actionlint vive num módulo de ferramenta próprio (tools/actionlint/go.mod), não no go.mod
+# principal. Motivo: golangci-lint pina gosec, que exige go.yaml.in/yaml/v4 rc.6, enquanto
+# actionlint exige rc.3. Os dois não cabem no mesmo grafo de módulos (MVS escolhe rc.6 e o
+# actionlint não compila). Um modfile separado isola os dois grafos. Continua sendo diretiva
+# `tool` (sem install global); só o arquivo de módulo muda, via `-modfile`.
+ACTIONLINT := $(GO) tool -modfile=tools/actionlint/go.mod actionlint
+
+# Lint dos workflows: actionlint valida sintaxe; o check próprio exige pin por SHA e permissions.
+workflow-lint:
+	$(ACTIONLINT)
+	@sh scripts/check-workflow.sh
+
+# Negativo plantado do check: troca SHA por tag e remove permissions; cada um precisa reprovar.
+workflow-negative:
+	@sh scripts/workflow-negative.sh
+
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
-ci: vet lint lint-negative test build size size-negative
+# gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
+# pega segredo que já foi commitado antes do hook existir.
+ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Hook pre-commit do OpenLitePDF. Ativado por `make hooks` (core.hooksPath local).
+# POSIX sh e não bash: o hook roda em qualquer clone sem depender de shell específico.
+# Falha fechada: achado, erro de ferramenta ou gofmt pendente reprova o commit.
+set -eu
+
+# Os caminhos abaixo são relativos à raiz do repo; o git não garante o cwd do hook.
+cd "$(git rev-parse --show-toplevel)"
+
+fail=0
+
+# Lista só o que vai para o commit (ACM: adicionado, copiado, modificado). Remoção não tem o que formatar.
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+
+while IFS= read -r f; do
+	case "$f" in
+	*.go) ;;
+	*) continue ;;
+	esac
+	# Lê o blob do índice e não o arquivo da árvore de trabalho: uma mudança não staged não
+	# pode mascarar um erro de formatação que vai de fato para o commit.
+	blob=$(git show ":$f")
+	# gofmt -l com stdin imprime "<standard input>" quando o blob não está formatado.
+	# Ele devolve 2 em erro de sintaxe, e o set -e derruba o hook; falha fechada.
+	out=$(printf '%s\n' "$blob" | gofmt -l)
+	if [ -n "$out" ]; then
+		echo "pre-commit: gofmt reprova $f (rode: gofmt -w $f)"
+		fail=1
+	fi
+done <<EOF
+$staged
+EOF
+
+# gitleaks usa o go.mod do repo: a ferramenta vem da diretiva tool, sem install global.
+# --redact: o segredo achado nunca aparece no terminal nem no log do commit.
+if ! go tool gitleaks git --pre-commit --staged --redact --no-banner; then
+	echo "pre-commit: gitleaks reprova o commit (achado ou erro da ferramenta)"
+	fail=1
+fi
+
+exit "$fail"
