@@ -22,7 +22,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	switch args[0] {
 	case "--version":
-		fmt.Fprintln(stdout, "openlitepdf "+version)
+		// Erro de escrita em stdout é ignorado de propósito: sem terminal
+		// para reportar a falha, retornar erro só mudaria o exit code.
+		_, _ = fmt.Fprintln(stdout, "openlitepdf "+version)
 		return 0
 	default:
 		// Subcomando desconhecido é uso inválido (exit 2, ADR da CLI), não
@@ -33,5 +35,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "uso: openlitepdf --version")
+	// Mesmo motivo do --version: falha de escrita não muda o exit code de uso inválido.
+	_, _ = fmt.Fprintln(w, "uso: openlitepdf --version")
 }
