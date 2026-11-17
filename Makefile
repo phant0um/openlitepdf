@@ -5,7 +5,8 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks workflow-lint workflow-negative notice notice-check notice-negative
+	hooks hooks-negative gitleaks workflow-lint workflow-negative notice notice-check notice-negative \
+	fixtures fixtures-check fixtures-negative fixtures-test
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -111,7 +112,42 @@ notice-check:
 notice-negative:
 	@sh scripts/notice-negative.sh
 
+# Fixtures determinísticas (T006). O gerador é um módulo próprio em testdata/gen, fora do
+# `./...` principal: não entra no grafo do binário nem no NOTICE. `go -C` roda o go dentro
+# desse módulo sem trocar de diretório no shell; o caminho absoluto faz o gravar cair em testdata/.
+FIXTURES_DIR := $(CURDIR)/testdata
+
+# Regrava os PDFs commitados a partir do gerador. Rodar de novo tem que dar os mesmos bytes.
+fixtures:
+	$(GO) -C testdata/gen run . -out $(FIXTURES_DIR)
+
+# Regenera em memória e compara byte a byte com FIXTURES_DIR. Diverge, falta ou sobra PDF → sai != 0.
+# `:=` e não `?=`, pelo mesmo motivo do SIZE_LIMIT: o negativo troca o diretório pela linha de comando.
+fixtures-check:
+	$(GO) -C testdata/gen run . -check "$(FIXTURES_DIR)"
+
+# Negativo plantado: copia os fixtures para temp, troca 1 byte de um (o byte 20 é dentro do
+# cabeçalho do objeto 1) e roda o check contra a cópia. Tem que reprovar com a mensagem do check.
+fixtures-negative:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp $(FIXTURES_DIR)/*.pdf "$$tmp"/ || exit 1; \
+	alvo="$$tmp/hostile-hidden-dup.pdf"; \
+	b=$$(od -An -tu1 -j 20 -N 1 "$$alvo" | tr -d ' '); \
+	novo=$$(( (b + 1) % 256 )); \
+	printf "\\$$(printf '%03o' $$novo)" | dd of="$$alvo" bs=1 seek=20 count=1 conv=notrunc 2>/dev/null; \
+	out=$$($(MAKE) -s fixtures-check FIXTURES_DIR="$$tmp" 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "fixtures-negative: FALHA, check passou com 1 byte alterado"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "fixtures-check: FALHA"; then echo "fixtures-negative: FALHA, reprovou sem a mensagem do check"; exit 1; fi; \
+	echo "fixtures-negative: ok (check reprovou 1 byte alterado)"
+
+# Lint e testes do gerador. `-C` garante que vet e gofmt olham o módulo gen, que o `./...` não enxerga.
+fixtures-test:
+	$(GO) -C testdata/gen vet ./...
+	@out=$$(gofmt -l testdata/gen); if [ -n "$$out" ]; then echo "$$out"; echo "fixtures-test: FALHA, gofmt"; exit 1; fi
+	$(GO) -C testdata/gen test ./...
+
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative
+ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative

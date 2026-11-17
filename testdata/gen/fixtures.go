@@ -1,0 +1,216 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+// fixture é um arquivo gerado. A lista abaixo é a ordem de escrita. Não usa map: Go randomiza a
+// ordem de iteração de map de propósito, e isso quebraria o determinismo.
+type fixture struct {
+	name  string
+	build func() []byte
+}
+
+// bombaCopias: 65.536 cópias de 258 bytes dão ~16,9 MB descomprimidos a partir de ~104 KB.
+const bombaCopias = 65536
+
+// muitasPaginas: AC6.1 pede mais de 10.000. São 10.001, o mínimo que cruza o limite.
+const muitasPaginas = 10001
+
+var fixtures = []fixture{
+	{"basic.pdf", buildBasic},
+	{"outline.pdf", buildOutline},
+	{"js-action.pdf", buildJSAction},
+	{"hostile-hidden-dup.pdf", buildHostileHiddenDup},
+	{"hidden-dup-oc.pdf", buildHiddenDupOC},
+	{"hidden-dup-ap.pdf", buildHiddenDupAP},
+	{"actions.pdf", buildActions},
+	{"external-refs.pdf", buildExternalRefs},
+	{"hostile-bomb.pdf", buildBomb},
+	{"hostile-circular.pdf", buildCircular},
+	{"hostile-giant-page.pdf", buildGiantPage},
+	{"hostile-many-pages.pdf", buildManyPages},
+}
+
+// chaveDe calcula a chave de duplicata do ADR 0005 (página|subtipo|geometria|texto). Aqui
+// o texto é vazio e tudo é ASCII, então NFC e arredondamento não mudam nada. A fonte da verdade
+// é a T011: se ela mudar a forma canônica, o /NM destes fixtures vira só um rótulo errado, e a
+// decisão de duplicata continua sendo campo a campo.
+func chaveDe(pagina int, subtipo string, quad [8]float64) string {
+	geom := make([]string, len(quad))
+	for i, v := range quad {
+		geom[i] = fmt.Sprintf("%.2f", v)
+	}
+	canon := fmt.Sprintf("%d|%s|%s|", pagina, subtipo, strings.Join(geom, ","))
+	soma := sha256.Sum256([]byte(canon))
+	return hex.EncodeToString(soma[:])[:32]
+}
+
+// chaveDuplicata é o highlight de referência do AC4.1 (quads 72,700,200,700,72,688,200,688).
+var chaveDuplicata = chaveDe(1, "highlight", [8]float64{72, 700, 200, 700, 72, 688, 200, 688})
+
+// highlightAnnot monta o highlight de referência. flags vai para /F e extra entra no dict.
+// /NM leva a chave calculada, mas o ADR diz que /NM é só rótulo: o fixture só ganha força
+// porque os campos reais também batem.
+func highlightAnnot(flags int, extra string) string {
+	return fmt.Sprintf("<< /Type /Annot /Subtype /Highlight /Rect [72 688 200 700] /QuadPoints [72 700 200 700 72 688 200 688] /C [1 1 0] /CA 1 /F %d /NM (olp-%s) %s >>", flags, chaveDuplicata, extra)
+}
+
+func buildBasic() []byte {
+	d := newPDF()
+	kids := []int{
+		d.addPage(595, 842, textContent("pagina 1", 72, 760), ""),
+		d.addPage(595, 842, textContent("termo-conhecido na pagina 2", 72, 760), ""),
+		d.addPage(595, 842, textContent("pagina 3", 72, 760), ""),
+	}
+	return d.finish(kids, "", "")
+}
+
+// buildOutline: os nós de bookmark são reservados antes das páginas. O corpo vem depois,
+// quando já se conhece o número da página de destino.
+func buildOutline() []byte {
+	d := newPDF()
+	raiz, cap1, cap2 := d.alloc(), d.alloc(), d.alloc()
+	kids := []int{
+		d.addPage(595, 842, textContent("capitulo 1", 72, 760), ""),
+		d.addPage(595, 842, textContent("capitulo 2", 72, 760), ""),
+	}
+	d.set(raiz, fmt.Sprintf("<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count 2 >>", cap1, cap2))
+	d.set(cap1, fmt.Sprintf("<< /Title (Capitulo 1) /Parent %d 0 R /Next %d 0 R /Dest [%d 0 R /XYZ 0 842 0] >>", raiz, cap2, kids[0]))
+	d.set(cap2, fmt.Sprintf("<< /Title (Capitulo 2) /Parent %d 0 R /Prev %d 0 R /Dest [%d 0 R /XYZ 0 842 0] >>", raiz, cap1, kids[1]))
+	return d.finish(kids, fmt.Sprintf("/Outlines %d 0 R /PageMode /UseOutlines", raiz), "")
+}
+
+// buildJSAction: /OpenAction com JavaScript. O AC6.2 exige que o motor NÃO execute isto
+// ao renderizar; o contador de callback fica em 0.
+func buildJSAction() []byte {
+	d := newPDF()
+	kids := []int{d.addPage(595, 842, textContent("js", 72, 760), "")}
+	return d.finish(kids, `/OpenAction << /S /JavaScript /JS (app.alert\(1\);) >>`, "")
+}
+
+// buildHostileHiddenDup: highlight com os mesmos campos da marca de referência, mas oculto
+// (flag 2 = Hidden). ADR 0005: invisível nunca conta como duplicata, então a marca visível
+// tem que ser gravada mesmo com este PDF hostil pré-plantado.
+func buildHostileHiddenDup() []byte {
+	d := newPDF()
+	an := d.alloc()
+	d.set(an, highlightAnnot(2, ""))
+	p := d.addPage(595, 842, textContent("pagina 1", 72, 760), fmt.Sprintf("/Annots [%d 0 R]", an))
+	return d.finish([]int{p}, "", "")
+}
+
+// buildHiddenDupOC: highlight visível (flag 4 = Print) com os mesmos campos, mas com /OC
+// apontando para uma camada desligada em /OFF. Emenda 1: presença de /OC torna a marca invisível.
+// Tem /AP com conteúdo desenhável de propósito: assim a única causa de invisibilidade é a camada,
+// e o teste não passa por outro motivo.
+func buildHiddenDupOC() []byte {
+	d := newPDF()
+	ocg := d.alloc()
+	d.set(ocg, "<< /Type /OCG /Name (Camada) >>")
+	ap := d.alloc()
+	d.setStream(ap, "/Type /XObject /Subtype /Form /BBox [0 0 600 850]", []byte("1 1 0 rg 72 688 128 12 re f"))
+	an := d.alloc()
+	d.set(an, highlightAnnot(4, fmt.Sprintf("/OC %d 0 R /AP << /N %d 0 R >>", ocg, ap)))
+	p := d.addPage(595, 842, textContent("pagina 1", 72, 760), fmt.Sprintf("/Annots [%d 0 R]", an))
+	return d.finish([]int{p}, fmt.Sprintf("/OCProperties << /OCGs [%d 0 R] /D << /OFF [%d 0 R] >> >>", ocg, ocg), "")
+}
+
+// buildHiddenDupAP: highlight visível com /AP cujo stream não tem operador nenhum. Emenda 1:
+// /AP sem conteúdo desenhável torna a marca invisível. Sem /OC e com flags 4, a causa isolada é o AP vazio.
+func buildHiddenDupAP() []byte {
+	d := newPDF()
+	ap := d.alloc()
+	d.setStream(ap, "/Type /XObject /Subtype /Form /BBox [0 0 600 850]", nil)
+	an := d.alloc()
+	d.set(an, highlightAnnot(4, fmt.Sprintf("/AP << /N %d 0 R >>", ap)))
+	p := d.addPage(595, 842, textContent("pagina 1", 72, 760), fmt.Sprintf("/Annots [%d 0 R]", an))
+	return d.finish([]int{p}, "", "")
+}
+
+// buildActions: um Link por ação do AC6.6. Só GoTo interno e URI https são acionáveis; as
+// outras (e /OpenAction e /AA, que são URI) têm que sair com ignored: true. Um URI em /OpenAction
+// não pode abrir nada: o teste confere isso.
+func buildActions() []byte {
+	d := newPDF()
+	links := make([]int, 9)
+	refs := ""
+	for i := range links {
+		links[i] = d.alloc()
+		refs += fmt.Sprintf("%d 0 R ", links[i])
+	}
+	p1 := d.addPage(595, 842, textContent("acoes", 72, 760),
+		fmt.Sprintf("/Annots [%s] /AA << /O << /S /URI /URI (https://example.com/pagina) >> >>", refs))
+	p2 := d.addPage(595, 842, textContent("destino", 72, 760), "")
+	acoes := []string{
+		fmt.Sprintf("/S /GoTo /D [%d 0 R /Fit]", p2),
+		"/S /URI /URI (https://example.com/ajuda)",
+		"/S /Launch /F (exemplo.app)",
+		"/S /GoToR /F (outro.pdf) /D [0 /Fit]",
+		"/S /ImportData /F (dados.fdf)",
+		"/S /SubmitForm /F (https://example.com/enviar)",
+		"/S /JavaScript /JS (app.alert\\(1\\);)",
+		"/S /GoToE /D [0 /Fit]",
+		"/S /Named /N /NextPage",
+	}
+	for i, a := range acoes {
+		y := 600 + 30*i // Retângulos separados para o teste poder ver cada link isolado
+		d.set(links[i], fmt.Sprintf("<< /Type /Annot /Subtype /Link /Rect [72 %d 300 %d] /Border [0 0 0] /A << %s >> >>", y, y+20, a))
+	}
+	return d.finish([]int{p1, p2}, "/OpenAction << /S /URI /URI (https://example.com/abrir) >>", "")
+}
+
+// buildExternalRefs: referências a outros arquivos e a rede que NÃO podem ser resolvidas.
+// /etc/hosts entra de propósito: o gate de sandbox (AC6.8) usa o mesmo nome como negativo
+// plantado, e o caso limpo tem que passar sem SIGKILL. Só o caminho de leitura é testado: nada é aberto.
+func buildExternalRefs() []byte {
+	d := newPDF()
+	a1, a2, a3 := d.alloc(), d.alloc(), d.alloc()
+	p := d.addPage(595, 842, textContent("referencias externas", 72, 760),
+		fmt.Sprintf("/Annots [%d 0 R %d 0 R %d 0 R]", a1, a2, a3))
+	d.set(a1, `<< /Type /Annot /Subtype /Link /Rect [72 600 300 620] /Border [0 0 0] /A << /S /GoToR /F (/etc/hosts) /D [0 /Fit] >> >>`)
+	d.set(a2, `<< /Type /Annot /Subtype /Link /Rect [72 630 300 650] /Border [0 0 0] /A << /S /URI /URI (http://127.0.0.1:9/nao-buscar) >> >>`)
+	d.set(a3, `<< /Type /Annot /Subtype /FileAttachment /Rect [72 660 90 678] /FS << /Type /Filespec /F (/etc/hosts) >> /Name /PushPin >>`)
+	return d.finish([]int{p}, "", "")
+}
+
+// buildBomb: conteúdo FlateDecode que expande ~160x. O AC6.1 exige que o motor recuse ou corte,
+// sem travar. O arquivo fica pequeno (~104 KB) e a expansão fica em RAM.
+func buildBomb() []byte {
+	d := newPDF()
+	c := d.alloc()
+	d.setStream(c, "/Filter /FlateDecode", flateZeros(bombaCopias))
+	p := d.pageWith(595, 842, c, "")
+	return d.finish([]int{p}, "", "")
+}
+
+// buildCircular: a árvore de páginas lista a própria raiz (2 0 R) como filho. Um leitor que segue
+// /Kids sem marcar visitados entra em loop. Isto é o caso que a AC4.11 usa para SIGKILL no meio do save.
+func buildCircular() []byte {
+	d := newPDF()
+	p := d.addPage(595, 842, textContent("ciclo", 72, 760), "")
+	return d.finish([]int{2, p}, "", "")
+}
+
+// buildGiantPage: 10000 x 10000 pt = 100 MP em 72 dpi. Passa de 64 MP (AC2.4 e AC6.1).
+func buildGiantPage() []byte {
+	d := newPDF()
+	p := d.addPage(10000, 10000, textContent("pagina gigante 10000x10000 pt", 100, 9900), "")
+	return d.finish([]int{p}, "", "")
+}
+
+// buildManyPages: 10.001 páginas sem conteúdo. MediaBox fica na raiz da árvore e as páginas herdam
+// (1x1 pt). Assim cada objeto fica em ~50 bytes e o arquivo não cresce além do necessário.
+func buildManyPages() []byte {
+	d := newPDF()
+	kids := make([]int, 0, muitasPaginas)
+	for i := 0; i < muitasPaginas; i++ {
+		p := d.alloc()
+		d.set(p, "<< /Type /Page /Parent 2 0 R >>")
+		kids = append(kids, p)
+	}
+	return d.finish(kids, "", "/MediaBox [0 0 1 1]")
+}

@@ -1,0 +1,45 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R  >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [8 0 R ] /Count 1  >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 600 300 620] /Border [0 0 0] /A << /S /GoToR /F (/etc/hosts) /D [0 /Fit] >> >>
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 630 300 650] /Border [0 0 0] /A << /S /URI /URI (http://127.0.0.1:9/nao-buscar) >> >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /FileAttachment /Rect [72 660 90 678] /FS << /Type /Filespec /F (/etc/hosts) >> /Name /PushPin >>
+endobj
+7 0 obj
+<< /Length 51  >>
+stream
+BT /F1 12 Tf 72 760 Td (referencias externas) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [4 0 R 5 0 R 6 0 R] >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000065 00000 n 
+0000000124 00000 n 
+0000000194 00000 n 
+0000000329 00000 n 
+0000000471 00000 n 
+0000000609 00000 n 
+0000000711 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+865
+%%EOF
