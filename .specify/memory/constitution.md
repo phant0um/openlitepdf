@@ -74,7 +74,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 
 ## 6. UX do app
 
-- App desktop, não CLI. Interface nativa a ser definida na F3 (Gio ou Fyne) [ABERTO].
+- App desktop. Modo headless de verificação conforme `docs/adr/0002-modo-headless.md`. Interface nativa a ser definida na F3 (Gio ou Fyne) [ABERTO].
 - Abrir Documento por menu ou arrastar o arquivo para a janela.
 - Ações visíveis: navegar páginas, buscar texto, highlight, nota, sublinhado e salvar.
 - Erro de arquivo mostra a causa e o próximo passo, em texto simples. Nunca some em silêncio. Teste provoca erro e verifica a mensagem exibida.
