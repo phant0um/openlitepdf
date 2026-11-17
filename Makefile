@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks workflow-lint workflow-negative
+	hooks hooks-negative gitleaks workflow-lint workflow-negative notice notice-check notice-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -98,7 +98,20 @@ workflow-lint:
 workflow-negative:
 	@sh scripts/workflow-negative.sh
 
+# NOTICE gerado: go-licenses sobre os pacotes do binário, mais as seções estáticas de
+# third_party/notices/. Determinístico (sem data, ordem estável): `notice` regrava o arquivo.
+notice:
+	@sh scripts/notice.sh gerar NOTICE
+
+# Confere o NOTICE commitado contra a geração e se todo pacote do relatório tem atribuição.
+notice-check:
+	@sh scripts/notice.sh check NOTICE
+
+# Negativo plantado: injeta dependência falsa sem atribuição no relatório. Precisa reprovar.
+notice-negative:
+	@sh scripts/notice-negative.sh
+
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks
+ci: vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks notice-check notice-negative

@@ -1,0 +1,6 @@
+Módulo de origem: github.com/tetratelabs/wazero v1.12.0
+Arquivo de origem: NOTICE, copiado literal de ~/go/pkg/mod/github.com/tetratelabs/wazero@v1.12.0/NOTICE
+Este texto é reproduzido sem alteração. Não edite à mão: se a versão do wazero mudar, recopie.
+------------------------------------------------------------------------
+wazero
+Copyright 2020-2023 wazero authors
