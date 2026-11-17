@@ -49,3 +49,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Pendência F5:** criar `NOTICE` (OpenLitePDF, Copyright 2026 Michel Csasznik, atribuições das dependências Apache-2.0).
 - **Próximo passo:** F2, spec + pesquisa.
 - **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 6
+
+- **Fase / checkpoint:** F2 aberta. Spec 001 e research 001 escritos. Aguarda shield.
+- **Feito:** `.specify/specs/001-v01-leitor-anotador/spec.md` e `research.md` criados. Spec segue o molde `projeto-novo/spec.md`. Sem código.
+- **Evidência:** `grep -cE '^- AC[0-9]+\.[0-9]+'` = 32 (esperado 34, divergência não resolvida: nenhum AC inventado). `grep -c '| open'` = 10. Hits de `<` = 3, todos em AC4.1 e AC4.4 (argumentos e caminho de exemplo, não placeholder). `git status --porcelain` vazio antes da escrita.
+- **Bloqueio:** divergência de contagem de AC (32 vs 34) a decidir pelo Nexus antes do shield.
+- **Próximo passo:** shield revisa spec 001 e research 001 antes de F3 (spike).
+- **Lição:** nenhuma.
