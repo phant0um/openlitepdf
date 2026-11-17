@@ -1,0 +1,42 @@
+# Config do golangci-lint v2. `default: none` desliga o conjunto padrão e liga só
+# o que está listado: quem lê vê exatamente quais regras pesam no CI.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+  settings:
+    depguard:
+      rules:
+        # Núcleo puro: testável sem processo, sem rede e sem PDF engine.
+        # Se o núcleo importar I/O, o teste unitário deixa de provar regra de domínio.
+        domain-puro:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: "os"
+              desc: "domínio não toca sistema de arquivos ou ambiente"
+            - pkg: "io/fs"
+              desc: "domínio não toca sistema de arquivos"
+            - pkg: "net"
+              desc: "domínio não abre conexão"
+            - pkg: "net/http"
+              desc: "domínio não faz requisição HTTP"
+            - pkg: "os/exec"
+              desc: "domínio não executa processo"
+            - pkg: "syscall"
+              desc: "domínio não faz chamada de sistema"
+            - pkg: "path/filepath"
+              desc: "domínio não resolve caminho de disco"
+            # Prefixo de pacote, não glob: depguard casa o caminho inteiro do import.
+            - pkg: "github.com/klippa-app"
+              desc: "motor PDF fica fora do domínio"
+            - pkg: "github.com/pdfcpu"
+              desc: "motor PDF fica fora do domínio"
+            - pkg: "gioui.org"
+              desc: "UI fica fora do domínio"

@@ -4,7 +4,7 @@
 GO ?= go
 BIN := bin/openlitepdf
 
-.PHONY: test vet lint build integration perf size app ci
+.PHONY: test vet lint lint-negative build integration perf size app ci
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -17,6 +17,18 @@ vet:
 # no PATH. Assim o lint é o mesmo em todo clone e não exige install global.
 lint:
 	$(GO) tool golangci-lint run ./...
+
+# Negativo plantado: o gate só vale se reprovar um import proibido de verdade.
+# O arquivo é criado, o lint roda e um trap o apaga mesmo se algo falhar no meio.
+# Sucesso aqui = lint reprovou com depguard citando "os". Lint verde é falha.
+lint-negative:
+	@trap 'rm -f internal/domain/zz_planted.go' EXIT; \
+	printf 'package domain\n\nimport "os"\n\nvar _ = os.Args\n' > internal/domain/zz_planted.go; \
+	out=$$($(GO) tool golangci-lint run ./internal/domain/... 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "lint-negative: FALHA, lint passou com import proibido"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "import 'os'.*(depguard)"; then echo "lint-negative: FALHA, reprovou mas não pelo depguard de 'os'"; exit 1; fi; \
+	echo "lint-negative: ok (depguard reprovou 'os')"
 
 build:
 	$(GO) build -o $(BIN) ./cmd/openlitepdf
@@ -40,4 +52,4 @@ app:
 	@exit 1
 
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
-ci: vet lint test build size
+ci: vet lint lint-negative test build size
