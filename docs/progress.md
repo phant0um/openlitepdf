@@ -94,3 +94,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum para F3. Chave de assinatura v0.2 segue `[ABERTO]`.
 - **Próximo passo:** F3, spike do motor (medições A1-A6, A11, A15, A16).
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 11
+
+- **Fase / checkpoint:** F3, plano B medido (cgo multi-threaded, go-pdfium v1.21.4). Nenhuma das duas abordagens atinge RSS < 150 MB no PDF real pág. 1.
+- **Feito:** `.gitignore` na raiz (ignora `_pdfium/`, `_bin/`, `_data/` do spike cgo). Seção "Plano B (cgo multi-threaded)" em `docs/spike/f3-engine.md`. Código do spike `spike/engine-cgo/` commitado (go.mod, go.sum, main.go).
+- **Evidência:** `git status --porcelain` vazio após o commit; `git ls-files | grep -c _pdfium` = 0.
+- **Bloqueio:** decisão humana WASM × cgo e da meta de RSS. Ressalva: RSS do cgo é lido ao fim do `run`, não é pico. `bench` quebrado no cgo (log no stdout).
+- **Próximo passo:** Michel decide WASM × cgo e a meta de RSS. Sem push.
+- **Lição:** nenhuma.

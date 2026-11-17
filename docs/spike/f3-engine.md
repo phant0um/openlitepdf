@@ -57,3 +57,38 @@ Os textos literais das suposições não foram repassados junto com o pacote. Ab
 - A7 a A10 e A12 a A14: não estavam no briefing de medição deste passo. Não foram medidas e não recebem veredito.
 - A16 (causa do aumento de RSS com recycle): não investigada. Apenas a medição foi feita.
 - Nenhum caso de medição travou. Nenhum timeout de 5 min estourou.
+
+## Plano B (cgo multi-threaded)
+
+Medido pelo Nexus em 2026-11-17. Motor alternativo: go-pdfium com cgo, em vez de WASM.
+
+**Fontes e binário**
+
+- PDFium nativo: `bblanchon/pdfium-binaries`, tag `chromium/8165`, asset `pdfium-mac-arm64.tgz`. SHA-256 `112e74d717f3e0310273b70f3c8780e8a61ff11b34834124465c8305c841d350`, igual ao `digest` da API do GitHub (verificado).
+- `libpdfium.dylib`: 7,2 MB. Licença em `spike/engine-cgo/_pdfium/LICENSE` (não commitado; diretório ignorado).
+- Modo: go-pdfium v1.21.4 `multi_threaded`. O go-plugin relança o próprio binário como worker; o PDFium roda no worker.
+- Binário `spike/engine-cgo/_bin/engine-cgo`: 23,1 MB (sem `-s -w`; tamanho com strip null).
+
+**Método**
+
+- Comando: `engine-cgo run --file F --pages 1|all` (DPI 144). 1 aquecimento + 5 execuções, mediana.
+- `main_rss_bytes` e `worker_rss_bytes` são lidos pelo próprio `run` ao final. Isso é RSS corrente no fim da execução, não pico garantido. Ressalva: o valor pode subestimar o pico.
+- O subcomando `bench` está quebrado: o go-plugin escreve log no stdout e quebra o JSON. Bug do spike, não corrigido.
+
+**Comparativo WASM × cgo (mediana)**
+
+| Caso | WASM total | WASM RSS | cgo total | cgo RSS main+worker |
+|---|---|---|---|---|
+| perf-300p pág. 1 | 41 ms | 70 MB | 48 ms | 45+59 = 104 MB |
+| perf-300p todas | — | 357 MB | 2.945 ms | 77+103 = 180 MB |
+| PDF real pág. 1 | 120 ms | 209 MB | 85 ms | 60+105 = 165 MB |
+| PDF real todas | — | 516 MB | 4.210 ms | 95+164 = 259 MB |
+| Init a frio | 1.205 ms (sem cache) | — | ~9 ms | — |
+| Binário | 11,6 MB | — | 23,1 MB + 7,2 MB dylib | — |
+
+WASM "total" e "RSS" da coluna de pág. 1 vêm da seção A4/A5 acima (com cache).
+
+**Conclusão**
+
+- Nenhuma das duas abordagens atinge RSS < 150 MB no PDF real pág. 1 (WASM 209 MB, cgo 165 MB).
+- Decisão WASM × cgo e meta de RSS: aguardando decisão humana.
