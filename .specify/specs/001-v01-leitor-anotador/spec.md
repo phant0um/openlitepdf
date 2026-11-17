@@ -1,9 +1,9 @@
 ---
 id: 001
 feature: v01-leitor-anotador
-status: draft
+status: clarify
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-17
 ---
 
 # Spec 001 — Leitor e anotador v0.1

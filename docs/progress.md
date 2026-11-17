@@ -85,3 +85,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** aprovação humana do ADR 0002 (PENDENTE). F3 não inicia sem ela. Chave de assinatura v0.2 segue `[ABERTO]`.
 - **Próximo passo:** aprovação humana do ADR 0002; depois F3 (spike).
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 10
+
+- **Fase / checkpoint:** ADR 0002 aprovado por Michel em 2026-11-17. **F2 fechada.** F3 aberta (spike do motor go-pdfium WASM).
+- **Feito:** ADR 0002 com status Aceito e aprovação humana registrada. Spec 001 com `status: clarify`.
+- **Evidência:** `git status` mostra os três arquivos alterados (ADR 0002, spec 001, progress). Sem código.
+- **Bloqueio:** nenhum para F3. Chave de assinatura v0.2 segue `[ABERTO]`.
+- **Próximo passo:** F3, spike do motor (medições A1-A6, A11, A15, A16).
+- **Lição:** nenhuma.
