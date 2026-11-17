@@ -140,3 +140,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** pendências humanas: T008 (`annots-preview.pdf` + A10), revisão de goldens T027, teste manual dos protótipos de UI.
 - **Próximo passo:** F5 (T001–T009).
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 16
+
+- **Fase / checkpoint:** F5 pacote 1 feito (correções pós-F4, T001, T002, T003, T009).
+- **Feito:** `go.mod` com módulo `openlitepdf`, go 1.26.0; ferramentas por diretiva `tool`: golangci-lint v2.15.0, go-licenses v1.6.0. Makefile com alvos test, vet, lint, build, integration, perf, size, app e ci, mais lint-negative e size-negative. Depguard no domínio. CLI com `--version`.
+- **Evidência:** `make ci` exit 0; lint-negative e size-negative reprovam o negativo plantado; binário 2.492.770 bytes.
+- **Desvios:** go directive 1.26.0 (exigido pelo go tool); x/text v0.43.0 e x/crypto v0.58.0 vieram como transitivas dos tools; fix de errcheck em commit separado do T001.
+- **Pendências humanas:** T008; revisão dos goldens (T027); teste manual dos protótipos.
+- **Bloqueio:** nenhum.
+- **Próximo passo:** nova sessão para F5 pacote 2 (T004 hook git + CI; T005 NOTICE) e pacote 3 (T006, T007).
+- **Lição:** pacote com 4 tasks + correções estoura 22 turnos; usar no máximo 2 tasks por pacote.
