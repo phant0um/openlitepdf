@@ -77,6 +77,7 @@ Critérios de aceitação (cada um verificável por comando):
 - AC4.12 SIGTERM durante annotate: nenhum `*.tmp` no diretório e original intacto.
 - AC4.13 6 saves seguidos do mesmo Documento geram 5 backups no subdiretório. Symlink e caminho real do mesmo arquivo caem no mesmo subdiretório (hash do caminho canônico).
 - AC4.14 O Documento permanece aberto (bytes em memória ou arquivo aberto) enquanto há páginas carregadas; fechar o leitor cedo faz o PDFium falhar com `incorrect page` (achado do spike).
+- AC4.15 Idempotência: `annotate` com os mesmos argumentos duas vezes → a segunda termina com exit 0, sha256 do arquivo inalterado, nenhum `%%EOF` a mais, e stderr diz que a anotação já existe. Chave = primeiros 32 hex do sha256 da forma canônica `página|tipo|quads arredondados a 0,01 pt|texto NFC`, gravada em `/NM` como `olp-<chave>`. Anotação externa sem `/NM` também conta: a chave é calculada dos campos dela.
 
 ### US5 — Ver anotações existentes
 
@@ -125,9 +126,23 @@ Critérios de aceitação (verificados por checklist manual no verify-report):
 - AC8.4 Cmd+S salva; fechar com alteração não salva pergunta antes.
 - AC8.5 Link URI pede confirmação mostrando a URL inteira; só https, http e mailto.
 
+### US9 — Ergonomia
+
+Como leitor, quero que o app mostre o estado, aceite teclado e me deixe desfazer.
+
+Critérios de aceitação (teste unitário por comando `go test`, mais checklist manual no verify-report):
+- AC9.1 Desfazer e refazer: teste da pilha de edição — 3 anotações, desfazer 2, refazer 1 → 2 anotações na ordem; edição nova depois de desfazer apaga o ramo de refazer; salvar zera a pilha. Na UI: Cmd+Z e Cmd+Shift+Z (checklist).
+- AC9.2 Estado visível: indicador `n / total` de página; marca de não salvo no botão de fechar da janela (`setDocumentEdited:` pela ponte Objective-C); indicador de carregamento quando o render passa de 200 ms (checklist).
+- AC9.3 Atalhos: teste do mapa de teclas — toda ação tem exatamente um atalho e nenhum atalho se repete; negativo plantado: atalho duplicado reprova. Mapa: Cmd+O abrir, Cmd+S salvar, Cmd+W fechar, Cmd+F buscar, Cmd+G próxima, Cmd+Shift+G anterior, setas/PgUp/PgDn/Home/End navegar, Cmd+= Cmd+- Cmd+0 zoom, H highlight, U sublinhado, N nota, Cmd+Z desfazer, Cmd+Shift+Z refazer, Esc cancelar seleção.
+- AC9.4 Painel de anotações: lista todas as Anotações do Documento (próprias e externas), ordenadas por página e depois de cima para baixo; cada linha mostra página, tipo e trecho de até 80 caracteres. Teste unitário da ordenação e do corte do trecho. Clicar na linha leva à página (checklist).
+- AC9.5 Microcopy: teste sobre o catálogo de textos da UI — nenhum botão com rótulo `OK`, `Sim`, `Não`, `Yes` ou `No`; todo erro de usuário tem causa e próximo passo não vazios. Negativo plantado: erro sem próximo passo reprova. Tela vazia: "Arraste um PDF para cá ou use Cmd+O".
+- AC9.6 Aparência: a interface segue claro/escuro do sistema; os pixels da página não mudam (golden de AC1.2 inalterado); com "Reduzir movimento" ligado, rolagem e zoom sem animação (checklist).
+
 ## Fora de escopo
 
 - Edição de conteúdo, assinatura, formulário, Export, Módulo IA, OCR, Windows e Linux (v0.1), salvar ou abrir anexo embutido.
+- Leitor de tela (VoiceOver): Gio não expõe árvore de acessibilidade, limitação conhecida da v0.1.
+- Render progressivo de páginas vizinhas: v0.2.
 
 ## ASSUMPTIONS
 
@@ -154,5 +169,9 @@ Critérios de aceitação (verificados por checklist manual no verify-report):
 
 - Gate de "verificável por comando" com UI → modo headless + checklist manual para US8 → Nexus, 2026-11-16 (reversível).
 - Escolha de UI adiada para o spike F3 → humano, 2026-11-16.
-- Idempotência de Anotação: decisão adiada para o plan.md desta feature (constitution §5).
 - Exit 3 sem caso na v0.1 (ADR 0002).
+- US9 Ergonomia aceita → humano (Michel), 2026-11-17.
+- Painel de anotações na v0.1 → humano (Michel), 2026-11-17.
+- Render progressivo adiado para a v0.2 → Nexus, 2026-11-17 (suposição declarada, reversível).
+- Idempotência de Anotação decidida no plan.md: chave em `/NM` (AC4.15) → Nexus, 2026-11-17.
+- Empacotamento (`.app`, DMG, assinatura ad-hoc, notarização) → [ABERTO: decisão humana]; T080 bloqueada até lá.

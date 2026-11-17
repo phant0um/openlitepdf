@@ -112,3 +112,13 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum.
 - **Próximo passo:** F4 (`plan.md`, `data-model.md`, `tasks.md`).
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 13
+
+- **Fase / checkpoint:** F4 escrita, aguarda revisão shield.
+- **Feito:** `plan.md`, `data-model.md` e `tasks.md` em `.specify/specs/001-v01-leitor-anotador/`. Spec 001 com AC4.15 (idempotência em `/NM`) e US9 (AC9.1 a AC9.6). Decisão de idempotência registrada na spec.
+- **Evidência:** 55 AC na spec; cobertura AC → task sem faltantes; 43 tasks em `tasks.md`.
+- **Pendências humanas:** empacotamento [ABERTO]; A10 (Preview.app não incremental); teste manual dos protótipos de UI.
+- **Bloqueio:** nenhum.
+- **Próximo passo:** revisão shield da F4, depois F5.
+- **Lição:** nenhuma.
