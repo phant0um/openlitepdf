@@ -133,6 +133,94 @@ func extref() []byte {
 	})
 }
 
+// bombObjStm: a bomba do pdfcpu mirada no caminho de Object Stream. Catálogo,
+// /Pages e a página ficam DENTRO de um ObjStm (/Type /ObjStm) com FlateDecode.
+// O conteúdo descomprimido tem ~1,5 GiB: cabeçalho com os 3 objetos válidos,
+// seguido de espaços. A xref é uma xref stream sem filtro, então o pdfcpu não
+// acha os objetos 1..3 sem inflar o ObjStm inteiro. Espaços comprimem ~1000:1,
+// por isso o arquivo fica perto de 1,5 MB.
+func bombObjStm() []byte {
+	const total = 3 << 29 // 1,5 GiB descomprimidos
+	bodies := [][]byte{
+		[]byte("<< /Type /Catalog /Pages 2 0 R >>"),
+		[]byte("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+		[]byte("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+	}
+	// Cabeçalho do ObjStm: pares "num offset" relativos a /First. O pdfcpu usa
+	// esta tabela para localizar cada objeto dentro do stream descomprimido.
+	var hdr bytes.Buffer
+	off := 0
+	for i, b := range bodies {
+		fmt.Fprintf(&hdr, "%d %d ", i+1, off)
+		off += len(b) + 1
+	}
+	first := hdr.Len()
+	var objstm bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&objstm, zlib.BestCompression)
+	if err != nil {
+		log.Fatal(err)
+	}
+	zw.Write(hdr.Bytes())
+	for _, b := range bodies {
+		zw.Write(b)
+		zw.Write([]byte(" "))
+	}
+	pad := make([]byte, 1<<20)
+	for i := range pad {
+		pad[i] = ' '
+	}
+	for n := first + off; n < total; n += len(pad) {
+		chunk := pad
+		if rest := total - n; rest < len(pad) {
+			chunk = pad[:rest]
+		}
+		if _, err := zw.Write(chunk); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		log.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+	off10 := out.Len()
+	fmt.Fprintf(&out, "10 0 obj\n<< /Type /ObjStm /N 3 /First %d /Filter /FlateDecode /Length %d >>\nstream\n", first, objstm.Len())
+	out.Write(objstm.Bytes())
+	out.WriteString("\nendstream\nendobj\n")
+
+	// Xref stream (obj 11): /W [1 4 2]. Linhas: 0=livre, 1=offset no arquivo,
+	// 2=dentro do ObjStm (número do ObjStm, índice no stream).
+	row := func(t byte, f2 uint32, f3 uint16) []byte {
+		r := []byte{t, 0, 0, 0, 0, 0, 0}
+		r[1], r[2], r[3], r[4] = byte(f2>>24), byte(f2>>16), byte(f2>>8), byte(f2)
+		r[5], r[6] = byte(f3>>8), byte(f3)
+		return r
+	}
+	// Uma linha por número de objeto 0..11 (/Index implícito [0 12]). Linha
+	// faltando desloca tudo: foi o bug desta versão, o pdfcpu lia o obj 10 como 4.
+	off11 := out.Len()
+	var rows bytes.Buffer
+	for n := 0; n <= 11; n++ {
+		switch {
+		case n == 0:
+			rows.Write(row(0, 0, 65535))
+		case n <= 3:
+			rows.Write(row(2, 10, uint16(n-1)))
+		case n == 10:
+			rows.Write(row(1, uint32(off10), 0))
+		case n == 11:
+			rows.Write(row(1, uint32(off11), 0))
+		default:
+			rows.Write(row(0, 0, 0)) // livre
+		}
+	}
+	fmt.Fprintf(&out, "11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 2] /Root 1 0 R /Length %d >>\nstream\n", rows.Len())
+	out.Write(rows.Bytes())
+	fmt.Fprintf(&out, "\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n", off11)
+	return out.Bytes()
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		log.Fatal("uso: genhostile <dir-de-saida>")
@@ -142,11 +230,12 @@ func main() {
 		log.Fatal(err)
 	}
 	files := map[string][]byte{
-		"circular.pdf":   circular(),
-		"circular-2.pdf": circular2(),
-		"big-parse.pdf":  bigParse(),
-		"extref.pdf":     extref(),
-		"bomb.pdf":       bomb(),
+		"circular.pdf":    circular(),
+		"circular-2.pdf":  circular2(),
+		"big-parse.pdf":   bigParse(),
+		"extref.pdf":      extref(),
+		"bomb.pdf":        bomb(),
+		"bomb-objstm.pdf": bombObjStm(),
 	}
 	for name, data := range files {
 		p := filepath.Join(dir, name)

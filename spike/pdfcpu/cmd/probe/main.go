@@ -23,8 +23,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -85,18 +87,15 @@ func openPdfium(path string) (pdfium.Pool, pdfium.Pdfium, references.FPDF_DOCUME
 		pool.Close()
 		return nil, nil, none, err
 	}
-	f, err := os.Open(path)
+	// Lê o arquivo inteiro para memória. Antes passava um *os.File e fechava com
+	// defer: o PDFium carrega páginas de forma preguiçosa, então FPDF_LoadPage
+	// rodava com o handle já fechado e falhava com erro 6 (FPDF_ERR_PAGE).
+	data, err := os.ReadFile(path)
 	if err != nil {
 		pool.Close()
 		return nil, nil, none, err
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		pool.Close()
-		return nil, nil, none, err
-	}
-	doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: f, FileReaderSize: st.Size()})
+	doc, err := inst.OpenDocument(&requests.OpenDocument{File: &data})
 	if err != nil {
 		pool.Close()
 		return nil, nil, none, err
@@ -146,18 +145,18 @@ func cmdAnnot(args []string) {
 
 	type res struct {
 		Cmd          string            `json:"cmd"`
-		PrefixOK     bool              `json:"a_prefix_ok"`
-		EOFBefore    int               `json:"b_eof_before"`
-		EOFAfter     int               `json:"b_eof_after"`
+		PrefixOK     bool              `json:"prefix_bytes_ok"`
+		EOFBefore    int               `json:"eof_before"`
+		EOFAfter     int               `json:"eof_after"`
 		AddErrs      map[string]string `json:"add_errors"`
-		PdfcpuTypes  map[string]int    `json:"c_pdfcpu_annotations"`
-		PdfiumCount  int               `json:"d_pdfium_annot_count"`
-		PdfiumSubs   []int             `json:"d_pdfium_subtypes"`
-		PdfiumErr    string            `json:"d_pdfium_err,omitempty"`
+		PdfcpuTypes  map[string]int    `json:"pdfcpu_annots"`
+		PdfiumCount  int               `json:"pdfium_annots"`
+		PdfiumSubs   []int             `json:"pdfium_subtypes"`
+		PdfiumErr    string            `json:"pdfium_err,omitempty"`
 		SubtypeNotes string            `json:"subtype_legend"`
 	}
 	r := res{Cmd: "annot", AddErrs: map[string]string{}, PdfcpuTypes: map[string]int{},
-		SubtypeNotes: "FPDF_ANNOT_SUBTYPE: 1=TEXT 9=HIGHLIGHT 15=UNDERLINE (enum do PDFium)"}
+		SubtypeNotes: "FPDF_ANNOT_SUBTYPE: 1=TEXT 9=HIGHLIGHT 10=UNDERLINE (enum do PDFium, fpdf_annot.h)"}
 
 	rws, err := os.OpenFile(out, os.O_RDWR, 0)
 	must(err)
@@ -197,6 +196,8 @@ func cmdAnnot(args []string) {
 
 	after, err := os.ReadFile(out)
 	must(err)
+	// Comparação de bytes do arquivo inteiro: prova que o pdfcpu não reescreveu
+	// nenhum byte original, só anexou incrementos.
 	r.PrefixOK = bytes.HasPrefix(after, orig)
 	r.EOFBefore = bytes.Count(orig, []byte("%%EOF"))
 	r.EOFAfter = bytes.Count(after, []byte("%%EOF"))
@@ -299,7 +300,9 @@ func cmdWorker(args []string) {
 
 	var peakKB int64
 	reason := ""
-	tick := time.NewTicker(50 * time.Millisecond)
+	// 10 ms: filho de vida curta some entre amostras de 50 ms. O pico real vem de
+	// ru_maxrss abaixo; a amostragem só serve para matar o filho ao passar do teto.
+	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	deadline := time.NewTimer(*timeout)
 	defer deadline.Stop()
@@ -343,8 +346,22 @@ loop:
 		}
 	}
 
+	// ru_maxrss do filho: pico real do processo, inclusive em filho que termina
+	// antes da próxima amostra. macOS reporta em bytes; Linux em KB.
+	var maxrssMB float64
+	if ps := cmd.ProcessState; ps != nil {
+		if ru, ok := ps.SysUsage().(*syscall.Rusage); ok {
+			if runtime.GOOS == "darwin" {
+				maxrssMB = float64(ru.Maxrss) / (1 << 20)
+			} else {
+				maxrssMB = float64(ru.Maxrss) / 1024.0
+			}
+		}
+	}
+
 	emit(map[string]any{
 		"cmd":            "worker",
+		"ru_maxrss_mb":   maxrssMB,
 		"reason":         reason,
 		"child_status":   childStatus,
 		"peak_rss_mb":    float64(peakKB) / 1024.0,
@@ -352,7 +369,7 @@ loop:
 		"cap_mb":         *capMB,
 		"timeout_s":      timeout.Seconds(),
 		"child_err_tail": tail(stderr.String(), 300),
-		"rss_note":       "ps rss em KB no macOS; convertido para MB; amostragem 50 ms",
+		"rss_note":       "peak_rss_mb = amostragem ps a cada 10 ms (subestima filho curto); ru_maxrss_mb = pico do kernel (fonte primária)",
 	})
 }
 

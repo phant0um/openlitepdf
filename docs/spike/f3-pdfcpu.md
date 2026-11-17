@@ -30,3 +30,48 @@ Probe: `spike/pdfcpu/cmd/probe/main.go`. Fixtures: `spike/pdfcpu/testdata/`.
 4. **Child do extref panica.** Sob sandbox, o child de `extref-inner` panica em `api.ReadContext`. Causa não isolada: pode ser leitura negada de config ou fonte fora da allowlist. Isso bloqueia A13.
 5. **Pico de RSS com amostragem de 50 ms** não captura filhos abaixo de ~50 ms. Para bomb.pdf e circular, o campo `peak_rss_mb` é 0 e não diz nada.
 6. **Correções de código no probe:** uma (perfil de sandbox). Dentro do limite de duas.
+
+## Onda 2c
+
+Correções de A7 e A8 e remedição. Saída literal em `$TMPDIR/pp2.txt`.
+Fixture nova: `spike/pdfcpu/testdata/bomb-objstm.pdf` (1,57 MB; `cmd/genhostile`).
+
+### Saída literal
+
+```
+## annot
+{"cmd":"annot","prefix_bytes_ok":true,"eof_before":1,"eof_after":4,"add_errors":{},"pdfcpu_annots":{"0":1,"8":1,"9":1},"pdfium_annots":3,"pdfium_subtypes":[9,10,1],"subtype_legend":"FPDF_ANNOT_SUBTYPE: 1=TEXT 9=HIGHLIGHT 10=UNDERLINE (enum do PDFium, fpdf_annot.h)"}
+## worker bomb-objstm cap1024
+{"cap_mb":1024,"child_err_tail":"","child_status":"accepted","cmd":"worker","elapsed_ms":173.874,"peak_rss_mb":1034.359375,"reason":"killed-rss","ru_maxrss_mb":1037.515625,"timeout_s":5}
+## worker bomb-objstm cap128
+{"cap_mb":128,"child_err_tail":"","child_status":"accepted","cmd":"worker","elapsed_ms":25.407,"peak_rss_mb":133.78125,"reason":"killed-rss","ru_maxrss_mb":137.515625,"timeout_s":5}
+## worker big-parse cap128
+{"cap_mb":128,"child_err_tail":"","child_status":"accepted","cmd":"worker","elapsed_ms":138.381,"peak_rss_mb":95.75,"reason":"ok","ru_maxrss_mb":95.8125,"timeout_s":5}
+## child-parse bomb-objstm (motivo)
+{"cmd":"child-parse","err":"root version: object stream decode exceeds 536870912-byte limit: stream filter[0] \"FlateDecode\": decode: filter decode limit exceeded","ok":false}
+```
+
+(`rss_note` e `child_err_tail` omitidos aqui; o JSON completo está no arquivo.)
+
+### Correções
+
+- **A8, causa do erro 6.** A hipótese do briefing (índice 1-based) não se sustenta: `Index: 0` já estava no código. A causa real: `openPdfium` passava um `*os.File` e fechava com `defer f.Close()`. O PDFium carrega páginas de forma preguiçosa, então `FPDF_LoadPage` rodava com o handle fechado e falhava com erro 6 (`FPDF_ERR_PAGE`). Correção: `os.ReadFile` + `requests.OpenDocument{File: &data}`. Só essa mudança levou a contagem de 0 para 3. Atribuição feita por efeito de troca única, não por instrumentação.
+- **A8, comparação de prefixo.** O código já usava `bytes.HasPrefix(after, orig)` sobre o arquivo inteiro, não só o cabeçalho. Mantido e documentado. Chaves JSON renomeadas para `prefix_bytes_ok`, `eof_before`, `eof_after`, `pdfcpu_annots`, `pdfium_annots`, `pdfium_subtypes`.
+- **Legenda de subtipo.** `UNDERLINE` é 10 (`enums.FPDF_ANNOT_SUBTYPE_UNDERLINE = 10` no go-pdfium v1.21.4), não 15 como estava escrito.
+- **A7, fixture.** `bomb.pdf` (FlateDecode em content stream) continua aceito em ~6 ms: o pdfcpu não infla content stream no parse. `bomb-objstm.pdf` põe catálogo, `/Pages` e página num `/Type /ObjStm` de 1,5 GiB descomprimido, com xref stream sem filtro. Primeira versão tinha 6 linhas de xref para 12 objetos e falhava com `missing root dict` (bug do gerador, corrigido: uma linha por objeto 0..11).
+- **A7, worker.** Amostragem de RSS em 10 ms. `ru_maxrss_mb` do filho via `ProcessState.SysUsage()` (darwin em bytes, convertido).
+
+### Vereditos revisados
+
+- **A8: confirmada.** Escrita incremental preserva o prefixo (`prefix_bytes_ok: true`), `%%EOF` 1 → 4, e a leitura PDFium agora enxerga as 3 anotações (subtipos 9, 10, 1) que o pdfcpu escreveu. Pendência: a comparação de subtipos usa o enum, não o conteúdo visual.
+- **A7: confirmada para o cap (o cap dispara), com ressalva de classificação.** Com `bomb-objstm.pdf` o worker mata o filho por RSS nos dois caps: 1037,5 MB (cap 1024) e 137,5 MB (cap 128). Isso é a primeira vez que o caminho `killed-rss` é exercido. Ressalvas:
+  1. Com o filho morto, `child_status` sai `accepted`. Bug de reporte, pré-existente (lógica em `cmdWorker`: só `reason` é tratado quando a morte é por cap). Não corrigido nesta onda (escopo). Quem ler `child_status` sozinho ganha falso verde.
+  2. O estouro em 1024 MB passa de 13 MB por causa da amostragem; o `ru_maxrss` é a fonte primária.
+  3. Sem o cap, o pdfcpu recusa o arquivo sozinho: `child-parse` dá `object stream decode exceeds 536870912-byte limit` (limite de 512 MiB do decode do pdfcpu). Ou seja, o pdfcpu infla até 512 MiB antes de recusar; o pico de ~1 GB vem do inflar mais a cópia.
+  4. `big-parse.pdf` a 128 MB: aceito, `ru_maxrss` 95,8 MB, sem estouro. O cap de 128 MB não é atingido por parse legítimo medido aqui.
+- **Não medido com fixture que passe pelo limite de 512 MiB.** Não sei o comportamento de cap abaixo de 512 MiB em um arquivo que o pdfcpu aceite. Próxima medição: um ObjStm que fique logo abaixo do limite.
+
+### Fora desta onda
+
+- A13 e A14: não tocados.
+- Bug de `child_status` no worker: registrado, não corrigido.
