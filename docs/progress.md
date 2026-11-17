@@ -76,3 +76,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** aprovação humana do ADR 0002 (PENDENTE). Chave de assinatura v0.2 segue `[ABERTO]`.
 - **Próximo passo:** shield revisão F2-3.
 - **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 9
+
+- **Fase / checkpoint:** shield F2-3 = PASS COM RESSALVAS (N1-N3 médias, B1-B3 baixas). Ressalvas aplicadas. **F2 fecha quando ADR 0002 for aprovado.**
+- **Feito:** commit `docs(F2): apply shield review 3 caveats`. ADR 0002 com status Proposto e aprovação humana PENDENTE. Spec: AC4.6 reescrito (`--rewrite` sem `--force` → exit 1; com `--force` → backup e aviso), AC6.2 com item (d) próprio, AC6.8 com negativo plantado de `/etc/hosts`, gancho/teto `integration` em AC4.11 e AC6.10, AC7.5 novo (snapshot de diretório com HOME e CWD temporários).
+- **Evidência:** DONE_WHEN rodado após o commit (saída no report do forge).
+- **Bloqueio:** aprovação humana do ADR 0002 (PENDENTE). F3 não inicia sem ela. Chave de assinatura v0.2 segue `[ABERTO]`.
+- **Próximo passo:** aprovação humana do ADR 0002; depois F3 (spike).
+- **Lição:** nenhuma.

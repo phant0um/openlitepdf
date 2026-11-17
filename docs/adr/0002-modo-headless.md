@@ -1,8 +1,8 @@
 # ADR 0002 — Modo headless de verificação
 
-- **Status:** Aceito
+- **Status:** Proposto — aguarda aprovação humana
 - **Data:** 2026-11-16
-- **Decisor:** Nexus (suposição declarada ao humano, não objetada)
+- **Decisor:** Nexus (proposta); aprovação humana pendente
 
 ## Contexto
 
@@ -30,4 +30,4 @@ Regras obrigatórias:
 
 ## Emenda da constitution
 
-Repo sem remoto nem tracker. Este ADR substitui a issue de emenda exigida pela constitution. Aprovação humana: PENDENTE.
+Repo sem remoto nem tracker. Este ADR substitui a issue de emenda exigida pela constitution. Aprovação humana: PENDENTE (nome, data). F3 não inicia sem ela.
