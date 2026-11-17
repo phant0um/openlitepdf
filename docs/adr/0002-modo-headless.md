@@ -27,3 +27,7 @@ Regras obrigatórias:
 ## Alternativas
 
 - **Só teste de UI automatizado.** Rejeitada: frágil e caro.
+
+## Emenda da constitution
+
+Repo sem remoto nem tracker. Este ADR substitui a issue de emenda exigida pela constitution. Aprovação humana: PENDENTE.

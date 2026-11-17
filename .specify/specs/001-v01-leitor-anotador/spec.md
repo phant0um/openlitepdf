@@ -55,7 +55,7 @@ Como leitor, quero achar um termo e ir até ele.
 
 Critérios de aceitação (cada um verificável por comando):
 - AC3.1 `openlitepdf search testdata/basic.pdf "termo-conhecido" --json` devolve página e QuadPoints de cada ocorrência, iguais ao golden `testdata/golden/search.json`.
-- AC3.2 `openlitepdf search testdata/basic.pdf "TERMO-CONHECIDO" --json` == golden de `termo-conhecido`.
+- AC3.2 Busca é case-insensitive por padrão: `openlitepdf search testdata/basic.pdf "TERMO-CONHECIDO" --json` == golden de `termo-conhecido`.
 - AC3.3 Termo ausente: exit 0 e lista vazia.
 
 ### US4 — Anotar e salvar
@@ -66,14 +66,14 @@ Critérios de aceitação (cada um verificável por comando):
 - AC4.1 `openlitepdf annotate <cópia de basic.pdf> --page 1 --type highlight --quads 72,700,200,700,72,688,200,688` termina com exit 0; `info --annots --json` lista o highlight com página, tipo e QuadPoints.
 - AC4.2 Idem para `--type underline` e `--type note --text "..."`.
 - AC4.3 Gravação incremental: os bytes do original são prefixo exato do arquivo salvo, e o arquivo salvo tem um `%%EOF` a mais.
-- AC4.4 Antes do primeiro save, o original existe em `~/Library/Application Support/OpenLitePDF/backups/<sha256-do-caminho>/` (diretório 0700, arquivo 0600). Teste usa HOME temporário.
+- AC4.4 Antes do primeiro save, o original existe em `~/Library/Application Support/OpenLitePDF/backups/<sha256 do caminho canônico>/` (diretório 0700, arquivo 0600). Teste usa HOME temporário.
 - AC4.5 PDF com versão menor que 1.4: annotate sem `--rewrite` termina com exit 1 e mensagem que manda usar `--rewrite`; com `--rewrite`, reescreve. `--rewrite` sempre cria backup (verificar diretório de backup).
-- AC4.6 PDF assinado (`testdata/signed-v13.pdf`): annotate que não pode ser incremental termina com exit 1 sem `--force`, e a mensagem diz que a assinatura será invalidada. `--force` sempre cria backup (verificar diretório de backup).
+- AC4.6 PDF assinado (`testdata/signed-v13.pdf`, versão < 1.4, exige `--rewrite --force`): annotate que não pode ser incremental: sem `--force` → exit 1; com `--force` → reescreve com backup e avisa que a assinatura foi invalidada. `--force` sempre cria backup (verificar diretório de backup).
 - AC4.7 Symlink: annotate sobre um symlink grava no alvo, e o symlink continua symlink. O modo do arquivo é preservado.
 - AC4.8 Anotação gravada pelo OpenLitePDF é lida por PDFium (`info --annots`) e por `pdfcpu annotations list` (interop).
 - AC4.9 `--quads` com NaN/Inf ou contagem não múltipla de 8 termina com exit 2. `--text` acima de 4.096 bytes termina com exit 2.
-- AC4.10 PDF assinado ≥ 1.4 (`testdata/signed.pdf`): annotate é incremental (AC4.3 vale), e `pdfcpu validate` ou verificação de ByteRange mostra a assinatura ainda íntegra.
-- AC4.11 Worker morto no meio do annotate (fixture de referência circular): sha256 do original inalterado e nenhum temporário sobrando.
+- AC4.10 PDF assinado ≥ 1.4 (`testdata/signed.pdf`): annotate é incremental (AC4.3 vale), e verificação de ByteRange mostra a assinatura ainda íntegra.
+- AC4.11 O pai envia SIGKILL ao worker via gancho de teste após N bytes gravados, no meio do annotate (fixture de referência circular): sha256 do original inalterado e nenhum temporário sobrando.
 - AC4.12 SIGTERM durante annotate: nenhum `*.tmp` no diretório e original intacto.
 - AC4.13 6 saves seguidos do mesmo Documento geram 5 backups no subdiretório. Symlink e caminho real do mesmo arquivo caem no mesmo subdiretório (hash do caminho canônico).
 
@@ -91,15 +91,15 @@ Como usuário, quero que PDF malicioso não trave nem comprometa o app.
 
 Critérios de aceitação (cada um verificável por comando):
 - AC6.1 Cada fixture hostil termina com exit 1, mensagem de causa e sem crash do processo principal: bomba de compressão, referência circular, página gigante (> 64 MP), arquivo > 500 MB (gerado no teste), PDF com > 10.000 páginas.
-- AC6.2 (a) exports de `pdfium.wasm` não têm símbolos `FXJS_`, `v8` nem `XFA`; (b) contador dos callbacks `IPDF_JSPLATFORM`/form-fill fica em 0 ao renderizar `testdata/js-action.pdf`; (c) negativo plantado: motor fake que chama o callback reprova o teste.
+- AC6.2 (a) exports e custom section `name` de `pdfium.wasm` não têm símbolos `FXJS_`, `v8` nem `XFA`; (b) o teste chama `FPDFDOC_InitFormFillEnvironment` com `IPDF_JSPLATFORM` registrado antes do render; o contador dos callbacks fica em 0 ao renderizar `testdata/js-action.pdf`; (c) negativo plantado: motor fake que chama o callback reprova o teste. render termina com exit 0 e nenhum processo filho além do worker.
 - AC6.3 Teste plantado: configurar o motor com FS montado faz o teste de isolamento reprovar. go-pdfium v1.21.4 monta `/` quando `Config.FSConfig` é nil (verificado pelo Nexus); o teste falha se `FSConfig` for nil ou tiver mount.
 - AC6.4 Worker do pdfcpu acima de 1 GB de RSS é morto pelo pai; o app devolve exit 1 com mensagem.
 - AC6.5 Página que excede 5 s de render é cancelada; exit 1. Timeout injetável só sob build tag `integration`; após o cancelamento, o render seguinte funciona (instância fechada e recriada).
 - AC6.6 `info --links --json` em `testdata/actions.pdf` lista Launch, GoToR e ImportData com `ignored: true`; nenhum processo filho.
 - AC6.7 Teste unitário da política de URI: `javascript:`, `file:`, `smb:` → `allowed: false`; `https`, `http`, `mailto` → `allowed: true`; `info --links` expõe o campo.
-- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker não abre caminho além da entrada e do temporário (verificar por `fs_usage` ou trace de syscalls [método a definir no spike]).
+- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker roda sob `sandbox-exec` com perfil que nega leitura fora da entrada e do temporário; violação faz o teste reprovar [hyp: `sandbox-exec` disponível no macOS alvo, validar no spike].
 - AC6.9 `info`, `render` e `search` sobre todas as fixtures, hostis incluídas, deixam o sha256 da entrada inalterado.
-- AC6.10 Teto de memória do motor: página gigante com `WithMemoryLimitPages` → exit 1 sem crash.
+- AC6.10 Teto de memória do motor: sob a tag `integration`, fixture abaixo de 64 MP com teto `WithMemoryLimitPages` reduzido → exit 1 sem crash. Negativo plantado: sem `WithMemoryLimitPages`, o teste reprova.
 - AC6.11 Worker pdfcpu acima do timeout é morto; exit 1.
 
 ### US7 — Diagnóstico
@@ -109,7 +109,8 @@ Como agente ou usuário, quero o estado do sistema num comando.
 Critérios de aceitação (cada um verificável por comando):
 - AC7.1 `openlitepdf doctor --json` devolve versão do app, versão do go-pdfium e do pdfcpu, WASM carregado (bool), caminho e permissão do cache, caminho do backup e os 5 limites.
 - AC7.2 Cache sem permissão 0700: `doctor` aponta a camada (config) e o comando de correção; exit 1.
-- AC7.3 HOME novo → após `render`, cache `~/Library/Caches/OpenLitePDF/wazero` existe com 0700 e dono = uid. Cache 0755 ou de outro dono → recusa usar e exit 1.
+- AC7.3 HOME novo → após `render`, cache `~/Library/Caches/OpenLitePDF/wazero` existe com 0700 e dono = uid. Cache 0755 ou de outro dono → recusa usar e exit 1. Dono diferente é simulado por seam de `stat` injetável sob a tag `integration` (sem `chown`).
+- AC7.4 Regras do ADR 0002: subcomando interno do worker chamado direto → exit 2; `info` de PDF com título de bookmark contendo `\x1b` sem `--json` → saída sem caracteres C0/C1; `render -x.pdf` → exit 2 e `render -- -x.pdf` → exit 0.
 
 ### US8 — UI (checklist manual no verify-report)
 

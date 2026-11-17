@@ -55,6 +55,6 @@ Critérios de segurança medidos no spike F3:
 - (c) `pdfium.wasm` sem V8/XFA confirmado;
 - (d) go-pdfium modo WASM aceita o Documento por `io.ReadSeeker` sem FS montado.
 
-Se um critério de segurança reprovar, o WASM não entra na v0.1: abrir ADR 0002 com o plano B (cgo em subprocesso) e bloquear F4 até PASS.
+Se um critério de segurança reprovar, o WASM não entra na v0.1: abrir ADR 0003 com o plano B (cgo em subprocesso) e bloquear F4 até PASS.
 
-Se a meta furar, abrir ADR 0002 avaliando o plano B.
+Se a meta furar, abrir ADR 0003 avaliando o plano B.

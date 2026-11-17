@@ -67,3 +67,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** divergência de contagem de AC (32 vs 34) a decidir pelo Nexus antes do shield.
 - **Próximo passo:** shield revisa spec 001 e research 001 antes de F3 (spike).
 - **Lição:** nenhuma.
+
+## 2026-11-16 — sessão 8
+
+- **Fase / checkpoint:** F2 em revisão. Shield revisão F2-2 = PASS COM RESSALVAS (A1-A3 altas, M1-M4 médias, baixas). Achados aplicados, exceto aprovação humana do ADR 0002 (pendente). Aguarda shield F2-3.
+- **Feito:** commit `docs(F2): apply shield review 2 of spec 001`. ADR 0001 aponta ADR 0003 para o plano B (número 0002 já ocupado). ADR 0002 ganhou seção "Emenda da constitution" (aprovação PENDENTE). Spec: AC3.2, AC4.4, AC4.6, AC4.10, AC4.11, AC6.2, AC6.8, AC6.10, AC7.3 revisados; AC7.4 novo.
+- **Evidência:** DONE_WHEN rodado após o commit (saída no report do forge).
+- **Bloqueio:** aprovação humana do ADR 0002 (PENDENTE). Chave de assinatura v0.2 segue `[ABERTO]`.
+- **Próximo passo:** shield revisão F2-3.
+- **Lição:** nenhuma.
