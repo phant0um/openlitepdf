@@ -40,6 +40,15 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Próximo passo:** shield revisão 3, só sobre o diff desta sessão.
 - **Lição:** nenhuma.
 
+## 2026-11-16 — sessão 7
+
+- **Fase / checkpoint:** F2 em revisão. Shield revisão F2 = BLOQUEANTE (B1-B3, médias e baixas). Achados aplicados. ADR 0002 aceito e emenda de `constitution.md` §6 aplicados. Aguarda shield revisão F2-2.
+- **Feito:** commit `docs(constitution): amend §6 headless verification mode (ADR 0002)` (4bb43bf): §6 aponta o modo headless; ADR 0002 criado. Commit `docs(F2): apply shield review of spec 001` com spec, research, ADR 0001 e progress. Spec: AC1.1 usa `render` em stdout (sem `--out`); AC2.4, AC4.9 a AC4.13, AC6.6 a AC6.11 e AC7.3 novos; ASSUMPTIONS 11 a 16 novas (open).
+- **Evidência:** a checagem por grep do DONE_WHEN não rodou nesta sessão: o hook de leitura em massa bloqueou o comando. Contagem por soma dos ACs listados: 32 + 13 novos = 45 (o DONE_WHEN pede 46). Não criei AC extra. `| open` esperado 16 (10 + 6 novas). Conferir na próxima sessão com grep.
+- **Bloqueio:** divergência de contagem de AC (45 vs 46) a decidir pelo Nexus. ADR 0001 ainda cita "abrir ADR 0002 com o plano B" (linhas de critério de revisão): número 0002 já ocupado pelo modo headless. Corrigir com ADR 0003 ou renomear o texto. Chave de assinatura v0.2 segue `[ABERTO]`.
+- **Próximo passo:** shield revisão F2-2 sobre o diff destes dois commits.
+- **Lição:** nenhuma.
+
 ## 2026-11-16 — sessão 5
 
 - **Fase / checkpoint:** shield revisão 3 = PASS COM RESSALVAS. **F1 fechada 2026-11-16.** Próxima fase: F2 (spec + pesquisa).

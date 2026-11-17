@@ -2,6 +2,9 @@
 
 Data: 2026-11-16.
 Fonte: pesquisa do scout via GitHub e pkg.go.dev. Itens marcados "verificado pelo Nexus" foram reconferidos via `gh api`.
+Legenda: null = não verificado.
+
+API reconferida pelo Nexus nas tags v0.16.4 (pdfcpu) e v1.21.4 (go-pdfium) via `gh api ?ref=`: `AddAnnotationsAsIncrement`, `Annotations`, `OpenDocument.FileReader`, `Config.FSConfig`, `Config.RuntimeConfig` existem. `FSConfig` nil → monta `/`.
 
 ## 1. UI — Gio vs Fyne
 
@@ -25,9 +28,9 @@ Recomendação do scout (confiança baixa): Gio se o v0.1 aceitar abrir só por 
 ## 2. pdfcpu v0.16.4 (Apache-2.0, 2026-10-27)
 
 - Funções: `AddAnnotations`, `AddAnnotationsAsIncrement(c, rws io.ReadWriteSeeker, …)`, `AddAnnotationsMap*`, `Annotations(c, rs, …)`, `RemoveAnnotations*` (verificado pelo Nexus).
-- Todas recebem `context.Context` como primeiro parâmetro (verificado pelo Nexus). O timeout por `context` funciona. O worker em subprocesso continua necessário para memória e crash (constitution §3).
+- Todas as funções recebem `context.Context` (assinatura verificada); efeito durante o parse [hyp, suposição 12]. O worker em subprocesso continua necessário para memória e crash (constitution §3).
 - Incremental exige PDF ≥ 1.4 (erro "incremental writing not supported for PDF version < V1.4").
-- Tipos: `NewHighlightAnnotation`, `NewUnderlineAnnotation` (com `types.QuadPoints`), `NewTextAnnotation`.
+- Tipos: `NewHighlightAnnotation`, `NewUnderlineAnnotation`, `NewTextAnnotation`. Tipo `types.QuadPoints`: null.
 
 ## 3. go-pdfium v1.21.4 (MIT)
 
@@ -36,7 +39,7 @@ Recomendação do scout (confiança baixa): Gio se o v0.1 aceitar abrir só por 
 - Texto: `FPDFText_GetCharBox`, `FPDFText_GetCharIndexAtPos`, `FPDFText_FindStart`, `GetPageTextStructured`.
 - Render: `RenderPageInDPI`, `RenderPageInPixels` → `*image.RGBA`.
 - Anotações: `FPDFPage_GetAnnotCount`, `FPDFAnnot_GetAttachmentPoints`, flag `FPDF_RENDER_FLAG_ANNOT`.
-- Memória: sem campo de teto no Config. Instância até 4 GB. Não devolve memória. `RuntimeConfig` aceita `WithMemoryLimitPages` [hyp].
+- Memória: sem campo de teto no Config. Instância até 4 GB. Não devolve memória. go-pdfium expõe `Config.RuntimeConfig wazero.RuntimeConfig` (verificado); efeito de `WithMemoryLimitPages` [hyp, suposição 6].
 - Timeout: `GetInstanceWithContext` + `WithCloseOnContextDone`.
 - Desempenho: WASM ≈ 2,08× mais lento que nativo.
 - `pdfium.wasm`: 5.828.543 bytes. Sem XFA/V8 nos pré-compilados segundo o README.
@@ -65,6 +68,7 @@ Recomendação do scout (confiança baixa): Gio se o v0.1 aceitar abrir só por 
 | api.github.com/repos/pdfcpu/pdfcpu | metadados pdfcpu |
 | api.github.com/repos/klippa-app/go-pdfium | metadados go-pdfium |
 | raw.githubusercontent.com/klippa-app/go-pdfium/main/README.md | go-pdfium, main |
+| github.com/gioui/gio/pull/111 | Gio, PR de drop |
 | raw.githubusercontent.com/klippa-app/go-pdfium/main/webassembly/webassembly.go | go-pdfium, main |
 | raw.githubusercontent.com/klippa-app/go-pdfium/main/requests/requests.go | go-pdfium, main |
 | raw.githubusercontent.com/klippa-app/go-pdfium/main/NATIVE_VS_WEBASSEMBLY.md | go-pdfium, main |
