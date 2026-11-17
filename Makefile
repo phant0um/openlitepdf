@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks gitleaks-config gitleaks-config-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks gitleaks-config gitleaks-config-negative gitleaks-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -102,6 +102,12 @@ gitleaks-config:
 gitleaks-config-negative:
 	@sh scripts/gitleaks-config-negative.sh
 
+# Negativo do próprio gitleaks: repo temporário com segredo montado em runtime. Tem de reprovar
+# com o achado (`leaks found: 1`, aws-access-token), e o caso com gitleaks:allow também tem de
+# reprovar: prova que a flag --ignore-gitleaks-allow está ativa. Sem a flag, o terceiro caso passa.
+gitleaks-negative:
+	@sh scripts/gitleaks-negative.sh
+
 # Gate de isolamento: o go.mod principal não pode ter diretiva `tool`. Se tiver, a ferramenta
 # volta para o grafo MVS do produto e as versões dela voltam a vazar. Ver o comentário de
 # GOLANGCI acima. O script aceita o caminho do go.mod, e o negativo usa isso.
@@ -180,4 +186,4 @@ fixtures-test:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative

@@ -60,9 +60,11 @@ if out=$(git commit -q -m seg 2>&1); then
 	echo "hooks-negative: FALHA, commit com segredo passou"
 	exit 1
 fi
-if ! echo "$out" | grep -q 'gitleaks reprova'; then
+# A mensagem do próprio hook não basta: ela sai mesmo se o gitleaks falhar por outro motivo
+# (binário ausente, erro de módulo). Exige o achado do gitleaks, `leaks found: 1`, na saída.
+if ! echo "$out" | grep -q 'leaks found: 1'; then
 	echo "$out"
-	echo "hooks-negative: FALHA, reprovou mas não pelo gitleaks"
+	echo "hooks-negative: FALHA, reprovou mas o gitleaks não achou o segredo (leaks found: 1)"
 	exit 1
 fi
 echo "hooks-negative: gitleaks reprovou segredo.txt (ok)"
