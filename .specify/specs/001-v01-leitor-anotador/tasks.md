@@ -8,10 +8,10 @@ Fase 0 — Spike: concluída na F3 (docs/spike/).
 
 ## Fase 1 — Esqueleto (F5)
 
-- [x] T001 → none. go.mod `openlitepdf`, deps fixadas (x/text direta), go.sum. go.mod. AC: constitution §2.
+- [x] T001 → none. go.mod `openlitepdf`, deps fixadas, go.sum. golang.org/x/text v0.43.0 entra como require direto na T011 (NFC, AC4.15), quando o código importar, porque `go mod tidy` apaga require sem import. go.mod. AC: constitution §2.
 - [x] T002 → T001. Makefile `test vet lint build integration perf size app`. Makefile.
 - [x] T003 → T001. golangci com depguard; negativo plantado. .golangci.yml.
-- [x] T004 → T002, T003. Hook git nativo (`.githooks/pre-commit` com `core.hooksPath`, sem install global) e CI com permissions mínimas, pin por SHA e lockfile; negativos plantados. .githooks/pre-commit, .github/workflows/ci.yml, tools/actionlint/go.mod.
+- [x] T004 → T002, T003. Hook git nativo (`.githooks/pre-commit` com `core.hooksPath`, sem install global) e CI com permissions mínimas, pin por SHA e lockfile; negativos plantados. .githooks/pre-commit, .github/workflows/ci.yml, tools/{actionlint,gitleaks,golangci-lint,go-licenses,workflow-check}/go.mod, scripts/gitleaks-args, scripts/*.sh.
 - [x] T005 → T001. NOTICE gerado por `go-licenses` (versão fixada, em tools/go-licenses) + componentes do `pdfium.wasm` + NOTICE do wazero; negativo plantado: dependência sem atribuição reprova. NOTICE, Makefile (`make notice`), scripts/notice.sh, third_party/notices/.
 - [x] T006 → T001. Gerador de fixtures determinísticas (sem goldens), incluindo `hostile-hidden-dup.pdf` e `actions.pdf` com a lista do AC6.6, `hidden-dup-oc.pdf` (`/OC` OFF) e `hidden-dup-ap.pdf` (`/AP` vazio). testdata/gen/. AC: AC4.15, AC6.1, AC6.6, AC6.8.
 - [x] T007 → T006. Fixtures assinadas `signed.pdf` e `signed-v13.pdf` em módulo separado; conferir licença do gerador antes de usar; verificador de ByteRange (prefixo original e messageDigest). testdata/gen/. AC: AC4.6, AC4.10.
@@ -23,7 +23,7 @@ Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negati
 ## Fase 2 — Núcleo puro
 
 - [ ] T010 [P] → T001. Tipos, validação de Quad (≤ 1.024, finitos, múltiplo de 8) e texto. Teto 1.024 quads, MediaBox. internal/domain/annotation.go. AC: AC4.9.
-- [ ] T011 → T010. Chave conforme ADR 0005 e vetores golden `testdata/golden/keys.json`. Comparação campo a campo + vetor na fronteira x,xx5. internal/domain/key.go. AC: AC4.15.
+- [ ] T011 → T010. Chave conforme ADR 0005 e vetores golden `testdata/golden/keys.json`. Comparação campo a campo + vetor na fronteira x,xx5. internal/domain/key.go. Fixar golang.org/x/text v0.43.0 direto. AC: AC4.15.
 - [ ] T012 [P] → T001. Política de URI e de ação (allowlist) e exibição segura de URL. internal/domain/uri.go. AC: AC6.6, AC6.7, AC8.5.
 - [ ] T013 [P] → T001. Limites e catálogo de erros. internal/domain/limits.go, errors.go. AC: AC6.1, AC9.5.
 - [ ] T014 → T010. Pilha de edição. internal/domain/editstack.go. AC: AC9.1.

@@ -19,7 +19,7 @@ updated: 2026-11-17
 
 | Regra | Como o plano atende | Tasks |
 |---|---|---|
-| §2 stdlib primeiro; dependência justificada | Seis dependências com motivo na seção Dependências; go.mod e go.sum fixados na F5 | T001, T004 |
+| §2 stdlib primeiro; dependência justificada | Seis dependências com motivo na seção Dependências; go.mod e go.sum fixados na F5; golang.org/x/text entra como require direto na T011, quando o código importar | T001, T004, T011 |
 | §2 domínio sem I/O | `depguard` proíbe I/O em `internal/domain`; negativo plantado reprova import proibido | T003 |
 | §3 dois parsers hostis isolados | PDFium roda em WASM sem mount (`FSConfig` vazio); pdfcpu roda em worker subprocess | T022, T030, T031 |
 | §3 limites com fixtures plantadas | Limites em `limits.go`; fixtures hostis cobrem cada limite | T006, T013, T043 |
@@ -55,7 +55,7 @@ Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 | github.com/pdfcpu/pdfcpu | v0.16.4 | Apache-2.0 | Gravação incremental de Anotação. |
 | gioui.org | v0.10.3 | Unlicense OR MIT | UI com Metal (ADR 0003). |
 | gioui.org/x | v0.10.3 | Unlicense OR MIT | Diálogo nativo de abrir. Versão da `spike/ui-gio/go.mod`. |
-| golang.org/x/text | v0.43.0 (engine, pdfcpu); v0.32.0 (ui-gio) | BSD-3 | Normalização NFC da chave (AC4.15); a stdlib não tem NFC. Dependência direta. Versão única fixada na F5 (T001). |
+| golang.org/x/text | v0.43.0 (engine, pdfcpu); v0.32.0 (ui-gio) | BSD-3 | Normalização NFC da chave (AC4.15); a stdlib não tem NFC. Dependência direta a partir da T011, quando o código importar (`go mod tidy` apaga require sem import). Versão única v0.43.0 fixada na T011. |
 
 **Só em `testdata/gen` (módulo separado, fora do binário):** `github.com/digitorus/pdfsign` candidato para gerar `signed.pdf` e `signed-v13.pdf` — licença conferida na T007 antes de usar [verificar]; se não for permissiva, usar PDF assinado externo com SHA-256 fixado e procedência anotada.
 
@@ -77,7 +77,7 @@ Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 - Limite de 500 MB checado por `stat` e `io.LimitReader` antes de ler.
 - Empacotamento: `make app` gera `.app` ad-hoc; sem DMG nem notarização na v0.1.
 - Documento fica em memória (bytes) enquanto aberto (AC4.14).
-- NOTICE: gerado por `go-licenses` (versão fixada) sobre o grafo inteiro de dependências, mais a lista de componentes do `pdfium.wasm` e o NOTICE do wazero reproduzido. Dependência de ferramenta: `github.com/google/go-licenses` (Apache-2.0), versão fixada no T005.
+- NOTICE: gerado por `go-licenses` (versão fixada) sobre o grafo inteiro de dependências, mais a lista de componentes do `pdfium.wasm` e o NOTICE do wazero reproduzido. Dependência de ferramenta: `github.com/google/go-licenses` (Apache-2.0), versão fixada no T005, em `tools/go-licenses/go.mod` (isolamento de ferramentas: ADR 0007).
 
 ## Estratégia de teste
 
