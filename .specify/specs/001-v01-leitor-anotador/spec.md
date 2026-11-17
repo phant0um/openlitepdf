@@ -38,6 +38,8 @@ Critérios de aceitação (cada um verificável por comando):
 - AC1.2 O PNG difere do golden `testdata/golden/basic-p1.png`: hash do `pdfium.wasm` fixado; tolerância ≤ 2 por canal e ≤ 0,1% dos pixels.
 - AC1.3 `go test -tags integration -run Perf` abre `testdata/perf-300p.pdf` e renderiza a página 1 em menos de 1 s, cache de compilação do wazero quente; mediana de 5 execuções, 1 de aquecimento descartada. Primeira abertura a frio (cache vazio) < 1,5 s.
 - AC1.4 O mesmo teste mede RSS = `ru_maxrss` do binário headless rodado como subprocesso (`Getrusage(RUSAGE_CHILDREN)`), sem contar o `go test`; RSS menor que 250 MB (pág. 1) e pico menor que 600 MB renderizando todas as páginas, no fixture de 300 páginas e num PDF real fora do repo (env `OLP_REAL_PDF`).
+- AC1.5 `make size` reprova binário ≥ 40 MB. Negativo plantado: limiar reduzido abaixo do tamanho real reprova.
+- AC1.6 Cache de páginas renderizadas com orçamento em bytes (padrão 256 MB), despejo LRU. Teste unitário: inserir além do orçamento despeja a menos recente; o total nunca passa do orçamento. RSS rolando `perf-300p.pdf` na UI medido no verify-report (< 600 MB).
 
 ### US2 — Navegar
 
@@ -77,7 +79,8 @@ Critérios de aceitação (cada um verificável por comando):
 - AC4.12 SIGTERM durante annotate: nenhum `*.tmp` no diretório e original intacto.
 - AC4.13 6 saves seguidos do mesmo Documento geram 5 backups no subdiretório. Symlink e caminho real do mesmo arquivo caem no mesmo subdiretório (hash do caminho canônico).
 - AC4.14 O Documento permanece aberto (bytes em memória ou arquivo aberto) enquanto há páginas carregadas; fechar o leitor cedo faz o PDFium falhar com `incorrect page` (achado do spike).
-- AC4.15 Idempotência: `annotate` com os mesmos argumentos duas vezes → a segunda termina com exit 0, sha256 do arquivo inalterado, nenhum `%%EOF` a mais, e stderr diz que a anotação já existe. Chave = primeiros 32 hex do sha256 da forma canônica `página|tipo|quads arredondados a 0,01 pt|texto NFC`, gravada em `/NM` como `olp-<chave>`. Anotação externa sem `/NM` também conta: a chave é calculada dos campos dela.
+- AC4.15 Idempotência conforme ADR 0005. `annotate` duas vezes com os mesmos argumentos → a segunda termina com exit 0, sha256 inalterado, nenhum `%%EOF` a mais e aviso no stderr. Vetores golden da chave em `testdata/golden/keys.json`. Negativos plantados, cada um grava (sha muda): (a) `testdata/hostile-hidden-dup.pdf`, anotação oculta com os mesmos campos e `/NM olp-<chave>`; (b) `/NM olp-<chave>` com campos diferentes; (c) quad diferente em 0,02 pt; (d) mesma geometria em outra página. Diferença de 0,004 pt não grava.
+- AC4.16 Estado no save. (a) sha256 em disco diferente do sha da abertura → exit 1 com causa e próximo passo, nada gravado; (b) original sem permissão de escrita (0444) → exit 1; (c) xattrs do original preservados; (d) antes do rename incremental, o original é prefixo exato do temporário, senão exit 1; (e) teste do núcleo: depois do save, o Documento aberto é recarregado e `Annotations` lista a anotação nova sem reabrir o app.
 
 ### US5 — Ver anotações existentes
 
@@ -92,27 +95,28 @@ Critérios de aceitação (cada um verificável por comando):
 Como usuário, quero que PDF malicioso não trave nem comprometa o app.
 
 Critérios de aceitação (cada um verificável por comando):
-- AC6.1 Cada fixture hostil termina com exit 1, mensagem de causa e sem crash do processo principal: bomba de compressão, referência circular, página gigante (> 64 MP), arquivo > 500 MB (gerado no teste), PDF com > 10.000 páginas.
+- AC6.1 Cada fixture hostil termina com exit 1, mensagem de causa e sem crash do processo principal: bomba de compressão, referência circular, página gigante (> 64 MP), arquivo > 500 MB (gerado no teste), PDF com > 10.000 páginas. Arquivo > 500 MB é recusado antes da leitura: o teste afirma que os bytes lidos não passam de 500 MB + 1.
 - AC6.2 (a) exports e custom section `name` de `pdfium.wasm` não têm símbolos `FXJS_`, `v8` nem `XFA`. Exceção: `FPDF_GetXFAPacketCount`, `FPDF_GetXFAPacketName` e `FPDF_GetXFAPacketContent` só leem o pacote XFA bruto e são permitidos; (b) o teste chama `FPDFDOC_InitFormFillEnvironment` com `IPDF_JSPLATFORM` registrado antes do render; o contador dos callbacks fica em 0 ao renderizar `testdata/js-action.pdf`; (c) negativo plantado: motor fake que chama o callback reprova o teste. (d) `render` termina com exit 0 e nenhum processo filho além do worker.
 - AC6.3 Teste plantado: configurar o motor com FS montado faz o teste de isolamento reprovar. go-pdfium v1.21.4 monta `/` quando `Config.FSConfig` é nil (verificado pelo Nexus); o teste falha se `FSConfig` for nil ou tiver mount.
 - AC6.4 Worker do pdfcpu acima de 1 GB de RSS é morto pelo pai; o app devolve exit 1 com mensagem.
 - AC6.5 Página que excede 5 s de render é cancelada; exit 1. Timeout injetável só sob build tag `integration`; após o cancelamento, o render seguinte funciona (instância fechada e recriada).
-- AC6.6 `info --links --json` em `testdata/actions.pdf` lista Launch, GoToR e ImportData com `ignored: true`; nenhum processo filho.
-- AC6.7 Teste unitário da política de URI: `javascript:`, `file:`, `smb:` → `allowed: false`; `https`, `http`, `mailto` → `allowed: true`; `info --links` expõe o campo.
-- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker roda sob perfil SBPL de allowlist com `(deny file-read-data (with send-signal SIGKILL) (require-not (require-any ...)))`; o pai detecta `WaitStatus.Signaled()` com SIGKILL. Gate: caso limpo sem SIGKILL e negativo plantado (`/etc/hosts`) com SIGKILL, mesmo binário e perfil. `sandbox-exec` é gate de teste; produção usa App Sandbox. Perfil de referência em docs/spike/f3-pdfcpu.md §A13.
+- AC6.6 Política de ação por allowlist: só GoTo interno e URI com `allowed: true` são acionáveis. `info --links --json` em `testdata/actions.pdf` (Launch, GoToR, ImportData, SubmitForm, JavaScript, GoToE, Named, `/OpenAction`, `/AA`) lista todas as outras com `ignored: true`. Nenhum processo filho. `/OpenAction` e `/AA` nunca abrem URI.
+- AC6.7 Teste unitário da política de URI: `javascript:`, `file:`, `smb:` → `allowed: false`; `https`, `http`, `mailto` → `allowed: true`; `info --links` expõe o campo. Esquema é case-insensitive (`HTTPS:` → true); ` javascript:` com espaço inicial e `java\tscript:` → false.
+- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker roda sob perfil SBPL de allowlist com `(deny file-read-data (with send-signal SIGKILL) (require-not (require-any ...)))`; o pai detecta `WaitStatus.Signaled()` com SIGKILL. Gate: caso limpo sem SIGKILL e negativo plantado (`/etc/hosts`) com SIGKILL, mesmo binário e perfil. O worker roda sob `sandbox-exec` em produção e em teste (ADR 0006). O perfil também nega rede e escrita fora do temporário. Negativos plantados: leitura de `/etc/hosts` (SIGKILL), conexão de rede (negada) e escrita fora do temporário (negada), sem efeito observável. `sandbox-exec` ausente (seam sob `integration`) → `annotate` termina com exit 3 e nada gravado. Perfil de referência em docs/spike/f3-pdfcpu.md §A13.
 - AC6.9 `info`, `render` e `search` sobre todas as fixtures, hostis incluídas, deixam o sha256 da entrada inalterado.
 - AC6.10 Teto de memória do motor: sob a tag `integration`, fixture abaixo de 64 MP com teto `WithMemoryLimitPages` reduzido → exit 1 sem crash. Negativo plantado: sem `WithMemoryLimitPages`, o teste reprova. O gancho/teto reduzido existe só sob a tag `integration`; não entra no binário de produção.
 - AC6.11 Worker pdfcpu acima do timeout é morto; exit 1.
+- AC6.12 Documento com mais de 10.000 anotações: a lista para em 10.000 com aviso; a enumeração respeita o timeout de 5 s por página. Fixture gerada no teste.
 
 ### US7 — Diagnóstico
 
 Como agente ou usuário, quero o estado do sistema num comando.
 
 Critérios de aceitação (cada um verificável por comando):
-- AC7.1 `openlitepdf doctor --json` devolve versão do app, versão do go-pdfium e do pdfcpu, WASM carregado (bool), caminho e permissão do cache, caminho do backup e os 5 limites.
+- AC7.1 `openlitepdf doctor --json` devolve versão do app, versão do go-pdfium e do pdfcpu, WASM carregado (bool), caminho e permissão do cache, caminho do backup e os 5 limites. Inclui presença de `sandbox-exec`.
 - AC7.2 Cache sem permissão 0700: `doctor` aponta a camada (config) e o comando de correção; exit 1.
 - AC7.3 HOME novo → após `render`, cache `~/Library/Caches/OpenLitePDF/wazero` existe com 0700 e dono = uid. Cache 0755 ou de outro dono → recusa usar e exit 1. Dono diferente é simulado por seam de `stat` injetável sob a tag `integration` (sem `chown`). Cache com checksum inválido → `doctor` aponta, o app apaga o cache e recompila; nunca crash.
-- AC7.4 Regras do ADR 0002: subcomando interno do worker chamado direto → exit 2; `info` de PDF com título de bookmark contendo `\x1b` sem `--json` → saída sem caracteres C0/C1; `render -x.pdf` → exit 2 e `render -- -x.pdf` → exit 0.
+- AC7.4 Regras do ADR 0002: subcomando interno do worker chamado direto → exit 2; `info` de PDF com título de bookmark contendo `\x1b` sem `--json` → saída sem caracteres C0/C1; `render -x.pdf` → exit 2 e `render -- -x.pdf` → exit 0. O worker exige handshake por fd herdado (pipe no fd 3 com nonce); chamado direto sem ele → exit 2.
 - AC7.5 `render` e `annotate` com HOME e CWD temporários: nenhum arquivo novo fora de stdout, do arquivo anotado, do backup e do cache (snapshot do diretório antes e depois).
 
 ### US8 — UI (checklist manual no verify-report)
@@ -124,7 +128,8 @@ Critérios de aceitação (verificados por checklist manual no verify-report):
 - AC8.2 Rolar 300 páginas sem travar; zoom com Cmd+/Cmd-.
 - AC8.3 Selecionar texto por arrasto e aplicar highlight, sublinhado ou nota.
 - AC8.4 Cmd+S salva; fechar com alteração não salva pergunta antes.
-- AC8.5 Link URI pede confirmação mostrando a URL inteira; só https, http e mailto.
+- AC8.5 Link URI pede confirmação mostrando a URL inteira; só https, http e mailto. A URL exibida escapa caracteres Cf e bidi (ex.: U+202E aparece como `‮`) e mostra o host em punycode. Teste unitário da função de exibição.
+- AC8.6 `make app` gera `OpenLitePDF.app` com `Info.plist` que declara PDF como tipo de documento; `codesign --verify` passa (assinatura ad-hoc). Sem DMG e sem notarização na v0.1. Checklist: "Abrir com" do Finder abre o Documento.
 
 ### US9 — Ergonomia
 
@@ -133,8 +138,8 @@ Como leitor, quero que o app mostre o estado, aceite teclado e me deixe desfazer
 Critérios de aceitação (teste unitário por comando `go test`, mais checklist manual no verify-report):
 - AC9.1 Desfazer e refazer: teste da pilha de edição — 3 anotações, desfazer 2, refazer 1 → 2 anotações na ordem; edição nova depois de desfazer apaga o ramo de refazer; salvar zera a pilha. Na UI: Cmd+Z e Cmd+Shift+Z (checklist).
 - AC9.2 Estado visível: indicador `n / total` de página; marca de não salvo no botão de fechar da janela (`setDocumentEdited:` pela ponte Objective-C); indicador de carregamento quando o render passa de 200 ms (checklist).
-- AC9.3 Atalhos: teste do mapa de teclas — toda ação tem exatamente um atalho e nenhum atalho se repete; negativo plantado: atalho duplicado reprova. Mapa: Cmd+O abrir, Cmd+S salvar, Cmd+W fechar, Cmd+F buscar, Cmd+G próxima, Cmd+Shift+G anterior, setas/PgUp/PgDn/Home/End navegar, Cmd+= Cmd+- Cmd+0 zoom, H highlight, U sublinhado, N nota, Cmd+Z desfazer, Cmd+Shift+Z refazer, Esc cancelar seleção.
-- AC9.4 Painel de anotações: lista todas as Anotações do Documento (próprias e externas), ordenadas por página e depois de cima para baixo; cada linha mostra página, tipo e trecho de até 80 caracteres. Teste unitário da ordenação e do corte do trecho. Clicar na linha leva à página (checklist).
+- AC9.3 Atalhos: cada ação tem um atalho principal único; atalhos alternativos são aliases declarados (ex.: PgDn para página seguinte, Cmd++ para zoom mais) e nenhum atalho ou alias mapeia para duas ações. Ações: abrir, salvar, fechar, buscar, próxima ocorrência, ocorrência anterior, página seguinte, página anterior, início, fim, rolar acima, rolar abaixo, zoom mais (Cmd+=), zoom menos (Cmd+-), zoom real (Cmd+0), highlight (H), sublinhado (U), nota (N), desfazer (Cmd+Z), refazer (Cmd+Shift+Z), cancelar seleção (Esc). Teste: negativo plantado com atalho duplicado reprova; com foco num campo de texto, H, U e N não anotam.
+- AC9.4 Painel de anotações: lista todas as Anotações do Documento (próprias e externas), ordenadas por página, depois pelo topo do Rect em coordenadas já rotacionadas (de cima para baixo), desempate por x e depois pela chave; cada linha mostra página, tipo e trecho de até 80 runes, sanitizado (C0, C1 e bidi). Teste unitário da ordenação e do corte do trecho. Clicar na linha leva à página (checklist).
 - AC9.5 Microcopy: teste sobre o catálogo de textos da UI — nenhum botão com rótulo `OK`, `Sim`, `Não`, `Yes` ou `No`; todo erro de usuário tem causa e próximo passo não vazios. Negativo plantado: erro sem próximo passo reprova. Tela vazia: "Arraste um PDF para cá ou use Cmd+O".
 - AC9.6 Aparência: a interface segue claro/escuro do sistema; os pixels da página não mudam (golden de AC1.2 inalterado); com "Reduzir movimento" ligado, rolagem e zoom sem animação (checklist).
 
@@ -143,6 +148,7 @@ Critérios de aceitação (teste unitário por comando `go test`, mais checklist
 - Edição de conteúdo, assinatura, formulário, Export, Módulo IA, OCR, Windows e Linux (v0.1), salvar ou abrir anexo embutido.
 - Leitor de tela (VoiceOver): Gio não expõe árvore de acessibilidade, limitação conhecida da v0.1.
 - Render progressivo de páginas vizinhas: v0.2.
+- DMG e notarização (v0.1 entrega só `.app` ad-hoc).
 
 ## ASSUMPTIONS
 
@@ -173,5 +179,7 @@ Critérios de aceitação (teste unitário por comando `go test`, mais checklist
 - US9 Ergonomia aceita → humano (Michel), 2026-11-17.
 - Painel de anotações na v0.1 → humano (Michel), 2026-11-17.
 - Render progressivo adiado para a v0.2 → Nexus, 2026-11-17 (suposição declarada, reversível).
-- Idempotência de Anotação decidida no plan.md: chave em `/NM` (AC4.15) → Nexus, 2026-11-17.
-- Empacotamento (`.app`, DMG, assinatura ad-hoc, notarização) → [ABERTO: decisão humana]; T080 bloqueada até lá.
+- Idempotência de Anotação: ADR 0005 (chave derivada dos campos; `/NM` não confiável; só duplicata visível) → humano (Michel), 2026-11-17, após revisão do shield.
+- Empacotamento: `.app` com assinatura ad-hoc, sem DMG e sem notarização na v0.1 → humano (Michel), 2026-11-17.
+- Confinamento do worker em produção por `sandbox-exec`: ADR 0006 → humano (Michel), 2026-11-17.
+- Fixture `annots-preview.pdf` é feita à mão no Preview.app pelo humano e versionada com SHA-256 e procedência (T008).

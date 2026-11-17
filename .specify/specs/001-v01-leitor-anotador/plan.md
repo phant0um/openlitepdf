@@ -27,6 +27,8 @@ updated: 2026-11-17
 | §5 gravação atômica, backup, incremental | Temporário no mesmo diretório, rename, backup com rotação de 5, `%%EOF` incremental | T033, T034 |
 | §6 Gio, ponte Objective-C e headless | UI fina sobre o mesmo núcleo da CLI; ponte só para o que Gio não cobre | T041, T050, T051 |
 | §7 performance e RSS | Teste `Perf` sob `integration`, medido por subprocesso | T045 |
+| §5 idempotência (ADR 0005) | Chave derivada dos campos lidos; só anotação visível conta como duplicata | T011, T037 |
+| §3 isolamento do worker (ADR 0006) | Worker sob `sandbox-exec` com perfil embutido; rede e escrita negadas | T032 |
 
 ## Arquitetura (packages)
 
@@ -34,7 +36,8 @@ updated: 2026-11-17
 - `internal/domain` — puro, sem I/O. Contém Documento, Página, Quad, Anotação, chave de idempotência, política de URI, limites, catálogo de erros, pilha de edição, mapa de teclas, ordenação do painel e sanitização C0/C1.
 - `internal/engine` — interface `Engine` pequena: `Open` por `io.ReadSeeker`, `PageCount`, `RenderPage(ctx)`, `Search`, `Annotations`, `Links`, `Outline`, `Close`. `engine/pdfium` é go-pdfium em WASM. `engine/fake` é o fake para testes.
 - `internal/cache` — diretório de cache do wazero com permissão 0700 e dono = uid. Recusa caso contrário. Checksum inválido: apaga e recompila. Seam de `stat` só sob `integration`.
-- `internal/worker` — lado filho. Usa pdfcpu com `ConfigPath="disable"`. Lê o pedido JSON do stdin, grava só o temporário e responde JSON no stdout.
+- `internal/pagecache` — cache LRU de páginas com orçamento em bytes (AC1.6).
+- `internal/worker` — lado filho. Usa pdfcpu com `ConfigPath="disable"`. Lê o pedido JSON do stdin, grava só o temporário e responde JSON no stdout. Confinado por `sandbox-exec` com perfil embutido (ADR 0006).
 - `internal/writer` — lado pai. Lança o próprio binário como worker, define `GOMEMLIMIT`, amostra RSS a cada 10 ms e confere `ru_maxrss` no fim. Mata acima de 1 GB + 15% e aplica timeout. Interface `AnnotWriter`, com fake para testes.
 - `internal/store` — fluxo de save. Resolve o caminho canônico (symlink resolvido). Faz backup com rotação de 5. Detecta versão < 1.4 e assinatura. Trata `--rewrite` e `--force`. Escreve temporário no mesmo diretório, faz rename e preserva o modo. Limpa em SIGINT e SIGTERM. Checa idempotência antes de gravar.
 - `internal/cli` — subcomandos `doctor|info|render|search|annotate`, flags, exit codes, `--`, JSON no stdout e erro no stderr.
@@ -52,7 +55,9 @@ Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 | github.com/pdfcpu/pdfcpu | v0.16.4 | Apache-2.0 | Gravação incremental de Anotação. |
 | gioui.org | v0.10.3 | Unlicense OR MIT | UI com Metal (ADR 0003). |
 | gioui.org/x | v0.10.3 | Unlicense OR MIT | Diálogo nativo de abrir. Versão da `spike/ui-gio/go.mod`. |
-| golang.org/x/text | v0.43.0 (engine, pdfcpu); v0.32.0 (ui-gio) | BSD-3 | Normalização NFC da chave, se a stdlib não bastar. Já é transitiva nas spikes, em `// indirect`. Entra como dependência direta só se a NFC exigir. Versão única fixada na F5 (T001). |
+| golang.org/x/text | v0.43.0 (engine, pdfcpu); v0.32.0 (ui-gio) | BSD-3 | Normalização NFC da chave (AC4.15); a stdlib não tem NFC. Dependência direta. Versão única fixada na F5 (T001). |
+
+**Só em `testdata/gen` (módulo separado, fora do binário):** `github.com/digitorus/pdfsign` candidato para gerar `signed.pdf` e `signed-v13.pdf` — licença conferida na T007 antes de usar [verificar]; se não for permissiva, usar PDF assinado externo com SHA-256 fixado e procedência anotada.
 
 ## Fluxos
 
@@ -63,10 +68,14 @@ Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 
 ## Decisões
 
-- Idempotência: chave em `/NM` = `olp-` + 32 hex do sha256 da forma canônica. Conferida antes do save. Anotação externa sem `/NM` é comparada pelos campos (AC4.15).
+- Idempotência conforme ADR 0005.
 - Pilha de desfazer vive só em memória e zera ao salvar. Desfazer depois de salvar fica para a v0.2.
 - Uma instância do motor por Documento. Não recicla (ADR 0004).
-- IPC do worker: pedido JSON no stdin, caminho do temporário por argumento, resultado JSON no stdout. Nada passa por shell.
+- IPC do worker: o pai cria o temporário com `os.CreateTemp` (O_EXCL, 0600) no diretório do original e passa fds por `ExtraFiles` (entrada, temporário, pipe de handshake com nonce no fd 3); nenhum caminho por argumento. Pai usa `Setpgid` e mata o grupo antes de limpar. Stdout do worker lido com `io.LimitReader`.
+- Pré-condições do save (AC4.16): sha256 em disco igual ao da abertura; `access(W_OK)`; xattrs copiados; original prefixo exato do temporário antes do rename incremental.
+- Depois do save, o Documento é recarregado na mesma instância com os bytes novos.
+- Limite de 500 MB checado por `stat` e `io.LimitReader` antes de ler.
+- Empacotamento: `make app` gera `.app` ad-hoc; sem DMG nem notarização na v0.1.
 - Documento fica em memória (bytes) enquanto aberto (AC4.14).
 
 ## Estratégia de teste
@@ -76,12 +85,12 @@ Pirâmide:
 - `integration`: motor e worker reais.
 - `Perf`: sob `integration`.
 
-Todo gate novo tem negativo plantado. Fixtures são geradas por `testdata/gen`: determinísticas e versionadas. Exceção: arquivos > 500 MB e PDFs com > 10.000 páginas são gerados no próprio teste.
+Todo gate novo tem negativo plantado. Fixtures são geradas por `testdata/gen`: determinísticas e versionadas, exceto: > 500 MB, > 10.000 páginas e > 10.000 anotações (geradas no teste); `annots-preview.pdf` (humano, T008); assinadas (T007).
 
 ## Riscos e itens abertos
 
 - A10: Preview.app pode reescrever o PDF inteiro ao salvar. Pendente com humano.
 - A14: ByteRange de PDF assinado. Cobrir na F8 (AC4.10).
-- Empacotamento: [ABERTO: decisão humana] sobre `.app`, DMG, assinatura e notarização. T080 bloqueada.
+- `sandbox-exec` deprecated (ADR 0006: exit 3 e doctor).
 - VoiceOver fica fora da v0.1.
 - RSS do WASM acima da meta antiga (ADR 0004).

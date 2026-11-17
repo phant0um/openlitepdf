@@ -8,139 +8,155 @@ Fase 0 — Spike: concluída na F3 (docs/spike/).
 
 ## Fase 1 — Esqueleto (F5)
 
-- [ ] T001 → none. go.mod `openlitepdf`, deps fixadas, go.sum commitado. go.mod. AC: constitution §2.
-- [ ] T002 → T001. Makefile `test vet lint build integration perf`. Makefile.
-- [ ] T003 [P] → T001. golangci com depguard proibindo I/O em internal/domain; negativo plantado. .golangci.yml.
-- [ ] T004 → T002. Pre-commit (gofmt + gitleaks --redact) e CI com permissions mínimas, install travado no lockfile; negativos plantados (segredo, hash divergente). .pre-commit-config.yaml, .github/workflows/ci.yml.
-- [ ] T005 [P] → none. NOTICE (OpenLitePDF, Copyright 2026 Michel Csasznik + atribuições Apache-2.0 de pdfcpu e wazero). NOTICE.
-- [ ] T006 → T001. Gerador de fixtures determinísticas e goldens. testdata/gen/. AC: AC1.2, AC6.1, AC6.6, AC6.8.
+- [ ] T001 → none. go.mod `openlitepdf`, deps fixadas (x/text direta), go.sum. go.mod. AC: constitution §2.
+- [ ] T002 → T001. Makefile `test vet lint build integration perf size app`. Makefile.
+- [ ] T003 → T001. golangci com depguard; negativo plantado. .golangci.yml.
+- [ ] T004 → T002, T003. Pre-commit e CI com permissions mínimas, lockfile; negativos plantados. .pre-commit-config.yaml, .github/workflows/ci.yml.
+- [ ] T005 [P] → none. NOTICE: OpenLitePDF, Copyright 2026 Michel Csasznik; atribuições de pdfcpu, wazero (Apache-2.0), go-pdfium (MIT), x/text (BSD-3), Gio (Unlicense OR MIT) e componentes do `pdfium.wasm` (PDFium BSD-3, FreeType sob FTL, libjpeg-turbo, OpenJPEG, lcms2, zlib, libpng), lista extraída do módulo go-pdfium. NOTICE.
+- [ ] T006 → T001. Gerador de fixtures determinísticas (sem goldens), incluindo `hostile-hidden-dup.pdf` e `actions.pdf` com a lista do AC6.6. testdata/gen/. AC: AC4.15, AC6.1, AC6.6, AC6.8.
+- [ ] T007 → T006. Fixtures assinadas `signed.pdf` e `signed-v13.pdf` em módulo separado; conferir licença do gerador antes de usar; verificador de ByteRange (prefixo original e messageDigest). testdata/gen/. AC: AC4.6, AC4.10.
+- [ ] T008 [P] → none. HUMANO: anotar `annots-preview.pdf` no Preview.app; versionar com SHA-256 e procedência; contar `%%EOF` (A10). testdata/. AC: AC5.1.
+- [ ] T009 → T002. Gate `make size` com negativo plantado. Makefile. AC: AC1.5.
 
-Checkpoint: CI verde num commit vazio; gitleaks reprova segredo plantado; depguard reprova import plantado.
+Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negativo plantado.
 
-## Fase 2 — Núcleo puro (internal/domain)
+## Fase 2 — Núcleo puro
 
-- [ ] T010 [P] → T001. Tipos, validação de Quad e texto. annotation.go. AC: AC4.9.
-- [ ] T011 [P] → T010. Chave de idempotência. key.go. AC: AC4.15.
-- [ ] T012 [P] → T001. Política de URI. uri.go. AC: AC6.7.
-- [ ] T013 [P] → T001. Limites e catálogo de erros com causa e próximo passo. limits.go, errors.go. AC: AC6.1, AC9.5.
-- [ ] T014 [P] → T010. Pilha de edição. editstack.go. AC: AC9.1.
-- [ ] T015 [P] → T001. Mapa de teclas. keymap.go. AC: AC9.3.
-- [ ] T016 [P] → T010. Ordenação e trecho do painel. panel.go. AC: AC9.4.
-- [ ] T017 [P] → T001. Sanitização C0/C1. sanitize.go. AC: AC7.4.
-- [ ] T018 [P] → T013. Catálogo de textos da UI. strings.go. AC: AC9.5.
+- [ ] T010 [P] → T001. Tipos, validação de Quad (≤ 1.024, finitos, múltiplo de 8) e texto. internal/domain/annotation.go. AC: AC4.9.
+- [ ] T011 → T010. Chave conforme ADR 0005 e vetores golden `testdata/golden/keys.json`. internal/domain/key.go. AC: AC4.15.
+- [ ] T012 [P] → T001. Política de URI e de ação (allowlist) e exibição segura de URL. internal/domain/uri.go. AC: AC6.6, AC6.7, AC8.5.
+- [ ] T013 [P] → T001. Limites e catálogo de erros. internal/domain/limits.go, errors.go. AC: AC6.1, AC9.5.
+- [ ] T014 → T010. Pilha de edição. internal/domain/editstack.go. AC: AC9.1.
+- [ ] T015 [P] → T001. Mapa de teclas com aliases e escopo. internal/domain/keymap.go. AC: AC9.3.
+- [ ] T016 → T010. Ordenação e trecho do painel. internal/domain/panel.go. AC: AC9.4.
+- [ ] T017 [P] → T001. Sanitização C0, C1 e bidi. internal/domain/sanitize.go. AC: AC7.4, AC9.4.
+- [ ] T018 → T013. Catálogo de textos da UI. internal/domain/strings.go. AC: AC9.5.
+- [ ] T019 [P] → T001. Cache LRU de páginas com orçamento. internal/pagecache/. AC: AC1.6.
 
 Checkpoint: suíte verde, sem rede, sem binário externo.
 
-## Fase 3 — Motor (internal/engine, internal/cache)
+## Fase 3 — Motor
 
-- [ ] T020 → T010. Interface Engine e fake. engine.go, fake/.
-- [ ] T021 [P] → T013. Cache do wazero. internal/cache. AC: AC7.2, AC7.3.
-- [ ] T022 → T020, T021. Adapter pdfium: FSConfig vazio não-nil, ReadSeeker, teto de memória, CloseOnContextDone, bytes em memória. engine/pdfium. AC: AC6.3, AC6.10, AC4.14.
-- [ ] T023 → T022. Render com FPDF_RENDER_FLAG_ANNOT, 64 MP, timeout 5 s com instância recriada. AC: AC1.1, AC1.2, AC2.4, AC5.2, AC6.5.
-- [ ] T024 → T022, T012. Info: páginas, bookmarks, anotações, links com ignorados. AC: AC2.1, AC2.2, AC5.1, AC6.6.
-- [ ] T025 → T022. Busca case-insensitive com QuadPoints. AC: AC3.1, AC3.2, AC3.3.
-- [ ] T026 → T022. Prova de JS: exports do wasm, contador de callbacks JS, fake plantado. AC: AC6.2.
+- [ ] T020 [P] → T010. Interface Engine (Annotations expõe NM, Flags, CA, Rect) e fake. internal/engine/. AC: AC4.15, AC5.1.
+- [ ] T021 [P] → T013. Cache do wazero. internal/cache/. AC: AC7.2, AC7.3.
+- [ ] T022 → T020, T021. Adapter pdfium: FSConfig vazio não-nil, stat + LimitReader de 500 MB, teto de memória, CloseOnContextDone, bytes em memória, recarga. internal/engine/pdfium/. AC: AC6.1, AC6.3, AC6.10, AC4.14.
+- [ ] T023 → T022. Render com flag de anotação, 64 MP, timeout 5 s. AC: AC1.1, AC2.4, AC6.5.
+- [ ] T024 → T022, T012. Info: páginas, bookmarks, anotações (teto 10.000), links por allowlist. AC: AC2.1, AC2.2, AC5.1, AC6.6, AC6.12.
+- [ ] T025 → T022. Busca. AC: AC3.1, AC3.2, AC3.3.
+- [ ] T026 → T022. Prova de JS. AC: AC6.2.
+- [ ] T027 → T023, T025. Goldens (PNG de basic p1, PNG com anotações, search.json) com revisão humana e hash do `pdfium.wasm` fixado no commit. testdata/golden/. AC: AC1.2, AC3.1, AC5.2.
 
 Checkpoint: AC do motor verdes sob `integration`.
 
-## Fase 4 — Gravação (internal/worker, internal/writer, internal/store)
+## Fase 4 — Gravação
 
-- [ ] T030 → T010. Worker filho pdfcpu (ConfigPath disable, stdin JSON, grava temp). internal/worker. AC: AC4.1, AC4.2, AC4.3.
-- [ ] T031 → T030. Supervisor pai: GOMEMLIMIT, RSS 10 ms + ru_maxrss, teto 1 GB + 15%, timeout, gancho SIGKILL só sob `integration`. internal/writer. AC: AC6.4, AC6.11, AC4.11.
-- [ ] T032 → T031. Gate SBPL do worker (caso limpo + negativo /etc/hosts). internal/writer/sandbox_integration_test.go. AC: AC6.8.
+- [ ] T030 [P] → T010. Worker filho: handshake por fd 3 com nonce, fds herdados, ConfigPath disable. internal/worker/. AC: AC4.1, AC4.2, AC4.3, AC7.4.
+- [ ] T031 → T030. Supervisor: Setpgid, GOMEMLIMIT, RSS, teto, timeout, LimitReader, gancho SIGKILL só sob `integration`. internal/writer/. AC: AC6.4, AC6.11, AC4.11.
+- [ ] T032 → T031. Perfil SBPL de produção embutido (ADR 0006): allowlist de leitura, rede e escrita negadas, exit 3 sem `sandbox-exec`; negativos plantados. internal/writer/sandbox/. AC: AC6.8.
 - [ ] T033 [P] → T010. Caminho canônico e backup com rotação. internal/store/backup.go. AC: AC4.4, AC4.13.
-- [ ] T034 → T031, T033, T011, T024. Fluxo de save: versão, assinatura, --rewrite/--force, temp + rename, modo, sinais, idempotência. internal/store/save.go. AC: AC4.5, AC4.6, AC4.7, AC4.10, AC4.12, AC4.15.
+- [ ] T034 → T031, T033. Save base: temporário O_EXCL, rename, modo, xattrs, sha em disco, W_OK, prefixo, recarga. internal/store/save.go. AC: AC4.7, AC4.16.
+- [ ] T035 → T034. Sinais e limpeza do grupo do worker. internal/store/signals.go. AC: AC4.12.
+- [ ] T036 → T034, T007. Versão < 1.4, assinatura, `--rewrite`/`--force`, ByteRange. internal/store/rewrite.go. AC: AC4.5, AC4.6, AC4.10.
+- [ ] T037 → T034, T011, T024. Idempotência no save (ADR 0005). internal/store/idempotency.go. AC: AC4.15.
 
 Checkpoint: AC4.x verdes com fakes e sob `integration`.
 
-## Fase 5 — CLI headless (internal/cli)
+## Fase 5 — CLI headless
 
-- [ ] T040 → T013, T017. Dispatcher, flags, exit codes, `--`, JSON. AC: AC2.3, AC7.4.
-- [ ] T041 → T040, T023, T024, T025, T034. Subcomandos render, info, search, annotate. AC: AC1.1, AC2.1, AC3.1, AC4.1, AC4.2.
-- [ ] T042 → T040, T021. doctor. AC: AC7.1, AC7.2, AC7.3.
-- [ ] T043 → T041. Higiene: sha256 da entrada inalterado, nenhum arquivo extra, fixtures hostis. AC: AC6.1, AC6.9, AC7.5.
-- [ ] T044 → T041. Interop com `pdfcpu annotations list`. AC: AC4.8.
-- [ ] T045 → T041, T006. Perf 300 páginas e RSS por subprocesso. AC: AC1.3, AC1.4.
+- [ ] T040 [P] → T013, T017. Dispatcher, flags, exit codes (0, 1, 2, 3), `--`, JSON. internal/cli/. AC: AC2.3, AC7.4.
+- [ ] T041 → T040, T023, T024, T025. Subcomandos render, info, search. AC: AC1.1, AC2.1, AC3.1.
+- [ ] T042 → T040, T021, T032. doctor (inclui `sandbox-exec`). AC: AC7.1, AC7.2, AC7.3.
+- [ ] T043 → T041, T046. Higiene: sha256 inalterado, nenhum arquivo extra, fixtures hostis. AC: AC6.1, AC6.9, AC7.5.
+- [ ] T044 → T046. Interop com `pdfcpu annotations list`. AC: AC4.8.
+- [ ] T045 → T041, T006. Perf e RSS. AC: AC1.3, AC1.4.
+- [ ] T046 → T040, T035, T036, T037. Subcomando annotate. AC: AC4.1, AC4.2, AC4.15.
 
 Checkpoint: todos os AC headless verdes.
 
-## Fase 6 — UI (internal/ui)
+## Fase 6 — UI
 
-- [ ] T050 → T023, T018. Shell Gio: janela, tela vazia, página, rolagem, zoom, indicador n/total, carregamento > 200 ms, claro/escuro. AC: AC8.2, AC9.2, AC9.5, AC9.6.
-- [ ] T051 → T050. Ponte Objective-C: drop, menu nativo, setDocumentEdited:, aparência, Reduzir movimento. internal/ui/macbridge. AC: AC8.1, AC9.2, AC9.6.
-- [ ] T052 → T050, T014, T015, T034. Seleção, ferramentas, desfazer/refazer, Cmd+S, pergunta ao fechar. AC: AC8.3, AC8.4, AC9.1, AC9.3.
+- [ ] T050 [P] → T023, T018, T019. Shell Gio: janela, tela vazia, página, rolagem com cache LRU, zoom, indicador n/total. internal/ui/. AC: AC8.2, AC9.2, AC9.5, AC1.6.
+- [ ] T051 → T050. Ponte Objective-C: drop, menu nativo, setDocumentEdited:. internal/ui/macbridge/. AC: AC8.1, AC9.2.
+- [ ] T052 → T050, T034, T037. Seleção, ferramentas, Cmd+S, pergunta ao fechar, aviso de duplicata. AC: AC8.3, AC8.4, AC4.15.
 - [ ] T053 → T052, T016. Painel de anotações. AC: AC9.4.
-- [ ] T054 [P] → T050, T025. Busca na UI (Cmd+F, Cmd+G). AC: AC9.3.
-- [ ] T055 [P] → T050, T012. Diálogo de link com URL inteira. AC: AC8.5.
+- [ ] T054 → T050, T025. Busca na UI. AC: AC9.3.
+- [ ] T055 → T054, T012. Diálogo de link com URL escapada. AC: AC8.5.
+- [ ] T056 → T052, T014, T015. Desfazer/refazer e escopo de foco dos atalhos. AC: AC9.1, AC9.3.
+- [ ] T057 → T050, T051. Claro/escuro, carregamento > 200 ms, Reduzir movimento. AC: AC9.2, AC9.6.
 
 Checkpoint: checklist manual de US8 e US9 preenchível.
 
 ## Fase 7 — Empacotamento
 
-- [ ] T080 → T051. `.app` e DMG por `make dmg` [ABERTO: decisão humana sobre assinatura e notarização; bloqueada].
+- [ ] T080 → T051, T032. `make app`: `.app` ad-hoc com Info.plist (tipo PDF), `codesign --verify`. Makefile, packaging/. AC: AC8.6.
 
 ## Fase 8 — Verificação
 
-- [ ] T090 → T043, T044, T045, T053. Integração real e fuzz das bordas (Quad, flags, caminho).
+- [ ] T090 → T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL).
 - [ ] T091 → T090. Auditoria de segurança (shield) e code-review 2 eixos; corrigir bloqueantes.
-- [ ] T092 → T091. verify-report.md por AC, com checklist manual de US8 e US9. docs/verify-report.md.
+- [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md.
 
 ## Cobertura
 
 | AC | Task(s) |
 |---|---|
 | AC1.1 | T023, T041 |
-| AC1.2 | T006, T023 |
+| AC1.2 | T027 |
 | AC1.3 | T045 |
 | AC1.4 | T045 |
+| AC1.5 | T009 |
+| AC1.6 | T019, T050 |
 | AC2.1 | T024, T041 |
 | AC2.2 | T024 |
 | AC2.3 | T040 |
 | AC2.4 | T023 |
-| AC3.1 | T025, T041 |
+| AC3.1 | T025, T027, T041 |
 | AC3.2 | T025 |
 | AC3.3 | T025 |
-| AC4.1 | T030, T041 |
-| AC4.2 | T030, T041 |
+| AC4.1 | T030, T046 |
+| AC4.2 | T030, T046 |
 | AC4.3 | T030 |
 | AC4.4 | T033 |
-| AC4.5 | T034 |
-| AC4.6 | T034 |
+| AC4.5 | T036 |
+| AC4.6 | T007, T036 |
 | AC4.7 | T034 |
 | AC4.8 | T044 |
 | AC4.9 | T010 |
-| AC4.10 | T034 |
+| AC4.10 | T007, T036 |
 | AC4.11 | T031 |
-| AC4.12 | T034 |
+| AC4.12 | T035 |
 | AC4.13 | T033 |
 | AC4.14 | T022 |
-| AC4.15 | T011, T034 |
-| AC5.1 | T024 |
-| AC5.2 | T023 |
-| AC6.1 | T006, T013, T043 |
+| AC4.15 | T006, T011, T020, T037, T046, T052 |
+| AC4.16 | T034 |
+| AC5.1 | T008, T020, T024 |
+| AC5.2 | T027 |
+| AC6.1 | T006, T013, T022, T043 |
 | AC6.2 | T026 |
 | AC6.3 | T022 |
 | AC6.4 | T031 |
 | AC6.5 | T023 |
-| AC6.6 | T006, T024 |
+| AC6.6 | T006, T012, T024 |
 | AC6.7 | T012 |
 | AC6.8 | T006, T032 |
 | AC6.9 | T043 |
 | AC6.10 | T022 |
 | AC6.11 | T031 |
+| AC6.12 | T024 |
 | AC7.1 | T042 |
 | AC7.2 | T021, T042 |
 | AC7.3 | T021, T042 |
-| AC7.4 | T017, T040 |
+| AC7.4 | T017, T030, T040 |
 | AC7.5 | T043 |
 | AC8.1 | T051 |
 | AC8.2 | T050 |
 | AC8.3 | T052 |
 | AC8.4 | T052 |
-| AC8.5 | T055 |
-| AC9.1 | T014, T052 |
-| AC9.2 | T050, T051 |
-| AC9.3 | T015, T052, T054 |
-| AC9.4 | T016, T053 |
+| AC8.5 | T012, T055 |
+| AC8.6 | T080 |
+| AC9.1 | T014, T056 |
+| AC9.2 | T050, T051, T057 |
+| AC9.3 | T015, T054, T056 |
+| AC9.4 | T016, T017, T053 |
 | AC9.5 | T013, T018, T050 |
-| AC9.6 | T050, T051 |
+| AC9.6 | T057 |

@@ -122,3 +122,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum.
 - **Próximo passo:** revisão shield da F4, depois F5.
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 14
+
+- **Fase / checkpoint:** F4 emendada após shield BLOQUEANTE (15 achados aceitos). ADR 0005 e 0006 aceitos por Michel.
+- **Feito:** `docs/adr/0005-idempotencia-anotacao.md` (chave pelos campos; `/NM` não confiável) e `docs/adr/0006-confinamento-worker-producao.md` (worker sob `sandbox-exec`). Empacotamento `.app` ad-hoc sem DMG. Spec 001 com 60 AC; `plan.md`, `data-model.md` e `tasks.md` emendados; 54 tasks.
+- **Pendências humanas:** T008 (`annots-preview.pdf` + A10); revisão humana dos goldens (T027); teste manual dos protótipos de UI.
+- **Bloqueio:** nenhum.
+- **Próximo passo:** shield revisa o diff; depois F5.
+- **Lição:** nenhuma.
