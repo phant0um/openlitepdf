@@ -33,9 +33,13 @@ EOF
 
 # gitleaks vem do módulo tools/gitleaks (grafo próprio, fora do go.mod do produto), sem install
 # global. O -modfile aponta para ele; sem isso a ferramenta resolveria no go.mod principal.
-# --redact: o segredo achado nunca aparece no terminal nem no log do commit.
-# --ignore-gitleaks-allow: sem ele, um `gitleaks:allow` na linha do segredo passaria o commit.
-if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged --redact --no-banner --ignore-gitleaks-allow; then
+# As flags vêm do mesmo arquivo que o make e o negativo leem (scripts/gitleaks-args): uma lista
+# só, então tirar uma flag quebra o negativo em vez de afrouxar o hook em silêncio. --redact
+# (o segredo não vai ao terminal) e --ignore-gitleaks-allow (sem ela, `gitleaks:allow` na linha
+# do segredo passaria o commit). Sem o arquivo, o cat falha e o set -e derruba o hook.
+gl_args=$(cat scripts/gitleaks-args)
+# Sem aspas de propósito: as flags têm que se separar em palavras para virar argv do gitleaks.
+if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged $gl_args; then
 	echo "pre-commit: gitleaks reprova o commit (achado ou erro da ferramenta)"
 	fail=1
 fi

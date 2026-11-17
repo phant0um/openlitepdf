@@ -12,7 +12,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir="${1:-$root}"
 
 # -prune no .git: o histórico não tem arquivo de trabalho, e varrer .git atrasa o gate.
-achados=$(find "$dir" -name .git -prune -o \( -name .gitleaksignore -o -name .gitleaks.toml \) -print)
+achados=$(find "$dir" -name .git -prune -o \( -iname .gitleaksignore -o -iname .gitleaks.toml \) -print)
 if [ -n "$achados" ]; then
 	echo "$achados"
 	echo "gitleaks-config: FALHA, config de bypass do gitleaks no repo (remova o arquivo acima)"

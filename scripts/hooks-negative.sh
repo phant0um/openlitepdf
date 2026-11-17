@@ -20,6 +20,9 @@ git config core.hooksPath "$root/.githooks"
 # Copiar go.mod, go.sum e o módulo da ferramenta faz a versão pinada resolver, sem install global.
 cp "$root/go.mod" "$root/go.sum" .
 mkdir tools && cp -R "$root/tools/gitleaks" tools/
+# O hook lê as flags de scripts/gitleaks-args (fonte única, ver o comentário no hook). O repo
+# temporário precisa do mesmo arquivo; sem ele o cat falharia e o controle limpo cairia antes.
+mkdir scripts && cp "$root/scripts/gitleaks-args" scripts/
 
 # Controle positivo: código limpo tem de passar. Sem ele, um hook quebrado que reprova
 # tudo faria os dois negativos abaixo parecerem válidos.
@@ -68,4 +71,24 @@ if ! echo "$out" | grep -q 'leaks found: 1'; then
 	exit 1
 fi
 echo "hooks-negative: gitleaks reprovou segredo.txt (ok)"
-echo "hooks-negative: ok (controle passou; gofmt e gitleaks reprovaram)"
+
+# (iii) segredo com gitleaks:allow na linha, pelo hook real. O comentário é o bypass que a flag
+# --ignore-gitleaks-allow fecha: com ela o hook tem de reprovar. Exige o achado, não a frase do
+# hook. Tira o segredo.txt do índice antes, para o commit só ter o caso (iii).
+git rm -q --cached segredo.txt
+rm -f segredo.txt
+printf 'aws_access_key_id = "%s%s%s" # gitleaks:allow\n' "$p1" "$p2" "$p3" > allow.txt
+git add allow.txt
+if out=$(git commit -q -m allow 2>&1); then
+	echo "hooks-negative: FALHA, commit com gitleaks:allow passou pelo hook"
+	exit 1
+fi
+# O hook roda sem --verbose, então a saída traz `leaks found: 1` mas não a RuleID. O achado é
+# o que se exige aqui; a regra aws-access-token é provada pelo negativo do gitleaks-negative.sh.
+if ! echo "$out" | grep -q 'leaks found: 1'; then
+	echo "$out"
+	echo "hooks-negative: FALHA, reprovou o caso allow sem o achado (leaks found: 1)"
+	exit 1
+fi
+echo "hooks-negative: gitleaks:allow reprovado pelo hook com o achado (ok)"
+echo "hooks-negative: ok (controle passou; gofmt, segredo e gitleaks:allow reprovados)"

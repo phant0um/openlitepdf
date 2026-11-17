@@ -87,12 +87,18 @@ hooks:
 hooks-negative:
 	@sh scripts/hooks-negative.sh
 
-# Varre o histórico inteiro com gitleaks. --redact impede que o segredo achado vá para o log.
-# `--ignore-gitleaks-allow` ignora o comentário `gitleaks:allow` na linha: sem ele, quem
-# commita um segredo só põe o comentário e o gate cala. A flag é persistente no root do
-# gitleaks v8.30.1 (cmd/root.go), vale para `git` e `--pre-commit`.
+# Args do gitleaks vêm de UM arquivo versionado (scripts/gitleaks-args), lido aqui, no hook e no
+# negativo. Motivo: se cada um tivesse a própria lista, tirar uma flag de um deles deixaria os
+# outros verdes e o gate afrouxado sem ninguém ver. O hook não pode depender do make, por isso
+# o arquivo é a fonte, e não esta linha. Sem o arquivo, o parse para com erro (falha fechada).
+# Flags: --redact (o segredo não vai para o log); --ignore-gitleaks-allow (sem ela, o comentário
+# `gitleaks:allow` na linha cala o achado e quem commita o segredo só põe o comentário).
+GITLEAKS_ARGS := $(if $(wildcard scripts/gitleaks-args),$(shell cat scripts/gitleaks-args),$(error scripts/gitleaks-args ausente))
+
+# Varre o histórico inteiro com gitleaks. A flag é persistente no root do gitleaks v8.30.1
+# (cmd/root.go), vale para `git` e `--pre-commit`.
 gitleaks: gitleaks-config
-	$(GITLEAKS) git --redact --no-banner --ignore-gitleaks-allow .
+	$(GITLEAKS) git $(GITLEAKS_ARGS) .
 
 # Gate de bypass: sem .gitleaksignore e sem .gitleaks.toml no repo. Ver scripts/gitleaks-config.sh.
 gitleaks-config:

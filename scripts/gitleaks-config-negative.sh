@@ -13,8 +13,8 @@ if ! sh "$root/scripts/gitleaks-config.sh" "$tmp" >/dev/null 2>&1; then
 	exit 1
 fi
 
-for arq in .gitleaksignore .gitleaks.toml; do
-	rm -f "$tmp"/.gitleaksignore "$tmp"/.gitleaks.toml
+for arq in .gitleaksignore .gitleaks.toml .GitleaksIgnore; do
+	rm -f "$tmp"/.gitleaksignore "$tmp"/.gitleaks.toml "$tmp"/.GitleaksIgnore
 	: > "$tmp/$arq"
 	if out=$(sh "$root/scripts/gitleaks-config.sh" "$tmp" 2>&1); then
 		echo "$out"
