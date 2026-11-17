@@ -126,14 +126,21 @@ tools-isolated-negative:
 # global; só o arquivo de módulo muda, via `-modfile`.
 ACTIONLINT := $(GO) tool -modfile=tools/actionlint/go.mod actionlint
 
-# Lint dos workflows: actionlint valida sintaxe; o check próprio exige pin por SHA e permissions.
+# Lint dos workflows: actionlint valida sintaxe; o checker em Go (tools/workflow-check) exige
+# pin por SHA, permissions mínimas, gatilhos da allowlist e persist-credentials. O checker lê a
+# árvore YAML, então regra não depende da grafia (flow, aspas, espaço). O -C troca o cwd, por
+# isso os caminhos vão absolutos. Sem arquivo, o checker reprova: não existe verde de graça.
+WORKFLOW_CHECK := $(GO) -C tools/workflow-check run .
+WORKFLOW_FILES := $(abspath $(wildcard .github/workflows/*.yml .github/workflows/*.yaml))
+
 workflow-lint:
 	$(ACTIONLINT)
-	@sh scripts/check-workflow.sh
+	$(WORKFLOW_CHECK) $(WORKFLOW_FILES)
 
-# Negativo plantado do check: troca SHA por tag e remove permissions; cada um precisa reprovar.
+# Negativos do checker: os casos de bypass são testes table-driven no próprio módulo (um por
+# bypass, mais controles positivos e o ci.yml real). Ver tools/workflow-check/main_test.go.
 workflow-negative:
-	@sh scripts/workflow-negative.sh
+	$(GO) -C tools/workflow-check test -count=1 ./...
 
 # NOTICE gerado: go-licenses sobre os pacotes do binário, mais as seções estáticas de
 # third_party/notices/. Determinístico (sem data, ordem estável): `notice` regrava o arquivo.
