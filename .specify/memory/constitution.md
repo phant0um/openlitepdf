@@ -31,7 +31,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
   - timeout: 5 s por Página;
   - memória do motor: 1 GB.
   Cada limite tem fixture de negativo plantado: bomba de compressão, referência circular, página gigante, arquivo de mais de 500 MB (gerado no teste, não versionado) e PDF com mais de 10.000 páginas.
-- pdfcpu roda num subprocesso worker do próprio binário, com GOMEMLIMIT e kill no timeout. Crash do worker vira erro mostrado ao usuário. Fixture de referência circular prova que o app sobrevive. GOMEMLIMIT é limite mole; o pai mede o RSS do worker e mata acima de 1 GB. A fixture da bomba de compressão prova o kill. O worker grava só o temporário; o rename é feito pelo pai.
+- pdfcpu roda num subprocesso worker do próprio binário, com GOMEMLIMIT e kill no timeout. Crash do worker vira erro mostrado ao usuário. Fixture de referência circular prova que o app sobrevive. GOMEMLIMIT é limite mole; o pai mede o RSS do worker e mata acima de 1 GB. A fixture da bomba de compressão prova o kill. O worker grava só o temporário; o rename é feito pelo pai. O worker usa `model.ConfigPath = "disable"` (senão o pdfcpu grava `~/Library/Application Support/pdfcpu/config.yml`). O teto de RSS tem folga de 15% (amostragem de 10 ms ultrapassa o teto).
   - Motivo: `recover` não pega erro fatal do runtime, e GOMEMLIMIT vale para o processo inteiro. Por isso o isolamento é por processo, não por `recover`.
 - JavaScript, XFA e ações de formulário nunca rodam. O build WASM (`pdfium.wasm`) do go-pdfium sem V8/XFA [verificar no spike F3]; o teste com `/JS` é a prova.
 - Ações Launch, GoToR e ImportData são ignoradas.
@@ -74,7 +74,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 
 ## 6. UX do app
 
-- App desktop. Modo headless de verificação conforme `docs/adr/0002-modo-headless.md`. Interface nativa a ser definida na F3 (Gio ou Fyne) [ABERTO].
+- App desktop. Modo headless de verificação conforme `docs/adr/0002-modo-headless.md`. Interface em Gio com ponte Objective-C para drop e menu nativo. Ver docs/adr/0003-ui-gio-ponte-objc.md.
 - Abrir Documento por menu ou arrastar o arquivo para a janela.
 - Ações visíveis: navegar páginas, buscar texto, highlight, nota, sublinhado e salvar.
 - Erro de arquivo mostra a causa e o próximo passo, em texto simples. Nunca some em silêncio. Teste provoca erro e verifica a mensagem exibida.
@@ -85,6 +85,6 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 
 - Critério "leve", máquina de referência MacBook arm64 com 24 GB:
   - binário menor que 40 MB;
-  - abrir PDF de 300 páginas em menos de 1 s, medido por `go test -tags integration -run Perf` com fixture de 300 páginas versionado no repo;
-  - RSS menor que 150 MB.
+  - abrir PDF de 300 páginas em menos de 1 s com cache de compilação quente (primeira abertura a frio < 1,5 s), medido por `go test -tags integration -run Perf` com fixture de 300 páginas versionado no repo;
+  - RSS menor que 250 MB ao abrir e renderizar a página 1; pico menor que 600 MB rolando o documento inteiro. Ver docs/adr/0004-motor-wasm-meta-rss.md.
 - Módulo IA é medido à parte. Processo Ollama não conta.
