@@ -103,3 +103,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** decisão humana WASM × cgo e da meta de RSS. Ressalva: RSS do cgo é lido ao fim do `run`, não é pico. `bench` quebrado no cgo (log no stdout).
 - **Próximo passo:** Michel decide WASM × cgo e a meta de RSS. Sem push.
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 12
+
+- **Fase / checkpoint:** F3 fechada 2026-11-17. ADR 0003 e 0004 aceitos por Michel. Spec 001 com `status: plan`.
+- **Feito:** `docs/adr/0003-ui-gio-ponte-objc.md` (UI em Gio com ponte Objective-C). `docs/adr/0004-motor-wasm-meta-rss.md` (manter WASM; nova meta de RSS). Constitution §3, §6 e §7 emendadas. Spec 001 com achados do spike: ACs 1.3, 1.4, 4.14 (novo), 6.2, 6.8, 7.3 e 8.1; ASSUMPTIONS com estado do spike.
+- **Pendências humanas:** teste manual dos protótipos de UI; A10 (Preview.app não incremental).
+- **Bloqueio:** nenhum.
+- **Próximo passo:** F4 (`plan.md`, `data-model.md`, `tasks.md`).
+- **Lição:** nenhuma.

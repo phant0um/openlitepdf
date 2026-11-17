@@ -1,7 +1,7 @@
 ---
 id: 001
 feature: v01-leitor-anotador
-status: clarify
+status: plan
 created: 2026-11-16
 updated: 2026-11-17
 ---
@@ -36,8 +36,8 @@ Como leitor, quero ver a página nítida, para ler sem esforço.
 Critérios de aceitação (cada um verificável por comando):
 - AC1.1 `openlitepdf render testdata/basic.pdf --page 1 --dpi 144 > /tmp/p1.png` termina com exit 0 e gera PNG com largura e altura iguais às do golden. `render` escreve PNG só em stdout.
 - AC1.2 O PNG difere do golden `testdata/golden/basic-p1.png`: hash do `pdfium.wasm` fixado; tolerância ≤ 2 por canal e ≤ 0,1% dos pixels.
-- AC1.3 `go test -tags integration -run Perf` abre `testdata/perf-300p.pdf` e renderiza a página 1 em menos de 1 s, cache de compilação do wazero quente; mediana de 5 execuções, 1 de aquecimento descartada.
-- AC1.4 O mesmo teste mede RSS = `ru_maxrss` do binário headless rodado como subprocesso (`Getrusage(RUSAGE_CHILDREN)`), sem contar o `go test`; menor que 150 MB.
+- AC1.3 `go test -tags integration -run Perf` abre `testdata/perf-300p.pdf` e renderiza a página 1 em menos de 1 s, cache de compilação do wazero quente; mediana de 5 execuções, 1 de aquecimento descartada. Primeira abertura a frio (cache vazio) < 1,5 s.
+- AC1.4 O mesmo teste mede RSS = `ru_maxrss` do binário headless rodado como subprocesso (`Getrusage(RUSAGE_CHILDREN)`), sem contar o `go test`; RSS menor que 250 MB (pág. 1) e pico menor que 600 MB renderizando todas as páginas, no fixture de 300 páginas e num PDF real fora do repo (env `OLP_REAL_PDF`).
 
 ### US2 — Navegar
 
@@ -76,6 +76,7 @@ Critérios de aceitação (cada um verificável por comando):
 - AC4.11 O pai envia SIGKILL ao worker via gancho de teste após N bytes gravados, no meio do annotate (fixture de referência circular): sha256 do original inalterado e nenhum temporário sobrando. O gancho/teto reduzido existe só sob a tag `integration`; não entra no binário de produção.
 - AC4.12 SIGTERM durante annotate: nenhum `*.tmp` no diretório e original intacto.
 - AC4.13 6 saves seguidos do mesmo Documento geram 5 backups no subdiretório. Symlink e caminho real do mesmo arquivo caem no mesmo subdiretório (hash do caminho canônico).
+- AC4.14 O Documento permanece aberto (bytes em memória ou arquivo aberto) enquanto há páginas carregadas; fechar o leitor cedo faz o PDFium falhar com `incorrect page` (achado do spike).
 
 ### US5 — Ver anotações existentes
 
@@ -91,13 +92,13 @@ Como usuário, quero que PDF malicioso não trave nem comprometa o app.
 
 Critérios de aceitação (cada um verificável por comando):
 - AC6.1 Cada fixture hostil termina com exit 1, mensagem de causa e sem crash do processo principal: bomba de compressão, referência circular, página gigante (> 64 MP), arquivo > 500 MB (gerado no teste), PDF com > 10.000 páginas.
-- AC6.2 (a) exports e custom section `name` de `pdfium.wasm` não têm símbolos `FXJS_`, `v8` nem `XFA`; (b) o teste chama `FPDFDOC_InitFormFillEnvironment` com `IPDF_JSPLATFORM` registrado antes do render; o contador dos callbacks fica em 0 ao renderizar `testdata/js-action.pdf`; (c) negativo plantado: motor fake que chama o callback reprova o teste. (d) `render` termina com exit 0 e nenhum processo filho além do worker.
+- AC6.2 (a) exports e custom section `name` de `pdfium.wasm` não têm símbolos `FXJS_`, `v8` nem `XFA`. Exceção: `FPDF_GetXFAPacketCount`, `FPDF_GetXFAPacketName` e `FPDF_GetXFAPacketContent` só leem o pacote XFA bruto e são permitidos; (b) o teste chama `FPDFDOC_InitFormFillEnvironment` com `IPDF_JSPLATFORM` registrado antes do render; o contador dos callbacks fica em 0 ao renderizar `testdata/js-action.pdf`; (c) negativo plantado: motor fake que chama o callback reprova o teste. (d) `render` termina com exit 0 e nenhum processo filho além do worker.
 - AC6.3 Teste plantado: configurar o motor com FS montado faz o teste de isolamento reprovar. go-pdfium v1.21.4 monta `/` quando `Config.FSConfig` é nil (verificado pelo Nexus); o teste falha se `FSConfig` for nil ou tiver mount.
 - AC6.4 Worker do pdfcpu acima de 1 GB de RSS é morto pelo pai; o app devolve exit 1 com mensagem.
 - AC6.5 Página que excede 5 s de render é cancelada; exit 1. Timeout injetável só sob build tag `integration`; após o cancelamento, o render seguinte funciona (instância fechada e recriada).
 - AC6.6 `info --links --json` em `testdata/actions.pdf` lista Launch, GoToR e ImportData com `ignored: true`; nenhum processo filho.
 - AC6.7 Teste unitário da política de URI: `javascript:`, `file:`, `smb:` → `allowed: false`; `https`, `http`, `mailto` → `allowed: true`; `info --links` expõe o campo.
-- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker roda sob `sandbox-exec` com perfil que nega leitura fora da entrada e do temporário; violação faz o teste reprovar [hyp: `sandbox-exec` disponível no macOS alvo, validar no spike]. O teste lê o log de deny do sandbox. Negativo plantado: worker fake que abre `/etc/hosts` faz o teste reprovar.
+- AC6.8 `testdata/external-refs.pdf`: nenhuma referência externa resolvida; o worker roda sob perfil SBPL de allowlist com `(deny file-read-data (with send-signal SIGKILL) (require-not (require-any ...)))`; o pai detecta `WaitStatus.Signaled()` com SIGKILL. Gate: caso limpo sem SIGKILL e negativo plantado (`/etc/hosts`) com SIGKILL, mesmo binário e perfil. `sandbox-exec` é gate de teste; produção usa App Sandbox. Perfil de referência em docs/spike/f3-pdfcpu.md §A13.
 - AC6.9 `info`, `render` e `search` sobre todas as fixtures, hostis incluídas, deixam o sha256 da entrada inalterado.
 - AC6.10 Teto de memória do motor: sob a tag `integration`, fixture abaixo de 64 MP com teto `WithMemoryLimitPages` reduzido → exit 1 sem crash. Negativo plantado: sem `WithMemoryLimitPages`, o teste reprova. O gancho/teto reduzido existe só sob a tag `integration`; não entra no binário de produção.
 - AC6.11 Worker pdfcpu acima do timeout é morto; exit 1.
@@ -109,7 +110,7 @@ Como agente ou usuário, quero o estado do sistema num comando.
 Critérios de aceitação (cada um verificável por comando):
 - AC7.1 `openlitepdf doctor --json` devolve versão do app, versão do go-pdfium e do pdfcpu, WASM carregado (bool), caminho e permissão do cache, caminho do backup e os 5 limites.
 - AC7.2 Cache sem permissão 0700: `doctor` aponta a camada (config) e o comando de correção; exit 1.
-- AC7.3 HOME novo → após `render`, cache `~/Library/Caches/OpenLitePDF/wazero` existe com 0700 e dono = uid. Cache 0755 ou de outro dono → recusa usar e exit 1. Dono diferente é simulado por seam de `stat` injetável sob a tag `integration` (sem `chown`).
+- AC7.3 HOME novo → após `render`, cache `~/Library/Caches/OpenLitePDF/wazero` existe com 0700 e dono = uid. Cache 0755 ou de outro dono → recusa usar e exit 1. Dono diferente é simulado por seam de `stat` injetável sob a tag `integration` (sem `chown`). Cache com checksum inválido → `doctor` aponta, o app apaga o cache e recompila; nunca crash.
 - AC7.4 Regras do ADR 0002: subcomando interno do worker chamado direto → exit 2; `info` de PDF com título de bookmark contendo `\x1b` sem `--json` → saída sem caracteres C0/C1; `render -x.pdf` → exit 2 e `render -- -x.pdf` → exit 0.
 - AC7.5 `render` e `annotate` com HOME e CWD temporários: nenhum arquivo novo fora de stdout, do arquivo anotado, do backup e do cache (snapshot do diretório antes e depois).
 
@@ -118,7 +119,7 @@ Critérios de aceitação (cada um verificável por comando):
 Como leitor, quero usar com mouse e teclado.
 
 Critérios de aceitação (verificados por checklist manual no verify-report):
-- AC8.1 Abrir por diálogo nativo e por arrastar arquivo para a janela.
+- AC8.1 Abrir por diálogo nativo e por arrastar arquivo para a janela. Drop pela ponte Objective-C (ADR 0003).
 - AC8.2 Rolar 300 páginas sem travar; zoom com Cmd+/Cmd-.
 - AC8.3 Selecionar texto por arrasto e aplicar highlight, sublinhado ou nota.
 - AC8.4 Cmd+S salva; fechar com alteração não salva pergunta antes.
@@ -132,22 +133,22 @@ Critérios de aceitação (verificados por checklist manual no verify-report):
 
 | # | Suposição | Como validar (spike) | Estado |
 |---|---|---|---|
-| 1 | go-pdfium WASM abre por `FileReader io.ReadSeeker` com `FSConfig` vazio (nada montado). `FSConfig` precisa ser não-nil e vazio (nil monta `/`). | Teste abre basic.pdf com `wazero.NewFSConfig()` vazio. | open |
-| 2 | `pdfium.wasm` (5,8 MB) não tem V8/XFA. | AC6.2 + inspecionar exports do wasm. | open |
-| 3 | Binário com WASM embutido e UI fica abaixo de 40 MB. | `go build` do hello-world de cada UI + WASM; `ls -l`. | open |
-| 4 | Abrir 300 páginas e renderizar a página 1 em menos de 1 s em WASM (≈2,08× mais lento que nativo). | AC1.3 no spike. | open |
-| 5 | RSS abaixo de 150 MB com uma instância WASM (instância pode crescer até 4 GB e não devolve memória). | AC1.4; testar `WithMemoryLimitPages` no `RuntimeConfig`. | open |
-| 6 | `WithMemoryLimitPages` do wazero impõe teto de memória do motor. | Fixture de página gigante. | open |
-| 7 | Kill por RSS do worker pdfcpu funciona no macOS. | AC6.4 com bomba de compressão. | open |
-| 8 | Anotação incremental do pdfcpu (`AddAnnotationsAsIncrement`) é exibida pelo Preview.app e pelo PDFium. | AC4.8 + abrir no Preview. | open |
-| 9 | UI: Gio ou Fyne. | Critérios do spike: drop de arquivo do Finder, menu nativo, diálogo nativo, Retina, atalhos Cmd, cgo, tamanho do binário, overlay de highlight sobre imagem. Validar: hello-world de cada um. | open |
-| 10 | Preview.app reescreve o PDF inteiro ao salvar (não incremental). | Contar `%%EOF` num PDF salvo pelo Preview. Usado só como referência de comportamento. | open |
-| 11 | `WithCloseOnContextDone` interrompe render no meio. | AC6.5 no spike. | open |
-| 12 | pdfcpu checa `ctx` durante o parse, não só no início. | AC6.5 e AC6.11 no spike. | open |
-| 13 | pdfcpu não resolve referências externas. | AC6.8 no spike. | open |
-| 14 | Gravação incremental preserva ByteRange (assinatura íntegra). | AC4.10 no spike. | open |
-| 15 | Integridade do cache wazero: cache adulterado é recusado? | AC7.3 no spike. | open |
-| 16 | Reciclar instância WASM limita RSS em sessão longa. | AC1.4 e AC6.10 no spike. | open |
+| 1 | go-pdfium WASM abre por `FileReader io.ReadSeeker` com `FSConfig` vazio (nada montado). `FSConfig` precisa ser não-nil e vazio (nil monta `/`). | Teste abre basic.pdf com `wazero.NewFSConfig()` vazio. | confirmada |
+| 2 | `pdfium.wasm` (5,8 MB) não tem V8/XFA. | AC6.2 + inspecionar exports do wasm. | confirmada (só `FPDF_GetXFAPacket*`) |
+| 3 | Binário com WASM embutido e UI fica abaixo de 40 MB. | `go build` do hello-world de cada UI + WASM; `ls -l`. | confirmada (motor 11,6 MB + Gio 6,3 MB ≈ 18 MB) |
+| 4 | Abrir 300 páginas e renderizar a página 1 em menos de 1 s em WASM (≈2,08× mais lento que nativo). | AC1.3 no spike. | parcial (quente 41/120 ms; frio 1,2 s; ADR 0004) |
+| 5 | RSS abaixo de 150 MB com uma instância WASM (instância pode crescer até 4 GB e não devolve memória). | AC1.4; testar `WithMemoryLimitPages` no `RuntimeConfig`. | refutada (ADR 0004) |
+| 6 | `WithMemoryLimitPages` do wazero impõe teto de memória do motor. | Fixture de página gigante. | confirmada (erro controlado; piso 18 MiB) |
+| 7 | Kill por RSS do worker pdfcpu funciona no macOS. | AC6.4 com bomba de compressão. | confirmada (kill a 146 MB com teto 128) |
+| 8 | Anotação incremental do pdfcpu (`AddAnnotationsAsIncrement`) é exibida pelo Preview.app e pelo PDFium. | AC4.8 + abrir no Preview. | confirmada no PDFium e pdfcpu; Preview pendente (humano) |
+| 9 | UI: Gio ou Fyne. | Critérios do spike: drop de arquivo do Finder, menu nativo, diálogo nativo, Retina, atalhos Cmd, cgo, tamanho do binário, overlay de highlight sobre imagem. Validar: hello-world de cada um. | confirmada (Gio, ADR 0003) |
+| 10 | Preview.app reescreve o PDF inteiro ao salvar (não incremental). | Contar `%%EOF` num PDF salvo pelo Preview. Usado só como referência de comportamento. | open (humano) |
+| 11 | `WithCloseOnContextDone` interrompe render no meio. | AC6.5 no spike. | confirmada |
+| 12 | pdfcpu checa `ctx` durante o parse, não só no início. | AC6.5 e AC6.11 no spike. | confirmada (retorno em 5,7 ms) |
+| 13 | pdfcpu não resolve referências externas. | AC6.8 no spike. | confirmada para o fixture (A13) |
+| 14 | Gravação incremental preserva ByteRange (assinatura íntegra). | AC4.10 no spike. | null (sem PDF assinado; cobrir na F8) |
+| 15 | Integridade do cache wazero: cache adulterado é recusado? | AC7.3 no spike. | refutada (não se recupera; AC7.3) |
+| 16 | Reciclar instância WASM limita RSS em sessão longa. | AC1.4 e AC6.10 no spike. | refutada (reciclar piora; ADR 0004) |
 
 ## Clarificações
 
