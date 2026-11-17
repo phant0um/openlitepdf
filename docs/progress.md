@@ -151,3 +151,15 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum.
 - **Próximo passo:** nova sessão para F5 pacote 2 (T004 hook git + CI; T005 NOTICE) e pacote 3 (T006, T007).
 - **Lição:** pacote com 4 tasks + correções estoura 22 turnos; usar no máximo 2 tasks por pacote.
+
+## 2026-11-17 — sessão 17
+
+- **Fase / checkpoint:** F5 Fase 1 com T001–T007 e T009 feitas; T008 é humano. Shield 3 = PASS COM RESSALVAS (achados abertos abaixo). Checkpoint "CI verde num commit vazio" não provado: sem push.
+- **Feito:** T004: hook nativo `.githooks/pre-commit` via `core.hooksPath`; CI com `permissions: contents: read`, actions por SHA e `persist-credentials: false`. T005: NOTICE por go-licenses, componentes do `pdfium.wasm` com `[verificar]` e NOTICE do wazero. T006: gerador stdlib em `testdata/gen`, 12 fixtures comparadas byte a byte. T007: pdfsign v0.9.0 (BSD-2-Clause) em `testdata/gen/signed`, chave em memória, PROVENANCE com sha256, verificador de ByteRange em `internal/testutil/byterange`. Ferramentas em `tools/<nome>/go.mod` (ADR 0007 Proposto). Checker de workflow em Go com parser YAML. Args do gitleaks em fonte única `scripts/gitleaks-args`.
+- **Evidência:** `make ci` exit 0 em 1a12d95, com 9 negativos `ok` e testes do checker, do byterange e do gerador verdes. Mutações relatadas pelo forge. Nexus conferiu `permissions: write-all` reprovado e `go version -m` sem deps de ferramenta.
+- **Desvios:** x/text adiado para T011 (decisão de Michel). pdfsign v0.9.0, porque a v1.0.0 exige go 1.27. Fixtures extras: `basic`, `outline`, `js-action`.
+- **Pendências humanas:** aceitar ADR 0007. Decidir AC4.6: `signed-v13.pdf` tem cabeçalho `%PDF-1.3`, mas o catálogo tem `/Version /1.5`. T008. Goldens T027. Protótipos de UI.
+- **Achados abertos do shield:** `scripts/gitleaks-args` sem allowlist de flags, e `GITLEAKS_CONFIG` entrando via `$GITHUB_ENV` (médio). Negativo do gitleaks não passa pela receita do `make gitleaks` (médio). `--redact` sem teste. `persist-credentials` com caixa diferente [hyp]. Itens 7 e 8 da revisão 2: `go mod verify` dos tools num runner limpo; diretiva go 1.26.0 × 1.26.4.
+- **Bloqueio:** o hook `deny-bulk-context` do vault barra comandos em repo externo (`git add` de diretório, `git diff | head`, heredoc). Michel stageou à mão duas vezes.
+- **Próximo passo:** decidir a rodada 3 do shield; depois Fase 2.
+- **Lição:** forge haiku@low bate 30 turnos com 2 tasks; usar 1 task por forge.
