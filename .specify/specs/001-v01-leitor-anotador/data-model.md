@@ -57,7 +57,7 @@ Invariante global: Página é 1-based em todo o domínio; a conversão para 0-ba
 
 Invariantes de forma (ADR 0005):
 - Chave = 32 hex. `/NM` = `olp-` + Chave (rótulo, não confiável).
-- Campos novos lidos de externas: Flags (int), CA (float, opcional), Rect (4 float64), NM (string).
+- Campos novos lidos de externas: Flags (int), CA (float, opcional), Rect (4 float64), NM (string), OC (presença de `/OC`).
 - Nota = 1 Quad (8 floats) da qual sai o Rect.
 - Quads: no máximo 1.024 por anotação; coordenadas dentro do MediaBox.
 - Texto ≤ 4.096 bytes só para Origem=própria; externa é cortada só na exibição.
@@ -109,7 +109,7 @@ Constantes em `internal/domain/limits.go`.
 | Código | string | Identifica o erro no catálogo. | AC9.5 |
 | Causa | string | Não vazia. | AC9.5 |
 | PróximoPasso | string | Não vazio. | AC9.5 |
-| Exit | enum {1, 2, 3} | 1 erro de execução; 2 uso inválido; 3 dependência ausente (`sandbox-exec`, ADR 0006). | AC2.3, AC4.9 |
+| Exit | enum {1, 2, 3} | 1 erro de execução; 2 uso inválido; 3 dependência ausente (`sandbox-exec`, ADR 0006). | AC2.3, AC4.9, AC6.8 |
 
 ## Backup
 
