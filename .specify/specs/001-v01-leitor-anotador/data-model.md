@@ -23,7 +23,7 @@ Invariante global: Página é 1-based em todo o domínio; a conversão para 0-ba
 | VersãoPDF | string | Versão menor que 1.4 exige `--rewrite`. | AC4.5 |
 | Assinado | bool | Assinatura com versão < 1.4 exige `--force`. | AC4.6, AC4.10 |
 | Bookmarks | []Bookmark{Título, Página} | Título sem C0/C1 na saída sem `--json`. | AC2.2, AC7.4 |
-| ShaAbertura | string | sha256 dos bytes abertos. | AC4.16 |
+| ShaAbertura | string | sha256 dos bytes abertos; atualizado a cada recarga. | AC4.16 |
 | Anotações listadas | int | Teto de 10.000; a lista para com aviso. | AC6.12 |
 
 ## Página
@@ -45,13 +45,15 @@ Invariante global: Página é 1-based em todo o domínio; a conversão para 0-ba
 
 | Campo | Tipo | Invariante | AC |
 |---|---|---|---|
-| Chave | string | 32 hex. `olp-` + sha256 da forma canônica, em `/NM`. | AC4.15 |
+| Chave | string | Chave = 32 hex (rótulo). | AC4.15 |
+| `/NM` | string | `olp-` + Chave; não confiável. | AC4.15 |
 | Página | int | Página onde a Anotação está. | AC4.1 |
 | Tipo | enum {highlight, underline, note} | Três tipos na v0.1. | AC4.1, AC4.2 |
-| Quads | []Quad | Note usa um ponto. | AC4.9 |
-| Texto | string | ≤ 4.096 bytes. | AC4.9 |
+| Quads | []Quad | | AC4.9 |
+| Texto | string | ≤ 4.096 bytes só para Origem=própria. | AC4.9 |
 | Origem | enum {própria, externa} | Externa sem `/NM` usa a chave calculada pelos campos. | AC4.8, AC5.1, AC9.4 |
 | Cor | fixa por tipo | Sem escolha de cor na v0.1. | AC4.1 |
+| OC | bool | Presença de `/OC` torna a Anotação invisível (ADR 0005 Emenda 1). | AC4.15 |
 
 Invariantes de forma (ADR 0005):
 - Chave = 32 hex. `/NM` = `olp-` + Chave (rótulo, não confiável).
@@ -59,7 +61,8 @@ Invariantes de forma (ADR 0005):
 - Nota = 1 Quad (8 floats) da qual sai o Rect.
 - Quads: no máximo 1.024 por anotação; coordenadas dentro do MediaBox.
 - Texto ≤ 4.096 bytes só para Origem=própria; externa é cortada só na exibição.
-- Visível = sem flags 1, 2, 32; CA ausente ou > 0; Rect dentro do CropBox (ADR 0005).
+- Invisível (nunca duplicata) se tiver qualquer um: flags 1, 2, 32; `/OC`; `/CA` < 0,1; Rect com área 0; `/AP` ausente ou sem conteúdo desenhável (ADR 0005 Emenda 1) [verificar na T037 como o PDFium expõe AP vazio].
+- Duplicata: comparação campo a campo em centésimos inteiros, diferença ≤ 1 (ADR 0005).
 
 ## Link
 
@@ -106,7 +109,7 @@ Constantes em `internal/domain/limits.go`.
 | Código | string | Identifica o erro no catálogo. | AC9.5 |
 | Causa | string | Não vazia. | AC9.5 |
 | PróximoPasso | string | Não vazio. | AC9.5 |
-| Exit | int | 1 (erro de execução) ou 2 (uso inválido). | AC2.3, AC4.9 |
+| Exit | enum {1, 2, 3} | 1 erro de execução; 2 uso inválido; 3 dependência ausente (`sandbox-exec`, ADR 0006). | AC2.3, AC4.9 |
 
 ## Backup
 

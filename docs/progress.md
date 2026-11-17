@@ -131,3 +131,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum.
 - **Próximo passo:** shield revisa o diff; depois F5.
 - **Lição:** nenhuma.
+
+## 2026-11-17 — sessão 15
+
+- **Fase / checkpoint:** F4 fechada 2026-11-17. Shield PASS COM RESSALVAS; N1–N8 aplicados; emendas 1 de ADR 0005 e ADR 0006 aprovadas por Michel.
+- **Feito:** ADR 0005 Emenda 1 (visibilidade ampliada, duplicata campo a campo). ADR 0006 Emenda 1 (escrita por caminho negada, exec e fork negados, risco aceito em `/private/var/folders`). Spec 001 com AC4.9, AC4.15, AC4.16, AC6.8 e AC9.4 emendados. `data-model.md`, `plan.md` e `tasks.md` alinhados; 54 tasks, T005 sem [P].
+- **Evidência:** greps de DONE_WHEN rodados antes do commit (saída no report do forge). 60 AC na spec; 54 tasks; cobertura AC → task sem faltantes.
+- **Bloqueio:** pendências humanas: T008 (`annots-preview.pdf` + A10), revisão de goldens T027, teste manual dos protótipos de UI.
+- **Próximo passo:** F5 (T001–T009).
+- **Lição:** nenhuma.

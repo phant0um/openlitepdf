@@ -37,7 +37,7 @@ updated: 2026-11-17
 - `internal/engine` — interface `Engine` pequena: `Open` por `io.ReadSeeker`, `PageCount`, `RenderPage(ctx)`, `Search`, `Annotations`, `Links`, `Outline`, `Close`. `engine/pdfium` é go-pdfium em WASM. `engine/fake` é o fake para testes.
 - `internal/cache` — diretório de cache do wazero com permissão 0700 e dono = uid. Recusa caso contrário. Checksum inválido: apaga e recompila. Seam de `stat` só sob `integration`.
 - `internal/pagecache` — cache LRU de páginas com orçamento em bytes (AC1.6).
-- `internal/worker` — lado filho. Usa pdfcpu com `ConfigPath="disable"`. Lê o pedido JSON do stdin, grava só o temporário e responde JSON no stdout. Confinado por `sandbox-exec` com perfil embutido (ADR 0006).
+- `internal/worker` — lado filho. Usa pdfcpu com `ConfigPath="disable"`. Lê o pedido JSON do stdin, grava só o temporário e responde JSON no stdout. Confinado por `sandbox-exec` com perfil embutido (ADR 0006): nega escrita por caminho, exec e fork (Emenda 1).
 - `internal/writer` — lado pai. Lança o próprio binário como worker, define `GOMEMLIMIT`, amostra RSS a cada 10 ms e confere `ru_maxrss` no fim. Mata acima de 1 GB + 15% e aplica timeout. Interface `AnnotWriter`, com fake para testes.
 - `internal/store` — fluxo de save. Resolve o caminho canônico (symlink resolvido). Faz backup com rotação de 5. Detecta versão < 1.4 e assinatura. Trata `--rewrite` e `--force`. Escreve temporário no mesmo diretório, faz rename e preserva o modo. Limpa em SIGINT e SIGTERM. Checa idempotência antes de gravar.
 - `internal/cli` — subcomandos `doctor|info|render|search|annotate`, flags, exit codes, `--`, JSON no stdout e erro no stderr.
@@ -71,12 +71,13 @@ Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 - Idempotência conforme ADR 0005.
 - Pilha de desfazer vive só em memória e zera ao salvar. Desfazer depois de salvar fica para a v0.2.
 - Uma instância do motor por Documento. Não recicla (ADR 0004).
-- IPC do worker: o pai cria o temporário com `os.CreateTemp` (O_EXCL, 0600) no diretório do original e passa fds por `ExtraFiles` (entrada, temporário, pipe de handshake com nonce no fd 3); nenhum caminho por argumento. Pai usa `Setpgid` e mata o grupo antes de limpar. Stdout do worker lido com `io.LimitReader`.
+- IPC do worker: o pai cria o temporário com `os.CreateTemp` (O_EXCL, 0600) no diretório do original e passa fds por `ExtraFiles` em ordem fixa: fd 3 = pipe de handshake (nonce), fd 4 = entrada (PDF), fd 5 = temporário; nenhum caminho por argumento. Pai usa `Setpgid` e mata o grupo antes de limpar. Stdout do worker lido com `io.LimitReader`.
 - Pré-condições do save (AC4.16): sha256 em disco igual ao da abertura; `access(W_OK)`; xattrs copiados; original prefixo exato do temporário antes do rename incremental.
 - Depois do save, o Documento é recarregado na mesma instância com os bytes novos.
 - Limite de 500 MB checado por `stat` e `io.LimitReader` antes de ler.
 - Empacotamento: `make app` gera `.app` ad-hoc; sem DMG nem notarização na v0.1.
 - Documento fica em memória (bytes) enquanto aberto (AC4.14).
+- NOTICE: gerado por `go-licenses` (versão fixada) sobre o grafo inteiro de dependências, mais a lista de componentes do `pdfium.wasm` e o NOTICE do wazero reproduzido. Dependência de ferramenta: `github.com/google/go-licenses` (Apache-2.0), versão fixada no T005.
 
 ## Estratégia de teste
 
@@ -94,3 +95,4 @@ Todo gate novo tem negativo plantado. Fixtures são geradas por `testdata/gen`: 
 - `sandbox-exec` deprecated (ADR 0006: exit 3 e doctor).
 - VoiceOver fica fora da v0.1.
 - RSS do WASM acima da meta antiga (ADR 0004).
+- `/private/var/folders` na allowlist do worker (ADR 0006, risco aceito).
