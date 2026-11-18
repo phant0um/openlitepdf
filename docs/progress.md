@@ -163,3 +163,10 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** o hook `deny-bulk-context` do vault barra comandos em repo externo (`git add` de diretório, `git diff | head`, heredoc). Michel stageou à mão duas vezes.
 - **Próximo passo:** decidir a rodada 3 do shield; depois Fase 2.
 - **Lição:** forge haiku@low bate 30 turnos com 2 tasks; usar 1 task por forge.
+
+## 2026-11-17 — sessão 17 (rodada 3)
+
+- **Feito:** commit 642ecbc. Allowlist exata de flags em `scripts/gitleaks-args`. `env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML` no hook e na receita. Negativo passa pela receita do `make gitleaks` (`GITLEAKS_TARGET`). Teste de `--redact` com `GITLEAKS_VERBOSE=--verbose`.
+- **Evidência:** `make ci` exit 0. Mutações feitas pelo Nexus e revertidas: receita sem `GITLEAKS_ARGS` → rc=2; receita sem `--redact` → rc=2 (antes do verbose, rc=0: teste vácuo); hook sem `env -u` → rc=1.
+- **Shield 4:** PASS COM RESSALVAS. Achado 8 **confirmado pelo Nexus, severidade alta**: `.gitattributes` com `*.txt -diff` esconde o segredo do gitleaks (`no leaks found`, rc=0; controle sem o arquivo dá `leaks found: 1`, rc=2). O mesmo vale para o hook (`git diff --staged` sem `--text`) [hyp]. Achado 1 (média): variáveis do make (`GITLEAKS_VERBOSE`, `GITLEAKS_TARGET`, `GITLEAKS_ARGS`) sobrescritas pela linha de comando ou por MAKEFLAGS [hyp] injetam flags. Baixos: `-u GITLEAKS_CONFIG_TOML` sem teste; negativos de tokenização (`--redact=0`, duplicata, CRLF); `--redact` do hook sem teste; `liberal.toml` sem `useDefault`; `set -f` em gitleaks-negative.sh.
+- **Próximo passo:** rodada 4 (achados 8 e 1) antes da Fase 2.
