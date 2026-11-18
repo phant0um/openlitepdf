@@ -31,6 +31,14 @@ done <<EOF
 $staged
 EOF
 
+# Config de bypass e atributo de diff (achado 8): o mesmo gate do make, sobre a raiz do repo.
+# Um .gitattributes com -diff faz o git mostrar o arquivo como binário, e o gitleaks (que lê o
+# diff) não acha o segredo. Roda ANTES do gitleaks para o motivo sair na saída, não só o silêncio.
+# O gate imprime o próprio FALHA; aqui só se marca a reprovação do commit.
+if ! sh scripts/gitleaks-config.sh; then
+	fail=1
+fi
+
 # gitleaks vem do módulo tools/gitleaks (grafo próprio, fora do go.mod do produto), sem install
 # global. O -modfile aponta para ele; sem isso a ferramenta resolveria no go.mod principal.
 # As flags vêm do mesmo arquivo que o make e o negativo leem (scripts/gitleaks-args): uma lista

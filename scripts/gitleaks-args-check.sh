@@ -20,6 +20,14 @@ fi
 # Flags obrigatórias e únicas permitidas. Ver o comentário do Makefile sobre cada uma.
 obrigatorias="--redact --no-banner --ignore-gitleaks-allow"
 
+# CRLF: o CR ficaria grudado no fim do token (`--redact\r`) e o gate reprovaria por "flag fora da
+# lista" sem dizer que a causa é o fim de linha. Por isso o CR é reprovado à parte, com o motivo.
+cr=$(printf '\r')
+if grep -q "$cr" "$arquivo"; then
+	echo "gitleaks-args-check: FALHA, CRLF (carriage return) em $arquivo: use só LF"
+	exit 1
+fi
+
 # set -f: os tokens vêm de `cat` sem aspas. Sem ele, um `*` no arquivo expandiria em nomes de
 # arquivo do diretório atual e o gate leria a lista errada sem avisar.
 set -f

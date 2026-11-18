@@ -23,6 +23,9 @@ mkdir tools && cp -R "$root/tools/gitleaks" tools/
 # O hook lê as flags de scripts/gitleaks-args (fonte única, ver o comentário no hook). O repo
 # temporário precisa do mesmo arquivo; sem ele o cat falharia e o controle limpo cairia antes.
 mkdir scripts && cp "$root/scripts/gitleaks-args" scripts/
+# O hook também chama scripts/gitleaks-config.sh (achado 8: atributo de diff). Sem a cópia o controle
+# limpo cairia com "can't open", e os negativos abaixo passariam por motivo errado.
+cp "$root/scripts/gitleaks-config.sh" scripts/
 
 # Controle positivo: código limpo tem de passar. Sem ele, um hook quebrado que reprova
 # tudo faria os dois negativos abaixo parecerem válidos.
@@ -110,4 +113,23 @@ if ! echo "$out" | grep -q 'leaks found: 1'; then
 	exit 1
 fi
 echo "hooks-negative: GITLEAKS_CONFIG no ambiente reprovado pelo hook (env -u ativo)"
-echo "hooks-negative: ok (controle passou; gofmt, segredo, gitleaks:allow e GITLEAKS_CONFIG reprovados)"
+
+# (v) achado 8: commit de .gitattributes com -diff + segredo. Com -diff o gitleaks não vê o segredo,
+# então o único motivo de reprovar é o gate gitleaks-config. Exige a mensagem de atributo, não a do gitleaks.
+git rm -q --cached segredo.txt
+rm -f segredo.txt
+printf '%s\n' '*.txt -diff' > .gitattributes
+git add .gitattributes
+printf 'aws_access_key_id = "%s%s%s"\n' "$p1" "$p2" "$p3" > segredo.txt
+git add segredo.txt
+if out=$(git commit -q -m attr 2>&1); then
+	echo "hooks-negative: FALHA, commit com .gitattributes -diff e segredo passou pelo hook"
+	exit 1
+fi
+if ! echo "$out" | grep -q 'gitleaks-config: FALHA, atributo de diff'; then
+	echo "$out"
+	echo "hooks-negative: FALHA, reprovou o caso -diff sem o gate de atributo"
+	exit 1
+fi
+echo "hooks-negative: .gitattributes com -diff reprovado pelo hook (gate de atributo)"
+echo "hooks-negative: ok (controle passou; gofmt, segredo, gitleaks:allow, GITLEAKS_CONFIG e .gitattributes -diff reprovados)"

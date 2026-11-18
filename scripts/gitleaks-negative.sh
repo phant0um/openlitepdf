@@ -14,6 +14,9 @@
 # ambiente NÃO solta o segredo pela receita (env -u), e o mesmo ambiente solta no binário direto
 # (controle que prova que a variável está viva, senão o caso seria vazio).
 set -eu
+# set -f: os args do gate vêm sem aspas (`$args`, `$sem_flag`); sem ele um `*` seria expandido
+# em nomes de arquivo, e o negativo testaria uma lista diferente da que o gate usa.
+set -f
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 # Receita do make e raiz do repo chegam por env (ver o Makefile). Sem env, o script roda sozinho.
@@ -29,6 +32,7 @@ args=$(cat "$root/scripts/gitleaks-args")
 sem_flag=$(printf '%s\n' "$args" | sed 's/--ignore-gitleaks-allow//')
 
 # Monta um repo git temporário com um arquivo. $1 = nome do repo, $2 = conteúdo do arquivo.
+# $3 (opcional) = conteúdo de um .gitattributes, commitado ANTES do arquivo: é o que muda o diff.
 repo() {
 	mkdir "$tmp/$1"
 	cd "$tmp/$1"
@@ -36,6 +40,11 @@ repo() {
 	git config user.name negativo
 	git config user.email negativo@localhost
 	git config commit.gpgsign false
+	if [ -n "${3:-}" ]; then
+		printf '%s\n' "$3" > .gitattributes
+		git add .gitattributes
+		git commit -q -m "$1-attributes"
+	fi
 	printf '%s\n' "$2" > arquivo.txt
 	git add arquivo.txt
 	git commit -q -m "$1"
@@ -142,4 +151,26 @@ if ! GITLEAKS_CONFIG="$tmp/liberal.toml" $GL git $args --verbose "$tmp/nu" >/dev
 fi
 echo "gitleaks-negative: controle do ambiente: binário direto com GITLEAKS_CONFIG passa (a variável está viva)"
 
-echo "gitleaks-negative: ok (controles passaram; segredo nu, gitleaks:allow e GITLEAKS_CONFIG reprovados pela receita)"
+# Caso 5 (achado 8): .gitattributes `*.txt -diff` com o segredo no arquivo. O git mostra o arquivo
+# como binário e o gitleaks não vê o segredo. O controle abaixo prova o bypass REAL: o binário direto
+# tem de passar. Sem isso, o caso seguinte reprovaria por outro motivo e não provaria o gate de atributo.
+repo attr "$segredo" '*.txt -diff'
+if ! $GL git $args --verbose "$tmp/attr" >/dev/null 2>&1; then
+	echo "gitleaks-negative: FALHA, o bypass por -diff não ficou provado (binário direto reprovou)"
+	exit 1
+fi
+echo "gitleaks-negative: controle do bypass: binário direto passa com *.txt -diff (o gitleaks não vê o segredo)"
+# A receita tem de reprovar pelo gate de atributo, antes de o gitleaks rodar sobre o alvo.
+if out=$($MK -C "$REPO" -s gitleaks GITLEAKS_TARGET="$tmp/attr" 2>&1); then
+	echo "$out"
+	echo "gitleaks-negative: FALHA, .gitattributes com -diff passou pela receita do make"
+	exit 1
+fi
+if ! echo "$out" | grep -q 'gitleaks-config: FALHA, atributo de diff'; then
+	echo "$out"
+	echo "gitleaks-negative: FALHA, reprovou o caso de atributo sem o gate de atributo"
+	exit 1
+fi
+echo "gitleaks-negative: .gitattributes com -diff reprovado pela receita (gate de atributo)"
+
+echo "gitleaks-negative: ok (controles passaram; segredo nu, gitleaks:allow, GITLEAKS_CONFIG e .gitattributes -diff reprovados pela receita)"

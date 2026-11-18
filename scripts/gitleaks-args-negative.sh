@@ -79,4 +79,36 @@ if ! echo "$out" | grep -q 'falta a flag obrigatória --redact'; then
 fi
 echo "gitleaks-args-negative: sem --redact reprovado (falta a flag obrigatória --redact)"
 
-echo "gitleaks-args-negative: ok (controle passou; vazio, --config, --log-opts e falta de --redact reprovados)"
+# Cada caso abaixo exige a mensagem EXATA da checagem que o pegaria. $1 = arquivo, $2 = regex da
+# mensagem, $3 = descrição. Reprovar por outro motivo (ex.: erro de sintaxe no script) não conta.
+exige() {
+	if out=$(sh "$check" "$1" 2>&1); then
+		echo "$out"
+		echo "gitleaks-args-negative: FALHA, $3 passou"
+		exit 1
+	fi
+	if ! echo "$out" | grep -q "$2"; then
+		echo "$out"
+		echo "gitleaks-args-negative: FALHA, $3 reprovou sem o motivo certo"
+		exit 1
+	fi
+	echo "gitleaks-args-negative: $3 reprovado (ok)"
+}
+
+# --redact=0: valor colado numa obrigatória. Não é --redact; o token inteiro tem de sair na mensagem.
+printf '%s\n' "--redact=0 --no-banner --ignore-gitleaks-allow" > "$tmp/redact0"
+exige "$tmp/redact0" 'flag fora da lista em .*: --redact=0$' "--redact=0"
+
+# Flag duplicada: está na lista, mas repetida esconde que o conjunto mudou.
+printf '%s\n' "--redact --redact --no-banner --ignore-gitleaks-allow" > "$tmp/dup"
+exige "$tmp/dup" 'flag --redact repetida 2 vezes' "--redact duplicado"
+
+# CRLF: a checagem do fim de linha tem de sair antes do parse de tokens.
+printf '%s\r\n' "--redact --no-banner --ignore-gitleaks-allow" > "$tmp/crlf"
+exige "$tmp/crlf" 'FALHA, CRLF (carriage return)' "linha com CRLF"
+
+# Flag entre aspas: as aspas fazem parte do token, então "--redact" não é --redact.
+printf '%s\n' '"--redact" --no-banner --ignore-gitleaks-allow' > "$tmp/aspas"
+exige "$tmp/aspas" 'flag fora da lista em .*: "--redact"$' '"--redact" entre aspas'
+
+echo "gitleaks-args-negative: ok (controle passou; vazio, --config, --log-opts, falta de --redact, --redact=0, duplicado, CRLF e aspas reprovados)"

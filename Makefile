@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -22,7 +22,9 @@ vet:
 # ferramenta tem o próprio grafo, então nenhuma versão vaza para o binário.
 # `go tool -modfile=` executa a versão fixada no módulo indicado, sem install global.
 GOLANGCI := $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
-GITLEAKS := $(GO) tool -modfile=tools/gitleaks/go.mod gitleaks
+# `override`: o valor vem do módulo fixado, não da linha de comando nem de MAKEFLAGS. Sem ele,
+# `make gitleaks GITLEAKS=true` troca o binário e o gate passa com um no-op (ver gitleaks-vars-negative).
+override GITLEAKS := $(GO) tool -modfile=tools/gitleaks/go.mod gitleaks
 
 # Lint do código. O binário vem do tools/golangci-lint/go.mod, o mesmo em todo clone.
 lint:
@@ -93,7 +95,9 @@ hooks-negative:
 # o arquivo é a fonte, e não esta linha. Sem o arquivo, o parse para com erro (falha fechada).
 # Flags: --redact (o segredo não vai para o log); --ignore-gitleaks-allow (sem ela, o comentário
 # `gitleaks:allow` na linha cala o achado e quem commita o segredo só põe o comentário).
-GITLEAKS_ARGS := $(if $(wildcard scripts/gitleaks-args),$(shell cat scripts/gitleaks-args),$(error scripts/gitleaks-args ausente))
+# `override` pelo mesmo motivo do GITLEAKS: GITLEAKS_ARGS=, MAKEFLAGS ou o ambiente não podem tirar
+# --redact ou --ignore-gitleaks-allow. O conteúdo vem do arquivo, que o args-check já valida.
+override GITLEAKS_ARGS := $(if $(wildcard scripts/gitleaks-args),$(shell cat scripts/gitleaks-args),$(error scripts/gitleaks-args ausente))
 
 # Alvo do gitleaks parametrizável por linha de comando (mesmo padrão de FIXTURES_DIR e SIZE_LIMIT).
 # Motivo: o negativo precisa rodar ESTA receita sobre um repo temporário; sem a variável ele teria
@@ -111,8 +115,18 @@ GITLEAKS_VERBOSE :=
 # env -u remove GITLEAKS_CONFIG e GITLEAKS_CONFIG_TOML: são allowlists que o gitleaks lê do ambiente,
 # e uma delas herdada do shell calaria o segredo sem o repo mudar. Ver o hook e o negativo.
 # set -f: os args vêm sem aspas; sem ele um caractere de glob seria expandido pelo shell.
-gitleaks: gitleaks-config
-	set -f; env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML $(GITLEAKS) git $(GITLEAKS_ARGS) $(GITLEAKS_VERBOSE) $(GITLEAKS_TARGET)
+# Achado 1: a linha de comando sobrescreve variável, então cada uma é validada antes da varredura.
+# GITLEAKS_VERBOSE só aceita vazio ou --verbose; GITLEAKS_TARGET é uma palavra só, sem - no início
+# (senão vira flag do gitleaks). $(error) para o make com a mensagem, e a receita não roda.
+# Prerequisitos: gitleaks-args-check e gitleaks-config rodam antes com ou sem -j, pela declaração
+# aqui, e não pela ordem de linha de comando. gitleaks-config também confere o diretório do alvo
+# (não só a raiz), porque um .gitattributes com -diff no alvo esconde o segredo (achado 8).
+gitleaks: gitleaks-args-check gitleaks-config
+	@$(if $(filter-out --verbose,$(GITLEAKS_VERBOSE)),$(error GITLEAKS_VERBOSE aceita só vazio ou --verbose; veio: $(GITLEAKS_VERBOSE)))
+	@$(if $(filter-out 1,$(words $(GITLEAKS_TARGET))),$(error GITLEAKS_TARGET tem de ser exatamente uma palavra; veio: $(GITLEAKS_TARGET)))
+	@$(if $(filter -%,$(GITLEAKS_TARGET)),$(error GITLEAKS_TARGET não pode começar com -; veio: $(GITLEAKS_TARGET)))
+	@sh scripts/gitleaks-config.sh "$(GITLEAKS_TARGET)"
+	set -f; env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML $(GITLEAKS) git $(GITLEAKS_ARGS) $(GITLEAKS_VERBOSE) "$(GITLEAKS_TARGET)"
 
 # Gate da allowlist de scripts/gitleaks-args: o conjunto de flags tem de ser exatamente o esperado.
 # Sem ele, uma flag extra (--config, --log-opts) afrouxa hook, make e negativos juntos.
@@ -139,6 +153,11 @@ gitleaks-config-negative:
 # Só o controle sem a flag chama o binário direto, porque ele precisa de args diferentes.
 gitleaks-negative:
 	@GITLEAKS_MAKE='$(MAKE)' REPO_DIR='$(CURDIR)' sh scripts/gitleaks-negative.sh
+
+# Negativo das variáveis do gitleaks (achado 1): sobrescrita por linha de comando, por MAKEFLAGS ou
+# com valor inválido tem de reprovar pela mensagem, ou ser ignorada (override). Ver o script.
+gitleaks-vars-negative:
+	@GITLEAKS_MAKE='$(MAKE)' REPO_DIR='$(CURDIR)' sh scripts/gitleaks-vars-negative.sh
 
 # Gate de isolamento: o go.mod principal não pode ter diretiva `tool`. Se tiver, a ferramenta
 # volta para o grafo MVS do produto e as versões dela voltam a vazar. Ver o comentário de
@@ -252,4 +271,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
