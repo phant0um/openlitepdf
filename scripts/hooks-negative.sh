@@ -91,4 +91,23 @@ if ! echo "$out" | grep -q 'leaks found: 1'; then
 	exit 1
 fi
 echo "hooks-negative: gitleaks:allow reprovado pelo hook com o achado (ok)"
-echo "hooks-negative: ok (controle passou; gofmt, segredo e gitleaks:allow reprovados)"
+
+# (iv) allowlist pelo AMBIENTE no hook real. GITLEAKS_CONFIG com allowlist que libera segredo.txt
+# tem de NÃO soltar o segredo: o hook tira a variável com env -u antes de chamar o gitleaks. Sem o
+# env -u, o gitleaks leria a allowlist e o commit passaria. O caso (iii) já foi tirado do índice.
+git rm -q --cached allow.txt
+rm -f allow.txt
+printf 'aws_access_key_id = "%s%s%s"\n' "$p1" "$p2" "$p3" > segredo.txt
+git add segredo.txt
+printf '%s\n' '[allowlist]' "paths = ['''segredo\\.txt''']" > "$tmp/liberal.toml"
+if out=$(GITLEAKS_CONFIG="$tmp/liberal.toml" git commit -q -m env 2>&1); then
+	echo "hooks-negative: FALHA, GITLEAKS_CONFIG do ambiente soltou o segredo pelo hook"
+	exit 1
+fi
+if ! echo "$out" | grep -q 'leaks found: 1'; then
+	echo "$out"
+	echo "hooks-negative: FALHA, reprovou o caso de ambiente sem o achado (leaks found: 1)"
+	exit 1
+fi
+echo "hooks-negative: GITLEAKS_CONFIG no ambiente reprovado pelo hook (env -u ativo)"
+echo "hooks-negative: ok (controle passou; gofmt, segredo, gitleaks:allow e GITLEAKS_CONFIG reprovados)"

@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks gitleaks-config gitleaks-config-negative gitleaks-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -95,10 +95,33 @@ hooks-negative:
 # `gitleaks:allow` na linha cala o achado e quem commita o segredo só põe o comentário).
 GITLEAKS_ARGS := $(if $(wildcard scripts/gitleaks-args),$(shell cat scripts/gitleaks-args),$(error scripts/gitleaks-args ausente))
 
+# Alvo do gitleaks parametrizável por linha de comando (mesmo padrão de FIXTURES_DIR e SIZE_LIMIT).
+# Motivo: o negativo precisa rodar ESTA receita sobre um repo temporário; sem a variável ele teria
+# de chamar o binário direto e o gate real nunca seria exercitado.
+GITLEAKS_TARGET := .
+
+# Verbose extra, vazio por padrão, sobrescrito só pelo negativo de redact (GITLEAKS_VERBOSE=--verbose).
+# Motivo: sem --verbose o gitleaks não imprime o valor do segredo, então "o valor não aparece na
+# saída" passa de graça mesmo sem --redact. Com --verbose o valor sairia se a flag faltasse, e a
+# ausência dele vira prova. Fica fora de GITLEAKS_ARGS de propósito: o arquivo de args não muda.
+GITLEAKS_VERBOSE :=
+
 # Varre o histórico inteiro com gitleaks. A flag é persistente no root do gitleaks v8.30.1
 # (cmd/root.go), vale para `git` e `--pre-commit`.
+# env -u remove GITLEAKS_CONFIG e GITLEAKS_CONFIG_TOML: são allowlists que o gitleaks lê do ambiente,
+# e uma delas herdada do shell calaria o segredo sem o repo mudar. Ver o hook e o negativo.
+# set -f: os args vêm sem aspas; sem ele um caractere de glob seria expandido pelo shell.
 gitleaks: gitleaks-config
-	$(GITLEAKS) git $(GITLEAKS_ARGS) .
+	set -f; env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML $(GITLEAKS) git $(GITLEAKS_ARGS) $(GITLEAKS_VERBOSE) $(GITLEAKS_TARGET)
+
+# Gate da allowlist de scripts/gitleaks-args: o conjunto de flags tem de ser exatamente o esperado.
+# Sem ele, uma flag extra (--config, --log-opts) afrouxa hook, make e negativos juntos.
+gitleaks-args-check:
+	@sh scripts/gitleaks-args-check.sh
+
+# Negativo do gate acima: arquivos ruins (vazio, --config, --log-opts, sem --redact) reprovam pelo motivo certo.
+gitleaks-args-negative:
+	@sh scripts/gitleaks-args-negative.sh
 
 # Gate de bypass: sem .gitleaksignore e sem .gitleaks.toml no repo. Ver scripts/gitleaks-config.sh.
 gitleaks-config:
@@ -111,8 +134,11 @@ gitleaks-config-negative:
 # Negativo do próprio gitleaks: repo temporário com segredo montado em runtime. Tem de reprovar
 # com o achado (`leaks found: 1`, aws-access-token), e o caso com gitleaks:allow também tem de
 # reprovar: prova que a flag --ignore-gitleaks-allow está ativa. Sem a flag, o terceiro caso passa.
+# O negativo recebe o make e o diretório do repo por env: o caso do segredo passa pela receita
+# `make gitleaks` (a mesma do gate), e não pelo binário direto, senão uma receita quebrada passaria.
+# Só o controle sem a flag chama o binário direto, porque ele precisa de args diferentes.
 gitleaks-negative:
-	@sh scripts/gitleaks-negative.sh
+	@GITLEAKS_MAKE='$(MAKE)' REPO_DIR='$(CURDIR)' sh scripts/gitleaks-negative.sh
 
 # Gate de isolamento: o go.mod principal não pode ter diretiva `tool`. Se tiver, a ferramenta
 # volta para o grafo MVS do produto e as versões dela voltam a vazar. Ver o comentário de
@@ -226,4 +252,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative

@@ -38,8 +38,15 @@ EOF
 # (o segredo não vai ao terminal) e --ignore-gitleaks-allow (sem ela, `gitleaks:allow` na linha
 # do segredo passaria o commit). Sem o arquivo, o cat falha e o set -e derruba o hook.
 gl_args=$(cat scripts/gitleaks-args)
+# set -f antes da expansão: as flags são lidas sem aspas, e um `*` no arquivo expandiria em nomes
+# de arquivo do diretório. Com -f o caractere passa literal e o gate (scripts/gitleaks-args-check.sh)
+# é quem reprova a lista, em vez de o shell reescrevê-la.
+set -f
+# env -u tira GITLEAKS_CONFIG e GITLEAKS_CONFIG_TOML do ambiente do gitleaks. Motivo: o gitleaks
+# lê esses nomes do ambiente; uma allowlist vinda de fora (shell, $GITHUB_ENV) calaria o segredo
+# sem tocar em nenhum arquivo do repo, e o hook passaria verde.
 # Sem aspas de propósito: as flags têm que se separar em palavras para virar argv do gitleaks.
-if ! go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged $gl_args; then
+if ! env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML go tool -modfile=tools/gitleaks/go.mod gitleaks git --pre-commit --staged $gl_args; then
 	echo "pre-commit: gitleaks reprova o commit (achado ou erro da ferramenta)"
 	fail=1
 fi
