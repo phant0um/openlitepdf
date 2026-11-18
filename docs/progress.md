@@ -170,3 +170,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Evidência:** `make ci` exit 0. Mutações feitas pelo Nexus e revertidas: receita sem `GITLEAKS_ARGS` → rc=2; receita sem `--redact` → rc=2 (antes do verbose, rc=0: teste vácuo); hook sem `env -u` → rc=1.
 - **Shield 4:** PASS COM RESSALVAS. Achado 8 **confirmado pelo Nexus, severidade alta**: `.gitattributes` com `*.txt -diff` esconde o segredo do gitleaks (`no leaks found`, rc=0; controle sem o arquivo dá `leaks found: 1`, rc=2). O mesmo vale para o hook (`git diff --staged` sem `--text`) [hyp]. Achado 1 (média): variáveis do make (`GITLEAKS_VERBOSE`, `GITLEAKS_TARGET`, `GITLEAKS_ARGS`) sobrescritas pela linha de comando ou por MAKEFLAGS [hyp] injetam flags. Baixos: `-u GITLEAKS_CONFIG_TOML` sem teste; negativos de tokenização (`--redact=0`, duplicata, CRLF); `--redact` do hook sem teste; `liberal.toml` sem `useDefault`; `set -f` em gitleaks-negative.sh.
 - **Próximo passo:** rodada 4 (achados 8 e 1) antes da Fase 2.
+
+## 2026-11-17 — sessão 17 (rodada 4)
+
+- **Feito:** commit fd3804a. `gitleaks-config.sh` reprova `.gitattributes` e `.git/info/attributes` com atributo que muda o diff, no diretório do alvo; o hook chama o mesmo gate (achado 8). `override` em `GITLEAKS` e `GITLEAKS_ARGS`; `GITLEAKS_VERBOSE` e `GITLEAKS_TARGET` validados; gates como pré-requisitos da receita (achado 1). `set -f` no negativo; negativos de `--redact=0`, duplicata, CRLF e aspas.
+- **Evidência:** `make ci` exit 0. Mutações do Nexus, revertidas: regra de atributo desligada → gitleaks-config-negative rc=2; receita sem o gate do alvo → gitleaks-negative rc=2; `GITLEAKS_ARGS` sem override → gitleaks-vars-negative rc=2; hook sem o gate → hooks-negative rc=2.
+- **Limites conhecidos:** `core.attributesFile` global não é lido; `filter=` não é checado; o hook confere o `.gitattributes` da árvore de trabalho, não o do índice. Sem revisão do shield sobre a rodada 4.
+- **Pendências humanas:** aceitar ADR 0007; decidir AC4.6 (`/Version /1.5` no catálogo de `signed-v13.pdf`); T008; goldens T027; protótipos de UI.
+- **Ainda abertos:** checker de workflow com caixa diferente em `persist-credentials` e nas chaves [hyp]; `go mod verify` dos tools num runner limpo; diretiva go 1.26.0 × 1.26.4; `-u GITLEAKS_CONFIG_TOML` sem teste; `--redact` do hook sem teste.
+- **Próximo passo:** Fase 2 (núcleo puro), depois das decisões humanas acima.
