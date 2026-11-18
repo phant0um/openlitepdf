@@ -20,27 +20,31 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
   - **sublinhado**: linha sob trecho.
 - **Seleção**: trecho de texto escolhido pelo usuário numa Página.
 - **Citação**: par de Página e trecho. Usada pelo módulo IA. Clicável só após validada contra Página existente no Documento.
-- **Motor de render**: biblioteca que desenha Páginas e extrai texto. É o PDFium, via `go-pdfium`.
-- **Export**: gravação do conteúdo de um Documento em outro formato (MD, TXT, DOCX, XLSX, PPTX). Entra na v0.2.
+- **Motor de render**: biblioteca que desenha Páginas e extrai texto. É o PDFium compilado para WASM, rodando no wazero via `go-pdfium` (ADR 0001).
+- **Trecho**: texto da Página sob a geometria de uma Anotação (QuadPoints ou Rect). Pode faltar (PDF escaneado, marca de outro leitor). Nunca é preenchido com o comentário.
+- **Comentário**: texto que o usuário escreveu na Anotação (`/Contents`). Campo separado do Trecho.
+- **Export**: gravação de dados do Documento em outro arquivo. Na v0.2, só as Anotações em Markdown.
+- **Posição de leitura**: Página, rolagem e zoom do Documento. Estado da UI, nunca gravado no PDF.
 - **Módulo IA**: recurso opcional da v0.3. Fala com Ollama local. Sem ele, o app funciona igual.
 
 ## Decisões da F0
 
-- **Motor de PDF**: PDFium via `github.com/klippa-app/go-pdfium` (MIT). Serve para render e extração de texto.
+- **Motor de PDF**: PDFium via `github.com/klippa-app/go-pdfium` (MIT), em WASM (ADR 0001). Serve para render e extração de texto.
 - **Gravação de Anotação**: `github.com/pdfcpu/pdfcpu` (Apache-2.0). Roda num subprocesso worker do próprio binário, com GOMEMLIMIT (limite mole), kill no timeout e kill pelo pai acima de 1 GB de RSS.
-- **UI**: Gio ou Fyne. [ABERTO: decidir em F3 com spike].
-- **Licenças**: permissivas (MIT, BSD, Apache-2.0). AGPL e GPL proibidas. MuPDF e go-fitz foram rejeitados por licença.
-- **Roadmap**:
-  - v0.1: ler, navegar, buscar texto, highlight, nota, sublinhado, salvar Anotação no próprio PDF.
-  - v0.2: editar texto do PDF, assinar, preencher formulário, exportar para MD, TXT, DOCX, XLSX, PPTX.
-  - v0.3: Módulo IA opcional. Resumo de Documento ou Seleção e Q&A com Citação clicável. Sem chat livre. OCR de PDF escaneado [ABERTO].
-- **Riscos registrados (v0.2)**: edição de texto e Export para DOCX/XLSX com fidelidade de layout são difíceis. Não há lib Go madura para PDF→DOCX/XLSX.
-  - Spike antes da spec do v0.2 [ABERTO].
-  - Alternativa: conversor externo opcional, como LibreOffice headless, chamado só se já estiver instalado.
-- **Critério "leve"** (medido na seção Performance da constituição):
+- **UI**: Gio, com ponte Objective-C só para drop, menu nativo e `setDocumentEdited:` (ADR 0003).
+- **Linguagens**: Go no produto; Objective-C só na ponte; `sh` POSIX nos gates (Go quando o gate precisar de parser). Sem TS/Bun nem WebView: furam o gate de 40 MB e põem JS perto de PDF hostil. Swift só como plano B da UI inteira (SwiftUI/AppKit sobre o núcleo headless do ADR 0002), se um requisito concreto que o Gio não atende virar obrigatório, como VoiceOver. Nesse caso, Swift substitui a ponte Objective-C; as duas não convivem. Decidido por Michel em 2026-11-18.
+- **Licenças**: permissivas (MIT, BSD, Apache-2.0). AGPL e GPL proibidas. MuPDF e go-fitz foram rejeitados por licença. Projetos GPL (Sioyek, PDF Arranger) servem só como referência de experiência, nunca como código.
+- **Roadmap** (revisto por Michel em 2026-11-18):
+  - v0.1: ler, navegar, buscar texto, highlight, nota, sublinhado, salvar Anotação no próprio PDF, painel de Anotações, retomar Posição de leitura e voltar após salto.
+  - v0.2: copiar Seleção ou Anotação como citação Markdown com Página; exportar as Anotações para `.md`; render progressivo de páginas vizinhas. Formato simples (`Edital.pdf, p. 12`) ou Obsidian (`[[caminho.pdf#page=12|Edital, p. 12]]`), este só quando o caminho relativo ao vault for conhecido.
+  - Condicional, só se for motivo recorrente para voltar ao Foxit: preencher formulário; salvar intervalo de páginas como novo PDF.
+  - Depois, sem promessa: Módulo IA opcional (resumo e Q&A com Citação clicável, sem chat livre); OCR; assinatura (definir antes se é visual ou digital, são entregas diferentes).
+  - Cortado: editar texto do PDF; Export para TXT, DOCX, XLSX e PPTX. Motivo: não há lib Go madura com fidelidade de layout, e nenhum desses substitui um uso real hoje.
+- **Critério "leve"** (medido na seção Performance da constituição; metas do ADR 0004):
   - binário menor que 40 MB;
-  - abrir PDF de 300 páginas em menos de 1 s;
-  - RSS menor que 150 MB;
+  - abrir PDF de 300 páginas em menos de 1 s (cache quente) e 1,5 s (frio);
+  - RSS menor que 250 MB na página 1 e pico menor que 600 MB percorrendo o Documento;
+  - comparação com o Foxit nos mesmos PDFs e operações, registrada no verify-report;
   - máquina de referência: MacBook arm64 com 24 GB.
   - Módulo IA é medido à parte. Processo Ollama não conta.
 - **Modelo de ameaça**: ver seção 3 da constituição.
@@ -53,4 +57,14 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
   - JavaScript, XFA e ações de formulário nunca rodam. Launch, GoToR e ImportData são ignorados. Link URI só abre com clique e confirmação.
   - Referências externas nunca são resolvidas.
 - **Escrita de Anotação**: atômica, por temp + rename. Antes do primeiro save da sessão, o original vai para backup em `~/Library/Application Support/OpenLitePDF/backups/`, em subdiretório pelo hash do caminho canônico (últimos 5 por subdiretório).
-- **Escrita por versão**: v0.1 grava só no arquivo aberto, nos temporários, no backup e no cache de compilação do motor. Export (v0.2) grava só no caminho escolhido no diálogo de salvar.
+- **Escrita por versão**: v0.1 grava só no arquivo aberto, nos temporários, no backup, no cache de compilação do motor e, só pela UI, no estado de leitura em `~/Library/Application Support/OpenLitePDF/state.json` (0600). O estado guarda Posição de leitura por hash do caminho canônico, nunca o caminho em claro nem conteúdo do Documento. A CLI headless não lê nem grava esse arquivo, então o AC7.5 não muda. Export (v0.2) grava só no caminho escolhido no diálogo de salvar.
+
+## Decisões vigentes
+
+ADRs não são editados depois de aceitos. Quando um posterior muda um anterior, vale o posterior:
+
+- ADR 0001 manda abrir "ADR 0003" para o plano B do motor. O número 0003 foi usado pela UI. Plano B do motor, se vier, ganha o próximo número livre.
+- ADR 0002 diz "Exit 3 reservado, sem caso na v0.1". Vale o ADR 0006: exit 3 = `sandbox-exec` ausente.
+- RSS < 150 MB (F0) foi substituído pelas metas do ADR 0004 (250/600 MB).
+- "Gio ou Fyne" (F0) foi fechado pelo ADR 0003: Gio.
+- ADR 0007 é proposta. Não entra nos critérios de entrega do leitor.

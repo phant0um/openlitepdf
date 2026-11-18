@@ -179,3 +179,15 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Pendências humanas:** aceitar ADR 0007; decidir AC4.6 (`/Version /1.5` no catálogo de `signed-v13.pdf`); T008; goldens T027; protótipos de UI.
 - **Ainda abertos:** checker de workflow com caixa diferente em `persist-credentials` e nas chaves [hyp]; `go mod verify` dos tools num runner limpo; diretiva go 1.26.0 × 1.26.4; `-u GITLEAKS_CONFIG_TOML` sem teste; `--redact` do hook sem teste.
 - **Próximo passo:** Fase 2 (núcleo puro), depois das decisões humanas acima.
+
+## 2026-11-18 — sessão 18 (revisão de escopo)
+
+- **Feito:** roadmap revisto a partir de uma análise externa (Perplexity), cruzada com spec e tasks. Michel aprovou a recomendação.
+  - v0.1 ganha Posição de leitura e voltar/avançar após salto (AC9.7; T019a, T058). O estado é só da UI, em `state.json`; emenda da constitution §1 e §5. A CLI não lê nem grava o estado, então o AC7.5 não muda.
+  - AC9.4 e T016: trecho e comentário em campos distintos; trecho ausente mostra "Trecho indisponível".
+  - T092: o verify-report compara com o Foxit nos mesmos PDFs.
+  - v0.2 reduzida a citação Markdown, export de Anotações para `.md` e render progressivo. Cortados: edição de texto e Export TXT/DOCX/XLSX/PPTX. Formulário e extrair páginas ficam condicionais; IA, OCR e assinatura, sem promessa.
+  - Linguagens: Go, mais Objective-C na ponte. Sem TS/Bun. Swift só como plano B da UI inteira.
+  - CONTEXT.md: drift corrigido (RSS, Gio, motor WASM) e seção "Decisões vigentes". ADR 0001 e 0002 não foram editados: ADR aceito é imutável (regra do ADR 0006).
+- **Referências sem código:** Sioyek e PDF Arranger são GPL, servem só como referência de experiência. PDF++ inspira a citação, sem API do Obsidian.
+- **Próximo passo:** o mesmo da sessão 17 (decisões humanas, depois Fase 2).

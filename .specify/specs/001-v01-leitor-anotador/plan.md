@@ -4,7 +4,7 @@ feature: v01-leitor-anotador
 type: plan
 status: tasks
 created: 2026-11-17
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 # Plano 001 — Leitor e anotador v0.1
@@ -33,10 +33,11 @@ updated: 2026-11-17
 ## Arquitetura (packages)
 
 - `cmd/openlitepdf` — entrada. Sem argumentos abre a UI. Com subcomando roda headless. O subcomando interno do worker não aparece na lista de comandos.
-- `internal/domain` — puro, sem I/O. Contém Documento, Página, Quad, Anotação, chave de idempotência, política de URI, limites, catálogo de erros, pilha de edição, mapa de teclas, ordenação do painel e sanitização C0/C1.
+- `internal/domain` — puro, sem I/O. Contém Documento, Página, Quad, Anotação, chave de idempotência, política de URI, limites, catálogo de erros, pilha de edição, pilha de navegação (voltar/avançar), mapa de teclas, ordenação do painel e sanitização C0/C1.
 - `internal/engine` — interface `Engine` pequena: `Open` por `io.ReadSeeker`, `PageCount`, `RenderPage(ctx)`, `Search`, `Annotations`, `Links`, `Outline`, `Close`. `engine/pdfium` é go-pdfium em WASM. `engine/fake` é o fake para testes.
 - `internal/cache` — diretório de cache do wazero com permissão 0700 e dono = uid. Recusa caso contrário. Checksum inválido: apaga e recompila. Seam de `stat` só sob `integration`.
 - `internal/pagecache` — cache LRU de páginas com orçamento em bytes (AC1.6).
+- `internal/readstate` — estado de leitura da UI em `~/Library/Application Support/OpenLitePDF/state.json` (0600, escrita atômica, chave sha256 do caminho canônico; estado corrompido é descartado). Só a UI importa; a CLI nunca (AC9.7, constitution §5).
 - `internal/worker` — lado filho. Usa pdfcpu com `ConfigPath="disable"`. Lê o pedido JSON do stdin, grava só o temporário e responde JSON no stdout. Confinado por `sandbox-exec` com perfil embutido (ADR 0006): nega escrita por caminho, exec e fork (Emenda 1).
 - `internal/writer` — lado pai. Lança o próprio binário como worker, define `GOMEMLIMIT`, amostra RSS a cada 10 ms e confere `ru_maxrss` no fim. Mata acima de 1 GB + 15% e aplica timeout. Interface `AnnotWriter`, com fake para testes.
 - `internal/store` — fluxo de save. Resolve o caminho canônico (symlink resolvido). Faz backup com rotação de 5. Detecta versão < 1.4 e assinatura. Trata `--rewrite` e `--force`. Escreve temporário no mesmo diretório, faz rename e preserva o modo. Limpa em SIGINT e SIGTERM. Checa idempotência antes de gravar.

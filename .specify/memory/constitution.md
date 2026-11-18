@@ -6,7 +6,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 
 - OpenLitePDF abre, lê e anota um Documento PDF local por vez, e grava a Anotação no próprio arquivo.
 - O que fica fora da v0.1: edição de conteúdo, assinatura, formulário e Export entram na v0.2. O Módulo IA entra na v0.3. Conversão externa (ex.: LibreOffice) entra só na v0.2, como opcional.
-- A v0.1 grava só no arquivo aberto, nos temporários, no backup e no cache de compilação do motor em `~/Library/Caches/OpenLitePDF/wazero` (diretório 0700). Da v0.2 em diante, o Export grava só no caminho escolhido no diálogo de salvar. O conversor externo é opcional e só é chamado se já estiver instalado.
+- A v0.1 grava só no arquivo aberto, nos temporários, no backup, no cache de compilação do motor em `~/Library/Caches/OpenLitePDF/wazero` (diretório 0700) e, só pela UI, no estado de leitura (§5). Da v0.2 em diante, o Export grava só no caminho escolhido no diálogo de salvar. O conversor externo é opcional e só é chamado se já estiver instalado.
 
 ## 2. Código
 
@@ -70,6 +70,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 - Gravação é atualização incremental quando possível, para não invalidar assinatura existente. Se não der e o Documento tiver assinatura, avisar que ela será invalidada e exigir confirmação.
 - Backup: antes do primeiro save da sessão, o original vai para `~/Library/Application Support/OpenLitePDF/backups/<sha256-do-caminho>/<timestamp>.pdf`, em subdiretório pelo hash do caminho canônico. Diretório 0700, arquivo 0600. Ficam os últimos 5 por subdiretório.
 - Temporários removidos no fim e em SIGINT/SIGTERM.
+- Estado de leitura (só UI): `~/Library/Application Support/OpenLitePDF/state.json`, arquivo 0600, escrita atômica. Guarda Página, rolagem e zoom por sha256 do caminho canônico; nunca o caminho em claro nem conteúdo do Documento. Arquivo corrompido é descartado e o Documento abre na Página 1. A CLI headless não lê nem grava esse arquivo. Emenda aprovada por Michel em 2026-11-18.
 - Idempotência por Documento e Página: gravar a mesma Anotação duas vezes não duplica marca [ABERTO: decidir no plan.md da feature de Anotação].
 
 ## 6. UX do app

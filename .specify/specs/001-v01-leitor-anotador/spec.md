@@ -138,9 +138,10 @@ Como leitor, quero que o app mostre o estado, aceite teclado e me deixe desfazer
 Critérios de aceitação (teste unitário por comando `go test`, mais checklist manual no verify-report):
 - AC9.1 Desfazer e refazer: teste da pilha de edição — 3 anotações, desfazer 2, refazer 1 → 2 anotações na ordem; edição nova depois de desfazer apaga o ramo de refazer; salvar zera a pilha. Na UI: Cmd+Z e Cmd+Shift+Z (checklist).
 - AC9.2 Estado visível: indicador `n / total` de página; marca de não salvo no botão de fechar da janela (`setDocumentEdited:` pela ponte Objective-C); indicador de carregamento quando o render passa de 200 ms (checklist).
-- AC9.3 Atalhos: cada ação tem um atalho principal único; atalhos alternativos são aliases declarados (ex.: PgDn para página seguinte, Cmd++ para zoom mais) e nenhum atalho ou alias mapeia para duas ações. Ações: abrir, salvar, fechar, buscar, próxima ocorrência, ocorrência anterior, página seguinte, página anterior, início, fim, rolar acima, rolar abaixo, zoom mais (Cmd+=), zoom menos (Cmd+-), zoom real (Cmd+0), highlight (H), sublinhado (U), nota (N), desfazer (Cmd+Z), refazer (Cmd+Shift+Z), cancelar seleção (Esc). Teste: negativo plantado com atalho duplicado reprova; com foco num campo de texto, H, U e N não anotam.
-- AC9.4 Painel de anotações: lista todas as Anotações do Documento (próprias e externas), ordenadas por página, depois pelo topo do Rect em coordenadas já rotacionadas (de cima para baixo), desempate por x, depois pela chave e, por fim, posição no `/Annots`; cada linha mostra página, tipo e trecho de até 80 runes, sanitizado (C0, C1 e bidi). Teste unitário da ordenação e do corte do trecho. Clicar na linha leva à página (checklist).
+- AC9.3 Atalhos: cada ação tem um atalho principal único; atalhos alternativos são aliases declarados (ex.: PgDn para página seguinte, Cmd++ para zoom mais) e nenhum atalho ou alias mapeia para duas ações. Ações: abrir, salvar, fechar, buscar, próxima ocorrência, ocorrência anterior, página seguinte, página anterior, início, fim, rolar acima, rolar abaixo, zoom mais (Cmd+=), zoom menos (Cmd+-), zoom real (Cmd+0), highlight (H), sublinhado (U), nota (N), desfazer (Cmd+Z), refazer (Cmd+Shift+Z), cancelar seleção (Esc), voltar (Cmd+[), avançar (Cmd+]). Teste: negativo plantado com atalho duplicado reprova; com foco num campo de texto, H, U e N não anotam.
+- AC9.4 Painel de anotações: lista todas as Anotações do Documento (próprias e externas), ordenadas por página, depois pelo topo do Rect em coordenadas já rotacionadas (de cima para baixo), desempate por x, depois pela chave e, por fim, posição no `/Annots`; cada linha mostra página, tipo e trecho de até 80 runes, sanitizado (C0, C1 e bidi). Trecho e comentário são campos distintos; sem trecho recuperável a linha mostra "Trecho indisponível" e nunca usa o comentário no lugar. Teste unitário da ordenação, do corte do trecho e do trecho ausente. Clicar na linha leva à página (checklist).
 - AC9.5 Microcopy: teste sobre o catálogo de textos da UI — nenhum botão com rótulo `OK`, `Sim`, `Não`, `Yes` ou `No`; todo erro de usuário tem causa e próximo passo não vazios. Negativo plantado: erro sem próximo passo reprova. Tela vazia: "Arraste um PDF para cá ou use Cmd+O".
+- AC9.7 Posição de leitura (constitution §5). (a) Teste do núcleo: gravar e reler o estado devolve a mesma Página, rolagem e zoom; o arquivo tem modo 0600 e não contém o caminho em claro; estado corrompido é descartado e o Documento abre na Página 1. (b) Teste da pilha de navegação: saltar por sumário, busca ou link empilha a posição anterior; voltar (Cmd+[) restaura a posição exata; avançar (Cmd+]) refaz; um salto novo depois de voltar apaga o ramo de avançar. (c) Checklist: fechar e reabrir o Documento volta à mesma Página e zoom.
 - AC9.6 Aparência: a interface segue claro/escuro do sistema; os pixels da página não mudam (golden de AC1.2 inalterado); com "Reduzir movimento" ligado, rolagem e zoom sem animação (checklist).
 
 ## Fora de escopo
@@ -148,6 +149,7 @@ Critérios de aceitação (teste unitário por comando `go test`, mais checklist
 - Edição de conteúdo, assinatura, formulário, Export, Módulo IA, OCR, Windows e Linux (v0.1), salvar ou abrir anexo embutido.
 - Leitor de tela (VoiceOver): Gio não expõe árvore de acessibilidade, limitação conhecida da v0.1.
 - Render progressivo de páginas vizinhas: v0.2.
+- Copiar Seleção ou Anotação como citação Markdown e exportar Anotações para `.md`: v0.2 (CONTEXT, roadmap revisto em 2026-11-18).
 - DMG e notarização (v0.1 entrega só `.app` ad-hoc).
 
 ## ASSUMPTIONS
@@ -182,5 +184,6 @@ Critérios de aceitação (teste unitário por comando `go test`, mais checklist
 - Idempotência de Anotação: ADR 0005 (chave derivada dos campos; `/NM` não confiável; só duplicata visível) → humano (Michel), 2026-11-17, após revisão do shield.
 - Empacotamento: `.app` com assinatura ad-hoc, sem DMG e sem notarização na v0.1 → humano (Michel), 2026-11-17.
 - Confinamento do worker em produção por `sandbox-exec`: ADR 0006 → humano (Michel), 2026-11-17.
+- Posição de leitura e voltar após salto entram na v0.1 (AC9.7), com estado só da UI em `state.json` (emenda da constitution §1 e §5) → humano (Michel), 2026-11-18.
 - Fixture `annots-preview.pdf` é feita à mão no Preview.app pelo humano e versionada com SHA-256 e procedência (T008).
 - Emendas 1 de ADR 0005 e ADR 0006 (N1–N4 do shield) → humano (Michel), 2026-11-17.

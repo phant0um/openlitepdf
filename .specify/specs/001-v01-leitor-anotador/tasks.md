@@ -28,10 +28,11 @@ Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negati
 - [ ] T013 [P] → T001. Limites e catálogo de erros. internal/domain/limits.go, errors.go. AC: AC6.1, AC9.5.
 - [ ] T014 → T010. Pilha de edição. internal/domain/editstack.go. AC: AC9.1.
 - [ ] T015 [P] → T001. Mapa de teclas com aliases e escopo. internal/domain/keymap.go. AC: AC9.3.
-- [ ] T016 → T010. Ordenação e trecho do painel. internal/domain/panel.go. AC: AC9.4.
+- [ ] T016 → T010. Ordenação e trecho do painel; trecho e comentário em campos distintos, trecho ausente sem substituto. internal/domain/panel.go. AC: AC9.4.
 - [ ] T017 [P] → T001. Sanitização C0, C1 e bidi. internal/domain/sanitize.go. AC: AC7.4, AC9.4.
 - [ ] T018 → T013. Catálogo de textos da UI. internal/domain/strings.go. AC: AC9.5.
 - [ ] T019 [P] → T001. Cache LRU de páginas com orçamento. internal/pagecache/. AC: AC1.6.
+- [ ] T019a [P] → T001. Pilha de navegação (voltar/avançar) e estado de leitura: formato, chave sha256 do caminho canônico, 0600, escrita atômica, descarte de estado corrompido. internal/domain/navstack.go, internal/readstate/. AC: AC9.7.
 
 Checkpoint: suíte verde, sem rede, sem binário externo.
 
@@ -82,6 +83,7 @@ Checkpoint: todos os AC headless verdes.
 - [ ] T054 → T050, T025. Busca na UI. AC: AC9.3.
 - [ ] T055 → T054, T012. Diálogo de link com URL escapada. AC: AC8.5.
 - [ ] T056 → T052, T014, T015. Desfazer/refazer e escopo de foco dos atalhos. AC: AC9.1, AC9.3.
+- [ ] T058 → T050, T019a, T024, T054. Restaurar Posição de leitura ao abrir; empilhar posição em salto por sumário, busca e link; Cmd+[ e Cmd+]. internal/ui/. AC: AC9.7.
 - [ ] T057 → T050, T051. Claro/escuro, carregamento > 200 ms, Reduzir movimento. AC: AC9.2, AC9.6.
 
 Checkpoint: checklist manual de US8 e US9 preenchível.
@@ -92,9 +94,9 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 
 ## Fase 8 — Verificação
 
-- [ ] T090 → T004, T005, T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL).
+- [ ] T090 → T004, T005, T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T058, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL).
 - [ ] T091 → T090. Auditoria de segurança (shield) e code-review 2 eixos; corrigir bloqueantes.
-- [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md.
+- [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md. Inclui comparação com o Foxit nos mesmos PDFs: abrir a frio e a quente, primeira Página visível, percorrer o Documento, RSS após fechar.
 
 ## Cobertura
 
@@ -160,3 +162,4 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 | AC9.4 | T016, T017, T053 |
 | AC9.5 | T013, T018, T050 |
 | AC9.6 | T057 |
+| AC9.7 | T019a, T058 |
