@@ -35,7 +35,7 @@ Glossário e decisões da F0. Frases curtas. Fonte de verdade para termos.
 - **Linguagens**: Go no produto; Objective-C só na ponte; `sh` POSIX nos gates (Go quando o gate precisar de parser). Sem TS/Bun nem WebView: furam o gate de 40 MB e põem JS perto de PDF hostil. Swift só como plano B da UI inteira (SwiftUI/AppKit sobre o núcleo headless do ADR 0002), se um requisito concreto que o Gio não atende virar obrigatório, como VoiceOver. Nesse caso, Swift substitui a ponte Objective-C; as duas não convivem. Decidido por Michel em 2026-11-18.
 - **Licenças**: permissivas (MIT, BSD, Apache-2.0). AGPL e GPL proibidas. MuPDF e go-fitz foram rejeitados por licença. Projetos GPL (Sioyek, PDF Arranger) servem só como referência de experiência, nunca como código.
 - **Roadmap** (revisto por Michel em 2026-11-18):
-  - v0.1: ler, navegar, buscar texto, highlight, nota, sublinhado, salvar Anotação no próprio PDF, painel de Anotações, retomar Posição de leitura e voltar após salto.
+  - v0.1: ler, navegar, buscar texto, highlight, nota, sublinhado, salvar Anotação no próprio PDF, painel de Anotações, retomar Posição de leitura e voltar após salto, copiar Seleção (Cmd+C) e imprimir (Cmd+P, raster do motor, ADR 0008).
   - v0.2: copiar Seleção ou Anotação como citação Markdown com Página; exportar as Anotações para `.md`; render progressivo de páginas vizinhas. Formato simples (`Edital.pdf, p. 12`) ou Obsidian (`[[caminho.pdf#page=12|Edital, p. 12]]`), este só quando o caminho relativo ao vault for conhecido.
   - Condicional, só se for motivo recorrente para voltar ao Foxit: preencher formulário; salvar intervalo de páginas como novo PDF.
   - Depois, sem promessa: Módulo IA opcional (resumo e Q&A com Citação clicável, sem chat livre); OCR; assinatura (definir antes se é visual ou digital, são entregas diferentes).
@@ -67,4 +67,5 @@ ADRs não são editados depois de aceitos. Quando um posterior muda um anterior,
 - ADR 0002 diz "Exit 3 reservado, sem caso na v0.1". Vale o ADR 0006: exit 3 = `sandbox-exec` ausente.
 - RSS < 150 MB (F0) foi substituído pelas metas do ADR 0004 (250/600 MB).
 - "Gio ou Fyne" (F0) foi fechado pelo ADR 0003: Gio.
+- ADR 0008 (impressão por raster) é proposta.
 - ADR 0007 é proposta. Não entra nos critérios de entrega do leitor.

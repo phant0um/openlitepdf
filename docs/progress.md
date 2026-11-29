@@ -191,3 +191,11 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - CONTEXT.md: drift corrigido (RSS, Gio, motor WASM) e seção "Decisões vigentes". ADR 0001 e 0002 não foram editados: ADR aceito é imutável (regra do ADR 0006).
 - **Referências sem código:** Sioyek e PDF Arranger são GPL, servem só como referência de experiência. PDF++ inspira a citação, sem API do Obsidian.
 - **Próximo passo:** o mesmo da sessão 17 (decisões humanas, depois Fase 2).
+
+## 2026-11-29 — sessão 19
+
+- **Feito:** T010 (commit d40b8d4, forge haiku@low). Tipos de Anotação, `ParseQuads`, `ValidateText` e `Annotation.Validate` com erros sentinela. 52 testes. Mutação do Nexus, revertida: `Rect.Contains` exclusivo na borda → suíte reprova (rc=1).
+- **Escopo:** Michel incluiu copiar Seleção (AC9.8) e imprimir (AC8.7) na v0.1. Tasks T028 (texto sob quads e render de impressão no motor), T059 (Cmd+C) e T060 (Cmd+P). Constitution §6 e CONTEXT atualizadas.
+- **ADR 0008 (Proposto):** impressão por raster do PDFium em WASM a 300 dpi; PDFKit, `lpr` e Preview rejeitados porque põem outro parser sobre o PDF hostil (ADR 0001).
+- **Pendências humanas:** aceitar ADR 0007 e ADR 0008; decidir AC4.6; T008.
+- **Próximo passo:** Fase 2, T013 e as demais `[P]`.

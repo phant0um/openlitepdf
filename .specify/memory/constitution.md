@@ -77,7 +77,7 @@ Estas regras valem para toda feature. Mudar este arquivo exige issue própria, n
 
 - App desktop. Modo headless de verificação conforme `docs/adr/0002-modo-headless.md`. Interface em Gio com ponte Objective-C para drop e menu nativo. Ver docs/adr/0003-ui-gio-ponte-objc.md.
 - Abrir Documento por menu ou arrastar o arquivo para a janela.
-- Ações visíveis: navegar páginas, buscar texto, highlight, nota, sublinhado e salvar.
+- Ações visíveis: navegar páginas, buscar texto, copiar Seleção, highlight, nota, sublinhado, salvar e imprimir. Impressão rasteriza pelo motor WASM, nunca por parser nativo (ADR 0008).
 - Erro de arquivo mostra a causa e o próximo passo, em texto simples. Nunca some em silêncio. Teste provoca erro e verifica a mensagem exibida.
 - Nenhuma ação grava no arquivo sem ação explícita do usuário.
 - Módulo IA, quando existir, é opt-in e mostra o que foi enviado ao modelo.

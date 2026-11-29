@@ -38,7 +38,7 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 
 ## Fase 3 — Motor
 
-- [ ] T020 [P] → T010. Interface Engine (Annotations expõe NM, Flags, CA, Rect) e fake. internal/engine/. AC: AC4.15, AC5.1.
+- [ ] T020 [P] → T010. Interface Engine (Annotations expõe NM, Flags, CA, Rect; SelectionText por quads; render com flag de impressão) e fake. internal/engine/. AC: AC4.15, AC5.1.
 - [ ] T021 [P] → T013. Cache do wazero. internal/cache/. AC: AC7.2, AC7.3.
 - [ ] T022 → T020, T021. Adapter pdfium: FSConfig vazio não-nil, stat + LimitReader de 500 MB, teto de memória, CloseOnContextDone, bytes em memória, recarga. internal/engine/pdfium/. AC: AC6.1, AC6.3, AC6.10, AC4.14.
 - [ ] T023 → T022. Render com flag de anotação, 64 MP, timeout 5 s. AC: AC1.1, AC2.4, AC6.5.
@@ -46,6 +46,8 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 - [ ] T025 → T022. Busca. AC: AC3.1, AC3.2, AC3.3.
 - [ ] T026 → T022. Prova de JS. AC: AC6.2.
 - [ ] T027 → T023, T025. Goldens (PNG de basic p1, PNG com anotações, search.json) com revisão humana e hash do `pdfium.wasm` fixado no commit. testdata/golden/. AC: AC1.2, AC3.1, AC5.2.
+
+- [ ] T028 → T022, T017. Texto sob as quads (`FPDFText_GetBoundedText` por quad, quebra de linha entre linhas, sanitização C0/C1/bidi) e render de impressão a 300 dpi com `FPDF_ANNOT | FPDF_PRINTING`, reduzido para 64 MP. AC: AC9.8, AC8.7.
 
 Checkpoint: AC do motor verdes sob `integration`.
 
@@ -84,6 +86,8 @@ Checkpoint: todos os AC headless verdes.
 - [ ] T055 → T054, T012. Diálogo de link com URL escapada. AC: AC8.5.
 - [ ] T056 → T052, T014, T015. Desfazer/refazer e escopo de foco dos atalhos. AC: AC9.1, AC9.3.
 - [ ] T058 → T050, T019a, T024, T054. Restaurar Posição de leitura ao abrir; empilhar posição em salto por sumário, busca e link; Cmd+[ e Cmd+]. internal/ui/. AC: AC9.7.
+- [ ] T059 → T052, T028. Cmd+C copia a Seleção pelo clipboard do Gio; sem texto recuperável, aviso e clipboard intacto; foco em campo de texto copia o campo. internal/ui/. AC: AC9.8.
+- [ ] T060 → T051, T028, T034. Cmd+P: pergunta "Salvar e imprimir" com alteração pendente; `NSPrintOperation` com `NSView` que pede cada Página rasterizada ao Go (ADR 0008). internal/ui/, internal/ui/macbridge/. AC: AC8.7.
 - [ ] T057 → T050, T051. Claro/escuro, carregamento > 200 ms, Reduzir movimento. AC: AC9.2, AC9.6.
 
 Checkpoint: checklist manual de US8 e US9 preenchível.
@@ -94,7 +98,7 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 
 ## Fase 8 — Verificação
 
-- [ ] T090 → T004, T005, T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T058, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL).
+- [ ] T090 → T004, T005, T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T058, T059, T060, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL).
 - [ ] T091 → T090. Auditoria de segurança (shield) e code-review 2 eixos; corrigir bloqueantes.
 - [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md. Inclui comparação com o Foxit nos mesmos PDFs: abrir a frio e a quente, primeira Página visível, percorrer o Documento, RSS após fechar.
 
@@ -156,6 +160,7 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 | AC8.4 | T052 |
 | AC8.5 | T012, T055 |
 | AC8.6 | T080 |
+| AC8.7 | T028, T060 |
 | AC9.1 | T014, T056 |
 | AC9.2 | T050, T051, T057 |
 | AC9.3 | T015, T054, T056 |
@@ -163,3 +168,4 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 | AC9.5 | T013, T018, T050 |
 | AC9.6 | T057 |
 | AC9.7 | T019a, T058 |
+| AC9.8 | T017, T028, T059 |

@@ -4,7 +4,7 @@ feature: v01-leitor-anotador
 type: plan
 status: tasks
 created: 2026-11-17
-updated: 2026-11-18
+updated: 2026-11-29
 ---
 
 # Plano 001 — Leitor e anotador v0.1
@@ -42,8 +42,8 @@ updated: 2026-11-18
 - `internal/writer` — lado pai. Lança o próprio binário como worker, define `GOMEMLIMIT`, amostra RSS a cada 10 ms e confere `ru_maxrss` no fim. Mata acima de 1 GB + 15% e aplica timeout. Interface `AnnotWriter`, com fake para testes.
 - `internal/store` — fluxo de save. Resolve o caminho canônico (symlink resolvido). Faz backup com rotação de 5. Detecta versão < 1.4 e assinatura. Trata `--rewrite` e `--force`. Escreve temporário no mesmo diretório, faz rename e preserva o modo. Limpa em SIGINT e SIGTERM. Checa idempotência antes de gravar.
 - `internal/cli` — subcomandos `doctor|info|render|search|annotate`, flags, exit codes, `--`, JSON no stdout e erro no stderr.
-- `internal/ui` — Gio: janela, tela vazia, página, rolagem, zoom, seleção, ferramentas, painel de anotações, busca e diálogo de link.
-- `internal/ui/macbridge` — cgo em Objective-C: drop do Finder, menu nativo, `setDocumentEdited:`, aparência do sistema e "Reduzir movimento".
+- `internal/ui` — Gio: janela, tela vazia, página, rolagem, zoom, seleção, ferramentas, painel de anotações, busca, diálogo de link e copiar Seleção (clipboard do Gio).
+- `internal/ui/macbridge` — cgo em Objective-C: drop do Finder, menu nativo, `setDocumentEdited:`, aparência do sistema, "Reduzir movimento" e `NSPrintOperation` com páginas rasterizadas pelo motor (ADR 0008).
 
 Regra: UI e CLI chamam o mesmo núcleo (engine + store). A UI é camada fina.
 
