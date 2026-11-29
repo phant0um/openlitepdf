@@ -19,7 +19,7 @@ var allSentinels = []error{
 	ErrRenderTimeout, ErrEngineMemory, ErrWorkerRSS, ErrWorkerTimeout, ErrMalformed,
 	// errors.go
 	ErrDiskChanged, ErrReadOnly, ErrNeedRewrite, ErrSignatureWillBreak,
-	ErrSandboxMissing, ErrCacheInsecure,
+	ErrSandboxMissing, ErrCacheInsecure, ErrKeymap,
 }
 
 // copyCatalog duplica a tabela para o negativo plantado mexer na cópia sem tocar
