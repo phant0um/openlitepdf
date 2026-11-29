@@ -30,7 +30,7 @@ Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negati
 - [x] T015 [P] → T001. Mapa de teclas com aliases e escopo. internal/domain/keymap.go. AC: AC9.3.
 - [x] T016 → T010. Ordenação e trecho do painel; trecho e comentário em campos distintos, trecho ausente sem substituto. internal/domain/panel.go. AC: AC9.4.
 - [x] T017 [P] → T001. Sanitização C0, C1 e bidi. internal/domain/sanitize.go. AC: AC7.4, AC9.4.
-- [ ] T018 → T013. Catálogo de textos da UI. internal/domain/strings.go. AC: AC9.5.
+- [x] T018 → T013. Catálogo de textos da UI. internal/domain/strings.go. AC: AC9.5.
 - [x] T019 [P] → T001. Cache LRU de páginas com orçamento. internal/pagecache/. AC: AC1.6.
 - [x] T019a [P] → T001. Pilha de navegação (voltar/avançar) e estado de leitura: formato, chave sha256 do caminho canônico, 0600, escrita atômica, descarte de estado corrompido. internal/domain/navstack.go, internal/readstate/. AC: AC9.7.
 
