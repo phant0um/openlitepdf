@@ -261,4 +261,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O go-pdfium lê `FPDF_GetPageAAction` sem executar, mas não tem leitura de `/OpenAction`. Para listar as ações de documento do AC6.6 será preciso outra fonte (pdfcpu, já previsto para gravação), a decidir na task da CLI `info`.
   - `hidden-dup-ap.pdf` sai `Visible() = true` porque falta o campo "/AP sem conteúdo desenhável" (T037). O teste trava o estado atual e documenta a lacuna.
   - `hostile-circular.pdf` não tem outline; o ciclo do sumário só é coberto pelo teste puro do `walkGuard`.
-- **Próximo passo:** T025 (busca), T026 (prova de JS).
+- **Feito:** T025 (commit 3a79954). `Search`:
+  - Consulta válida tem até 256 runes e passa por `Sanitize`; fora disso → `ErrSearchQuery` (exit de uso). Busca sem diferenciar maiúsculas (flags 0); teto de 10.000 ocorrências com `ErrSearchTruncated`. O fake também passou a ignorar maiúsculas.
+  - Golden `testdata/golden/search.json` derivado das bboxes de glifo do AFM da Helvetica, com tolerância de 0,05 pt. O `FPDFText_GetRect` usa a bbox do glifo, não o descendente da fonte; a primeira derivação, pelo descendente, estava errada.
+- **Feito:** T026 (commit f77caf4). Prova de que o motor não executa JavaScript (AC6.2):
+  - (a) Exports e bytes do `pdfium.wasm` sem `FXJS_`, `CJS_`, `v8::` nem `CXFA_`. O binário não tem custom section `name` (499 exports, 0 nomes), então a checagem por nome sozinha era vazia; a varredura de bytes vê strings de RTTI e de log do código interno.
+  - **Correção do spike:** a linha 2 dizia "só `FPDF_GetXFAPacket*`", mas o binário também exporta `FPDF_LoadXFA`. Decisão humana: exceção com prova. `TestLoadXFAEhStub` abre um documento com pacote XFA real (contagem ≥ 1, senão a prova seria cega) e exige que `FPDF_LoadXFA` devolva false.
+  - (b) O go-pdfium não expõe `IPDF_JSPLATFORM`; o harness registra todos os callbacks `FFI_*` contando. `js-action.pdf` renderizado → contador 0.
+  - (c) Negativo: clique em widget de campo de texto dispara `FFI_SetTextFieldFocus`, o que prova que o harness enxerga chamadas.
+  Mutações: exceção de `LoadXFA` removida, token que existe no binário (`FPDF_`), documento sem `/XFA` e varredura desligada → todas reprovam.
+- **Pendente do AC6.2:** (d) `render` com exit 0 e nenhum processo filho além do worker fica para a task da CLI `render`.
+- **Próximo passo:** T027 (goldens com revisão humana e hash do `pdfium.wasm`), T028 (texto sob as quads e render de impressão).
