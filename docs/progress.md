@@ -225,4 +225,19 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - `WithRecovery` recompila uma única vez depois do reset (spike A15: o wazero não se recupera sozinho).
   Mutações: perm, guarda do Reset, sem segunda tentativa e uid (com tag) → todas rc=1. A primeira mutação da guarda deu falso "sobreviveu" por precedência (`false && A || B`); refeita com a condição inteira.
 - **Achado baixo:** `Ensure` valida só `wazero`, não o pai `OpenLitePDF`. Risco baixo, porque `~/Library/Caches` é do usuário.
-- **Próximo passo:** T022 (adapter pdfium: entram go-pdfium v1.21.4 e wazero v1.12.0, com NOTICE).
+- **Feito:** T022 (commit b17bfd0). Adapter `internal/engine/pdfium` para go-pdfium v1.21.4 em wazero v1.12.0, com uma instância só.
+  - FSConfig vazio e não-nil.
+  - `CheckFileSize` antes de ler, depois `LimitReader` em `ReadCapBytes` como segunda trava.
+  - Bytes do PDF ficam em memória (`OpenDocument{File}`), o que cobre o AC4.14.
+  - `WithMemoryLimitPages` e `WithCloseOnContextDone`; a instância é recarregada quando o ctx dela morre.
+  - Cache via `cache.WithRecovery`.
+  - Render, busca, anotações, links, outline e seleção devolvem `ErrNotImplemented` até T023-T028.
+  - Entram também as indiretas uuid, go-commons-pool e x/sys; NOTICE regenerado.
+  - O teste de isolamento usa o caminho absoluto de `basic.pdf`, não `/etc/hosts`: com FS montado, `/etc/hosts` falha por formato e daria um falso "isolado".
+- **Correções do Nexus:** `PageInfo` passou a ser 1-based com `domain.ErrPageRange`, como o contrato e o fake; antes era 0-based com erro genérico. `go mod tidy` tirou o `// indirect` das deps diretas. Teste sem tag da config de produção: os testes de integração só exercitavam `config_integration.go`. Mutações: FSConfig nil em produção, FSConfig nil na integração, sem LimitReader e sem teto de memória → todas reprovam.
+- **Achados abertos:**
+  - O teste de teto do AC6.10 reprova já no `New` (o módulo não compila abaixo de cerca de 289 páginas WASM), não num render abaixo de 64 MP. O AC6.10 de verdade precisa do render: fica para T023, com um teto entre o piso de compilação e o consumo do render.
+  - O ctx da instância é o do `New`. Para o timeout de 5 s por página (AC6.5), T023 precisa de um ctx por render, o que provavelmente exige recriar a instância por cancelamento.
+  - `WithRecovery` apaga o cache em qualquer falha de compilação, inclusive por teto. Em produção o teto é 16.384 páginas e a falha não ocorre.
+  - Binário da CLI continua em 2,49 MB porque ainda não importa o adapter.
+- **Próximo passo:** T023 (render com flag de anotação, 64 MP, timeout de 5 s; AC6.10 real).
