@@ -240,4 +240,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O ctx da instância é o do `New`. Para o timeout de 5 s por página (AC6.5), T023 precisa de um ctx por render, o que provavelmente exige recriar a instância por cancelamento.
   - `WithRecovery` apaga o cache em qualquer falha de compilação, inclusive por teto. Em produção o teto é 16.384 páginas e a falha não ocorre.
   - Binário da CLI continua em 2,49 MB porque ainda não importa o adapter.
-- **Próximo passo:** T023 (render com flag de anotação, 64 MP, timeout de 5 s; AC6.10 real).
+- **Feito:** T023 (commits 5523cd0 e e5ffc89). `RenderPage` por pixels:
+  - Tamanho = ceil(MediaBox × Scale), com w e h trocados em 90 e 270 graus; Scale NaN, Inf ou ≤ 0 → `ErrRenderSize`.
+  - `CheckRenderSize` antes do motor; flags ANNOT e PRINTING.
+  - O resultado é copiado para um `*image.RGBA` próprio antes do `Cleanup`.
+  - Prazo por página: `WithTimeout` + `context.AfterFunc(rctx, instCancel)`. Estouro → `ErrRenderTimeout`, e a chamada seguinte recria a instância. O timeout é injetável só sob `integration`, e `config_default_test` trava o valor de produção.
+  Medidas: AC6.5 com 1 ms a Scale 8 (4760×6736) → timeout; com prazo normal, 42 ms. AC6.10 real com teto de 512 páginas (32 MiB) e render de 39,3 MP → erro sem panic; sem teto, passa.
+- **Correção do Nexus (e5ffc89):** a forge amarrava a vida da instância ao ctx de quem chamava `New` ou `ensure`. Na UI, cada ação com ctx curto mataria a instância e o render seguinte recriaria o runtime, padrão que o A16 mediu pior. Agora a instância vive até `Close` ou até um prazo de página estourar, e `PageCount` chama `ensure`. Teste de regressão novo. Mutações: amarração de volta → reprova; sem AfterFunc no prazo → reprova.
+- **Achados abertos:**
+  - A ordem de canais RGBA não foi verificada por pixel colorido. O go-pdfium liga REVERSE_BYTE_ORDER para `*image.RGBA`, e o teste só prova fundo branco.
+  - O teste de flag de anotação mede uma diferença de 7 pixels em `hidden-dup-oc.pdf`. Os outros fixtures com anotação não mudam nenhum pixel.
+- **Próximo passo:** T024 (info: páginas, bookmarks, anotações com teto de 10.000, links por allowlist).
