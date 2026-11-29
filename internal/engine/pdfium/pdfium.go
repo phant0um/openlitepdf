@@ -279,11 +279,7 @@ func pageCtxError(ctx context.Context, page int) error {
 }
 
 // Os métodos abaixo são de tasks futuras. Devolvem ErrNotImplemented e não panic,
-// porque o app chama a interface inteira.
-func (e *Engine) Search(context.Context, string) ([]engine.SearchHit, error) {
-	return nil, engine.ErrNotImplemented
-}
-
+// porque o app chama a interface inteira. (Search saiu daqui: vive em search.go, T025.)
 func (e *Engine) SelectionText(int, []domain.Quad) (string, error) {
 	return "", engine.ErrNotImplemented
 }

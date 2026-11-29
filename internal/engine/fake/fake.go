@@ -117,9 +117,10 @@ func (f *Fake) RenderPage(ctx context.Context, page int, opt engine.RenderOption
 	return img, nil
 }
 
-// Search devolve as páginas com linhas que contêm o termo, com o retângulo de cada linha.
-// Busca é sensível a caixa e sem normalização: o fake só precisa ser previsível. A busca
-// real (T022) pode normalizar; esta diferença é deliberada e fica fora dos testes da UI.
+// Search devolve uma ocorrência por linha que contém o termo, com o retângulo da linha.
+// Ignora caixa (AC3.2) como o adapter real, que usa FPDFText_FindStart sem MATCHCASE. WHY:
+// se o fake fosse sensível a caixa, um teste de UI passaria com um termo que o motor real acha
+// em maiúscula, e o fake deixaria de ser substituto fiel.
 func (f *Fake) Search(ctx context.Context, query string) ([]engine.SearchHit, error) {
 	f.Calls = append(f.Calls, "Search")
 	if !f.open {
@@ -135,7 +136,7 @@ func (f *Fake) Search(ctx context.Context, query string) ([]engine.SearchHit, er
 	for i, p := range f.Pages {
 		var rects []domain.Rect
 		for _, ln := range p.Lines {
-			if strings.Contains(ln.Text, query) {
+			if strings.Contains(strings.ToLower(ln.Text), strings.ToLower(query)) {
 				rects = append(rects, quadBounds(ln.Quad))
 			}
 		}

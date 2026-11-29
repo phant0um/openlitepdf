@@ -45,6 +45,9 @@ var (
 	// ErrEditStackFull é o teto de MaxEditDepth na pilha de edição. É limite da sessão,
 	// não entrada inválida: a pessoa salva para liberar espaço.
 	ErrEditStackFull = errors.New("pilha de edição cheia")
+	// ErrSearchQuery recusa o termo de busca antes de chegar ao motor: vazio, longo demais ou
+	// com controle/bidi. É entrada do usuário, então exit 2 (uso), não falha do arquivo.
+	ErrSearchQuery = errors.New("termo de busca inválido")
 )
 
 // entry liga um sentinela ao erro que o usuário vê. Campo embutido: UserError
@@ -69,6 +72,7 @@ var catalog = []entry{
 	{ErrTextEmpty, UserError{"text_empty", "A nota está sem texto.", "Informe o texto da nota ou use outro tipo de anotação.", ExitUsage}},
 	{ErrPageRange, UserError{"page_range", "A página não existe no documento.", "Use um número de página entre 1 e o total de páginas.", ExitUsage}},
 	{ErrRenderSize, UserError{"render_size", "Tamanho de renderização inválido.", "Informe largura e altura maiores que zero.", ExitUsage}},
+	{ErrSearchQuery, UserError{"search_query", "O termo de busca está vazio, é longo demais ou tem caractere de controle.", "Informe um termo de até 256 caracteres, sem quebra de linha nem caractere invisível.", ExitUsage}},
 
 	// Limites e entrada hostil: o arquivo não é processado; a saída é outro arquivo.
 	{ErrFileTooLarge, UserError{"file_too_large", "O arquivo passa de 500 MB, o limite do app.", "Divida o PDF em partes menores e abra cada uma.", ExitFail}},

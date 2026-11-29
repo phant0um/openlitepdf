@@ -23,7 +23,7 @@ import (
 var ErrNotOpen = errors.New("documento não aberto")
 
 // ErrNotImplemented é devolvido pelo adapter pdfium para métodos cujas tasks ainda não
-// fecharam (render, busca, anotações, links, outline, texto de seleção). WHY um erro
+// fecharam (hoje só o texto de seleção, T028). WHY um erro
 // explícito e não panic: o app chama a interface inteira e um panic derrubaria o processo.
 // Este sentinela some quando a task correspondente (T023-T028) fechar e o método for implementado.
 var ErrNotImplemented = errors.New("método do motor ainda não implementado")
@@ -36,6 +36,10 @@ var ErrAnnotsTruncated = errors.New("lista de anotações cortada no teto")
 // ErrLinksTruncated avisa que Links cortou a página no teto de domain.MaxAnnotsListed.
 // WHY aviso e não falha, como em ErrAnnotsTruncated: os links já lidos continuam clicáveis.
 var ErrLinksTruncated = errors.New("lista de links cortada no teto")
+
+// ErrSearchTruncated avisa que Search cortou a lista no teto de maxSearchHits do adapter.
+// WHY aviso e não falha, como nos outros Truncated: as ocorrências já achadas continuam navegáveis.
+var ErrSearchTruncated = errors.New("lista de resultados da busca cortada no teto")
 
 // ErrOutlineTruncated avisa que Outline cortou o sumário no teto de itens ou de
 // profundidade. WHY aviso: o sumário parcial ainda navega; um erro esconderia tudo.
@@ -63,7 +67,9 @@ type RenderOptions struct {
 	Print bool
 }
 
-// SearchHit é uma página que contém o termo, com os retângulos onde ele aparece.
+// SearchHit é uma OCORRÊNCIA do termo, não uma página: a mesma página pode ter várias. Rects
+// são os retângulos dessa ocorrência; um termo que quebra linha gera mais de um rect.
+// WHY por ocorrência: a navegação de busca salta para cada uma; agrupar por página perderia a posição.
 type SearchHit struct {
 	Page  int
 	Rects []domain.Rect

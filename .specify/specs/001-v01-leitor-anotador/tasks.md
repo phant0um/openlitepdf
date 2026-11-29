@@ -43,7 +43,7 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 - [x] T022 → T020, T021. Adapter pdfium: FSConfig vazio não-nil, stat + LimitReader de 500 MB, teto de memória, CloseOnContextDone, bytes em memória, recarga. internal/engine/pdfium/. AC: AC6.1, AC6.3, AC6.10, AC4.14.
 - [x] T023 → T022. Render com flag de anotação, 64 MP, timeout 5 s. AC: AC1.1, AC2.4, AC6.5.
 - [x] T024 → T022, T012. Info: páginas, bookmarks, anotações (teto 10.000), links por allowlist. AC: AC2.1, AC2.2, AC5.1, AC6.6, AC6.12.
-- [ ] T025 → T022. Busca. AC: AC3.1, AC3.2, AC3.3.
+- [x] T025 → T022. Busca. AC: AC3.1, AC3.2, AC3.3.
 - [ ] T026 → T022. Prova de JS. AC: AC6.2.
 - [ ] T027 → T023, T025. Goldens (PNG de basic p1, PNG com anotações, search.json) com revisão humana e hash do `pdfium.wasm` fixado no commit. testdata/golden/. AC: AC1.2, AC3.1, AC5.2.
 

@@ -214,6 +214,25 @@ func TestSearchDevolvePaginaERect(t *testing.T) {
 	}
 }
 
+// Busca ignora caixa (AC3.2): o termo em maiúscula acha a mesma linha que a minúscula.
+// Sem isto, o fake aceitaria um contrato que o adapter real não tem.
+func TestSearchIgnoraCaixa(t *testing.T) {
+	f := newDoc(t)
+	f.Pages[1].Lines = []FakeLine{{Quad: domain.Quad{5, 5, 15, 5, 5, 9, 15, 9}, Text: "Termo Conhecido"}}
+	ctx := context.Background()
+	minus, err := f.Search(ctx, "termo conhecido")
+	if err != nil {
+		t.Fatalf("Search minúscula: %v", err)
+	}
+	maius, err := f.Search(ctx, "TERMO CONHECIDO")
+	if err != nil {
+		t.Fatalf("Search maiúscula: %v", err)
+	}
+	if len(minus) != 1 || len(maius) != 1 || maius[0].Page != minus[0].Page || maius[0].Rects[0] != minus[0].Rects[0] {
+		t.Fatalf("maiúscula = %+v, minúscula = %+v; quer o mesmo resultado", maius, minus)
+	}
+}
+
 // Cada chamada entra em Calls, na ordem, com a página pedida: a UI e a CLI testam por aqui.
 func TestCallsRegistraChamadasEmOrdem(t *testing.T) {
 	f := newDoc(t)
