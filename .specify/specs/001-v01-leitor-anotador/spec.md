@@ -128,7 +128,7 @@ Critérios de aceitação (verificados por checklist manual no verify-report):
 - AC8.2 Rolar 300 páginas sem travar; zoom com Cmd+/Cmd-.
 - AC8.3 Selecionar texto por arrasto e aplicar highlight, sublinhado ou nota.
 - AC8.4 Cmd+S salva; fechar com alteração não salva pergunta antes.
-- AC8.5 Link URI pede confirmação mostrando a URL inteira; só https, http e mailto. A URL exibida escapa caracteres Cf e bidi (ex.: U+202E aparece como `‮`) e mostra o host em punycode. Teste unitário da função de exibição.
+- AC8.5 Link URI pede confirmação mostrando a URL inteira; só https, http e mailto. A URL exibida escapa caracteres Cf e bidi (ex.: U+202E aparece como `\u202E`) e mostra o host em punycode. Teste unitário da função de exibição.
 - AC8.6 `make app` gera `OpenLitePDF.app` com `Info.plist` que declara PDF como tipo de documento; `codesign --verify` passa (assinatura ad-hoc). Sem DMG e sem notarização na v0.1. Checklist: "Abrir com" do Finder abre o Documento.
 - AC8.7 Imprimir (ADR 0008). (a) Teste de integração: o render de impressão de `basic.pdf` p1 usa `FPDF_ANNOT | FPDF_PRINTING`, sai a 300 dpi e respeita 64 MP (página gigante é reduzida, não recusada). (b) Teste do núcleo: com alteração não salva, o pedido de imprimir devolve a pergunta "Salvar e imprimir" / "Cancelar" e nada vai para a impressão antes do save. (c) Checklist: Cmd+P abre o painel nativo; intervalo de páginas e "Salvar como PDF" funcionam; as anotações salvas aparecem no papel.
 

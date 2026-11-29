@@ -22,6 +22,9 @@ func TestSanitize(t *testing.T) {
 		// Quebra e tab: multi mantém (\r\n e \r viram \n), single troca cada sequência por um espaço.
 		{"quebras e tab em multi", "linha1\r\nlinha2\rlinha3\tx", MultiLine, "linha1\nlinha2\nlinha3\tx"},
 		{"quebras e tab em single", "linha1\r\nlinha2\rlinha3\tx", SingleLine, "linha1 linha2 linha3 x"},
+		// Sequência de separadores vira UM espaço; sem isso o título ganha buracos no meio.
+		{"sequência de quebras vira um espaço", "a\n\n\tb", SingleLine, "a b"},
+		{"espaço original preservado", "a  b", SingleLine, "a  b"},
 		{"\\r sozinho em multi vira \\n", "a\rb", MultiLine, "a\nb"},
 		{"\\r\\n conta como uma quebra só", "a\r\nb", SingleLine, "a b"},
 		// Trim só em single; em multi o espaço das pontas é texto e fica.

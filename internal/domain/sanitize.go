@@ -58,8 +58,14 @@ func Sanitize(s string, mode SanitizeMode) string {
 
 // writeSeparator escreve a quebra ou o tab já convertidos para o modo. Em SingleLine
 // cada sequência vira um espaço, para que duas quebras não virem dois blocos de texto.
+// HOW: se o último byte escrito já é espaço, não escreve outro. b.String() não copia o
+// buffer (o Builder devolve a string sobre a mesma memória), então olhar o fim é barato.
+// Espaços que já estavam no texto original ficam; só os separadores se fundem.
 func writeSeparator(b *strings.Builder, mode SanitizeMode, sep rune) {
 	if mode == SingleLine {
+		if s := b.String(); len(s) > 0 && s[len(s)-1] == ' ' {
+			return
+		}
 		b.WriteByte(' ')
 		return
 	}
@@ -67,7 +73,7 @@ func writeSeparator(b *strings.Builder, mode SanitizeMode, sep rune) {
 }
 
 // isBidiControl marca os controles bidirecionais. Eles invertem a ordem visual do texto
-// e permitem mascarar conteúdo: "abc‮txt.exe" aparece como "abcexe.txt". É o
+// e permitem mascarar conteúdo: "abc" + U+202E + "txt.exe" aparece como "abcexe.txt". É o
 // ataque conhecido como Trojan Source. Fica aqui e não em uri.go porque a exibição de
 // URL também precisa dela; duas listas divergiriam sem que nenhum teste reclamasse.
 func isBidiControl(r rune) bool {
