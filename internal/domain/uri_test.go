@@ -183,6 +183,13 @@ func TestDisplayURL(t *testing.T) {
 			"https://banco.com@evil.com/x (host: evil.com)",
 		},
 		{
+			// Dois @: o host é o que vem depois do ÚLTIMO. Cortar no primeiro mostraria
+			// "b@evil.com" como host e esconderia o destino real atrás de texto confiável.
+			"dois @, host após o último",
+			"https://banco.com@b@evil.com/x",
+			"https://banco.com@b@evil.com/x (host: evil.com)",
+		},
+		{
 			"porta preservada e fora do sufixo",
 			"https://a.com:8443/",
 			"https://a.com:8443/ (host: a.com)",
