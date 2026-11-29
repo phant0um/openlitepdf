@@ -42,6 +42,9 @@ var (
 	// ErrKeymap é um bug do próprio app (DefaultKeymap quebrado), não entrada do usuário.
 	// Fica no catálogo com exit 1 para o desenvolvedor ver a causa e o próximo passo.
 	ErrKeymap = errors.New("mapa de teclas inválido")
+	// ErrEditStackFull é o teto de MaxEditDepth na pilha de edição. É limite da sessão,
+	// não entrada inválida: a pessoa salva para liberar espaço.
+	ErrEditStackFull = errors.New("pilha de edição cheia")
 )
 
 // entry liga um sentinela ao erro que o usuário vê. Campo embutido: UserError
@@ -88,6 +91,9 @@ var catalog = []entry{
 
 	// Mapa de teclas: defeito do código, não da entrada. O app não sobe com atalho em conflito.
 	{ErrKeymap, UserError{"keymap", "Atalho duplicado no mapa de teclas.", "Corrija DefaultKeymap; cada tecla serve a uma ação só.", ExitFail}},
+
+	// Pilha de edição: é limite da sessão. Salvar zera a pilha, então o próximo passo é salvar.
+	{ErrEditStackFull, UserError{"edit_stack_full", "Há anotações pendentes demais para desfazer nesta sessão.", "Salve o documento para liberar a pilha de edição.", ExitFail}},
 }
 
 // validateCatalog reprova qualquer entrada que quebraria a promessa de AC9.5 ou
