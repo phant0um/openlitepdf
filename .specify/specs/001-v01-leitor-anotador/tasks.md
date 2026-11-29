@@ -24,7 +24,7 @@ Checkpoint: CI verde num commit vazio; gitleaks, depguard e size reprovam negati
 
 - [x] T010 [P] → T001. Tipos, validação de Quad (≤ 1.024, finitos, múltiplo de 8) e texto. Teto 1.024 quads, MediaBox. internal/domain/annotation.go. AC: AC4.9.
 - [ ] T011 → T010. Chave conforme ADR 0005 e vetores golden `testdata/golden/keys.json`. Comparação campo a campo + vetor na fronteira x,xx5. internal/domain/key.go. Fixar golang.org/x/text v0.43.0 direto. AC: AC4.15.
-- [ ] T012 [P] → T001. Política de URI e de ação (allowlist) e exibição segura de URL. internal/domain/uri.go. AC: AC6.6, AC6.7, AC8.5.
+- [x] T012 [P] → T001. Política de URI e de ação (allowlist) e exibição segura de URL. internal/domain/uri.go. AC: AC6.6, AC6.7, AC8.5.
 - [x] T013 [P] → T001. Limites e catálogo de erros. internal/domain/limits.go, errors.go. AC: AC6.1, AC9.5.
 - [ ] T014 → T010. Pilha de edição. internal/domain/editstack.go. AC: AC9.1.
 - [ ] T015 [P] → T001. Mapa de teclas com aliases e escopo. internal/domain/keymap.go. AC: AC9.3.
