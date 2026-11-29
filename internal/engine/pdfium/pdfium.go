@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"time"
 
 	gopdfium "github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -40,12 +42,14 @@ type Options struct {
 type Engine struct {
 	opt Options
 
-	// ctx é o contexto do runtime. WHY guardado: o wazero derruba a instância quando
-	// este ctx é cancelado (CloseOnContextDone). Saber o ctx permite a recarga detectar
-	// que a instância morreu e subir outra sem pedir ao chamador um ctx novo.
-	ctx  context.Context
-	pool gopdfium.Pool
-	inst gopdfium.Pdfium
+	// instCtx é o contexto que o wazero vigia para a instância atual. WHY guardado aqui e
+	// não o ctx do chamador: cada render ganha seu próprio prazo, e o prazo precisa
+	// derrubar esta instância (o wazero só observa o ctx dado a ela). Quando instCtx
+	// morre, ensure sabe que a instância caiu e sobe outra.
+	instCtx    context.Context
+	instCancel context.CancelFunc
+	pool       gopdfium.Pool
+	inst       gopdfium.Pdfium
 
 	// doc é a referência do PDFium. Vazio = nenhum documento aberto.
 	doc references.FPDF_DOCUMENT
@@ -140,12 +144,137 @@ func (e *Engine) PageInfo(page int) (engine.PageInfo, error) {
 	}, nil
 }
 
-// Os métodos abaixo são de tasks futuras. Devolvem ErrNotImplemented e não panic,
-// porque o app chama a interface inteira.
-func (e *Engine) RenderPage(context.Context, int, engine.RenderOptions) (*image.RGBA, error) {
-	return nil, engine.ErrNotImplemented
+// RenderPage renderiza a página 1-based em pixels exatos. Ordem das checagens: ctx,
+// página, escala, teto de pixels, e só então o motor. WHY nessa ordem: tudo que recusa
+// com erro barato roda antes do WASM, e o teto roda antes da alocação do bitmap.
+func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOptions) (*image.RGBA, error) {
+	// Chamador já cancelado: não sobe nem derruba instância por uma chamada que já perdeu.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := e.ensure(ctx); err != nil {
+		return nil, err
+	}
+	info, err := e.PageInfo(page)
+	if err != nil {
+		return nil, err
+	}
+	w, h, err := pixelSize(info, opt.Scale)
+	if err != nil {
+		return nil, err
+	}
+	// WHY antes do render: o teto protege a alocação do bitmap dentro do WASM e a cópia
+	// no Go. Recusar aqui é o único ponto em que AC2.4 não custa memória nenhuma.
+	if err := domain.CheckRenderSize(w, h); err != nil {
+		return nil, err
+	}
+
+	// Flags do PDFium. FPDF_RENDER_FLAG_REVERSE_BYTE_ORDER não entra aqui porque o
+	// go-pdfium já a liga quando a saída é *image.RGBA.
+	var flags enums.FPDF_RENDER_FLAG
+	if opt.Annotations {
+		flags |= enums.FPDF_RENDER_FLAG_ANNOT
+	}
+	if opt.Print {
+		flags |= enums.FPDF_RENDER_FLAG_PRINTING
+	}
+
+	// Prazo por render. WHY AfterFunc e não recriar a instância a cada render: recriar
+	// piora o RSS (spike A16, ADR 0004). O prazo de cada chamada liga-se ao instCtx atual;
+	// se estourar, o wazero derruba a instância e a próxima chamada passa por ensure.
+	cancelInst := e.instCancel
+	rctx, cancel := context.WithTimeout(ctx, pageTimeout())
+	stop := context.AfterFunc(rctx, cancelInst)
+
+	res, err := e.inst.RenderPageInPixels(&requests.RenderPageInPixels{
+		Page:        e.pageRef(page),
+		Width:       int(w),
+		Height:      int(h),
+		RenderFlags: flags,
+	})
+	// Ordem importa: stop antes de ler rctx.Err, para o Err refletir o que houve durante
+	// o render e não o cancel que vem logo abaixo.
+	stop()
+	ctxErr := rctx.Err()
+	cancel()
+
+	if err != nil {
+		if ctxErr != nil {
+			return nil, pageCtxError(ctx, page)
+		}
+		return nil, fmt.Errorf("renderizar página %d: %w", page, err)
+	}
+	if res == nil {
+		return nil, fmt.Errorf("renderizar página %d: resposta vazia do motor", page)
+	}
+	// Cleanup libera o buffer do WASM. A cópia vem antes, porque depois do Cleanup os
+	// pixels da resposta não são mais válidos.
+	img, err := copyRendered(res, int(w), int(h))
+	res.Cleanup()
+	return img, err
 }
 
+// pixelSize converte o MediaBox e a escala em pixels. A rotação de 90 ou 270 troca
+// largura e altura: o MediaBox é sem rotação, e a imagem sai na orientação da página.
+func pixelSize(info engine.PageInfo, scale float64) (int64, int64, error) {
+	// NaN, zero, negativo e infinito são recusados antes da conta. WHY: math.Ceil de NaN
+	// ou Inf não dá um tamanho, e um tamanho sem sentido não pode chegar ao teto.
+	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
+		return 0, 0, domain.ErrRenderSize
+	}
+	bw := math.Abs(info.MediaBox.X1 - info.MediaBox.X0)
+	bh := math.Abs(info.MediaBox.Y1 - info.MediaBox.Y0)
+	if info.Rotation == 90 || info.Rotation == 270 {
+		bw, bh = bh, bw
+	}
+	w, err := ceilPixels(bw, scale)
+	if err != nil {
+		return 0, 0, err
+	}
+	h, err := ceilPixels(bh, scale)
+	if err != nil {
+		return 0, 0, err
+	}
+	return w, h, nil
+}
+
+// ceilPixels arredonda para cima. WHY o teto aqui: um MediaBox enorme com escala alta
+// estoura o int antes de chegar a CheckRenderSize; recusar já com ErrPageTooLarge evita a conta.
+func ceilPixels(pt, scale float64) (int64, error) {
+	f := math.Ceil(pt * scale)
+	if f > math.MaxInt32 {
+		return 0, domain.ErrPageTooLarge
+	}
+	return int64(f), nil
+}
+
+// copyRendered move os pixels para um *image.RGBA próprio do Go. WHY linha a linha:
+// o stride da imagem do motor pode diferir de w*4, e copiar só o miolo de cada linha
+// é o que deixa a imagem de saída certa em qualquer caso.
+func copyRendered(res *responses.RenderPageInPixels, w, h int) (*image.RGBA, error) {
+	src, ok := res.Result.RenderedImage.(*image.RGBA)
+	if !ok || src.Rect.Dx() != w || src.Rect.Dy() != h {
+		return nil, fmt.Errorf("imagem renderizada fora do formato esperado (%dx%d)", w, h)
+	}
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	row := w * 4
+	for y := 0; y < h; y++ {
+		copy(out.Pix[y*out.Stride:y*out.Stride+row], src.Pix[y*src.Stride:y*src.Stride+row])
+	}
+	return out, nil
+}
+
+// pageCtxError separa quem cancelou. Se o ctx do chamador já morreu, o erro é dele; se
+// não morreu, quem estourou foi o prazo da página, e o erro vira ErrRenderTimeout.
+func pageCtxError(ctx context.Context, page int) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
+	return fmt.Errorf("%w: página %d passou de %s", domain.ErrRenderTimeout, page, pageTimeout())
+}
+
+// Os métodos abaixo são de tasks futuras. Devolvem ErrNotImplemented e não panic,
+// porque o app chama a interface inteira.
 func (e *Engine) Search(context.Context, string) ([]engine.SearchHit, error) {
 	return nil, engine.ErrNotImplemented
 }
@@ -186,6 +315,7 @@ func (e *Engine) Close() error {
 			errs = append(errs, err)
 		}
 	}
+	e.cancelInstCtx()
 	e.inst, e.pool = nil, nil
 	return errors.Join(errs...)
 }
@@ -204,9 +334,9 @@ func (e *Engine) reload(ctx context.Context) error {
 	return e.openDoc()
 }
 
-// ensure sobe a instância só se ela não existe ou morreu com o ctx anterior.
+// ensure sobe a instância só se ela não existe ou morreu (instCtx cancelado).
 func (e *Engine) ensure(ctx context.Context) error {
-	if e.inst != nil && e.ctx.Err() == nil {
+	if e.inst != nil && e.instCtx.Err() == nil {
 		return nil
 	}
 	return e.reload(ctx)
@@ -216,17 +346,24 @@ func (e *Engine) ensure(ctx context.Context) error {
 // todo init até alguém apagar o diretório (spike A15), então o erro dispara a limpeza
 // e uma nova tentativa, sem loop.
 func (e *Engine) start(ctx context.Context) error {
+	// WHY ctx novo a cada tentativa: o WithRecovery pode chamar build de novo, e um ctx
+	// já cancelado numa tentativa falha a seguinte. O ctx do chamador só liga o tempo de
+	// vida desta instância, como antes; o prazo de render usa instCtx (ver RenderPage).
 	build := func(cacheDir string) error {
-		pool, err := newPool(ctx, cacheDir)
+		instCtx, instCancel := context.WithCancel(context.Background())
+		_ = context.AfterFunc(ctx, instCancel)
+		pool, err := newPool(instCtx, cacheDir)
 		if err != nil {
+			instCancel()
 			return err
 		}
 		inst, err := pool.GetInstance(instanceTimeout)
 		if err != nil {
 			_ = pool.Close()
+			instCancel()
 			return err
 		}
-		e.pool, e.inst, e.ctx = pool, inst, ctx
+		e.pool, e.inst, e.instCtx, e.instCancel = pool, inst, instCtx, instCancel
 		return nil
 	}
 	if e.opt.CacheDir == "" {
@@ -248,7 +385,17 @@ func (e *Engine) dropInstance() {
 	if e.pool != nil {
 		_ = e.pool.Close()
 	}
+	e.cancelInstCtx()
 	e.inst, e.pool = nil, nil
+}
+
+// cancelInstCtx libera o ctx da instância que acabou de sair. Depois de inst.Close, para
+// o cancel não disputar com o fechamento normal do módulo.
+func (e *Engine) cancelInstCtx() {
+	if e.instCancel != nil {
+		e.instCancel()
+		e.instCancel = nil
+	}
 }
 
 // closeDoc fecha só o documento anterior, sem tocar na instância.
@@ -300,7 +447,7 @@ func readCapped(r io.Reader, max int64) ([]byte, error) {
 //   - FSConfig vazio e não-nil: nada montado no WASI. Com nil, o go-pdfium monta "/" e um
 //     OpenDocument com caminho lê arquivos do host (AC6.3, spike A1).
 //   - CloseOnContextDone: cancelar o ctx derruba o módulo em vez de deixar o render
-//     rodando além do prazo (AC4.14 e recarga).
+//     rodando além do prazo (AC4.14, recarga e timeout de página).
 //   - WithMemoryLimitPages só quando o teto é > 0: o teto de produção sempre é > 0.
 func newPool(ctx context.Context, cacheDir string) (gopdfium.Pool, error) {
 	rc := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)

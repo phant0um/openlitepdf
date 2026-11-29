@@ -19,4 +19,9 @@ func TestConfigDeProducao(t *testing.T) {
 	if got := memoryPages(); got != uint32(domain.EngineMemoryPages) {
 		t.Fatalf("memoryPages() = %d; quer %d (domain.EngineMemoryPages)", got, domain.EngineMemoryPages)
 	}
+	// AC6.5: o prazo de página de produção é o de domain. Um hook trocado aqui faria o
+	// render parar de cortar em 5 s sem nenhum teto de integração perceber.
+	if got := pageTimeout(); got != domain.PageTimeout {
+		t.Fatalf("pageTimeout() = %s; quer %s (domain.PageTimeout)", got, domain.PageTimeout)
+	}
 }

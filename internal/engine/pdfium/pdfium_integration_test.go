@@ -3,8 +3,11 @@
 package pdfium
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +17,7 @@ import (
 	"github.com/tetratelabs/wazero"
 
 	"openlitepdf/internal/domain"
+	"openlitepdf/internal/engine"
 )
 
 // testdataPath resolve um fixture a partir deste pacote (internal/engine/pdfium).
@@ -203,5 +207,173 @@ func TestRecargaDepoisDeCancelamento(t *testing.T) {
 	}
 	if n, err := e.PageCount(); err != nil || n < 2 {
 		t.Fatalf("PageCount depois da recarga = %d, %v; quer >= 2", n, err)
+	}
+}
+
+// openRenderFixture sobe o motor com os hooks já ajustados pelo teste e abre o fixture.
+// WHY hooks antes do New: teto e prazo são lidos na criação; trocá-los depois não vale.
+// Cada teste restaura o hook com Cleanup, porque são globais do pacote.
+func openRenderFixture(t *testing.T, name string) *Engine {
+	t.Helper()
+	e := newEngine(t)
+	openFixture(t, e, name)
+	return e
+}
+
+// AC1.1: basic.pdf pág. 1 a 144 dpi (Scale 2) sai com MediaBox x 2, e o canto é branco.
+// O fundo branco confirma só o preenchimento; a ordem de canais fica sem prova aqui.
+func TestRenderBasicoEscala2(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+	info, err := e.PageInfo(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 2})
+	if err != nil {
+		t.Fatalf("RenderPage: %v", err)
+	}
+	wantW := int(math.Ceil((info.MediaBox.X1 - info.MediaBox.X0) * 2))
+	wantH := int(math.Ceil((info.MediaBox.Y1 - info.MediaBox.Y0) * 2))
+	if img.Bounds().Dx() != wantW || img.Bounds().Dy() != wantH {
+		t.Fatalf("bounds = %v; quer %dx%d", img.Bounds(), wantW, wantH)
+	}
+	if got := img.RGBAAt(0, 0); got != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatalf("canto = %v; quer branco", got)
+	}
+}
+
+// AC2.4: escala que passa de 64 MP é recusada antes de qualquer render; escala inválida é
+// ErrRenderSize. O prazo de 1 s confirma que nada rodou no motor.
+func TestRenderRecusaAntesDeAlocar(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+
+	start := time.Now()
+	_, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 100000.0 / 72})
+	if !errors.Is(err, domain.ErrPageTooLarge) {
+		t.Fatalf("escala 100000/72: err = %v; quer ErrPageTooLarge", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("recusa levou %s; quer < 1 s (render não deveria rodar)", d)
+	}
+
+	for _, s := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		if _, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: s}); !errors.Is(err, domain.ErrRenderSize) {
+			t.Errorf("escala %v: err = %v; quer ErrRenderSize", s, err)
+		}
+	}
+}
+
+// Contrato 1-based: 0 e n+1 caem fora com ErrPageRange, como em PageInfo.
+func TestRenderPaginaForaDoIntervalo(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+	n, err := e.PageCount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []int{0, n + 1} {
+		if _, err := e.RenderPage(context.Background(), p, engine.RenderOptions{Scale: 1}); !errors.Is(err, domain.ErrPageRange) {
+			t.Errorf("RenderPage(%d) = %v; quer ErrPageRange", p, err)
+		}
+	}
+}
+
+// AC6.5: prazo de 1 ms estoura um render de ~31 MP (basic.pdf a Scale 8). O erro vira
+// ErrRenderTimeout e, depois do cancelamento, o render seguinte com prazo normal funciona
+// (a instância foi fechada e recriada).
+func TestRenderEstouraPrazoEDepoisRecupera(t *testing.T) {
+	restore := pageTimeoutHook
+	pageTimeoutHook = func() time.Duration { return time.Millisecond }
+	t.Cleanup(func() { pageTimeoutHook = restore })
+	e := openRenderFixture(t, "basic.pdf")
+
+	_, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 8})
+	if !errors.Is(err, domain.ErrRenderTimeout) {
+		t.Fatalf("render com prazo de 1 ms: err = %v; quer ErrRenderTimeout", err)
+	}
+
+	pageTimeoutHook = restore
+	if _, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 1}); err != nil {
+		t.Fatalf("render depois do cancelamento: %v", err)
+	}
+}
+
+// AC6.5 negativo plantado: com o prazo de produção, o mesmo render pesado passa. Isso
+// prova que foi o prazo que cortou no teste acima, e não o render em si.
+func TestRenderPesadoPassaComPrazoNormal(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+	start := time.Now()
+	img, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 8})
+	if err != nil {
+		t.Fatalf("render com prazo normal: %v", err)
+	}
+	t.Logf("render pesado (Scale 8, %dx%d) em %s", img.Bounds().Dx(), img.Bounds().Dy(), time.Since(start))
+}
+
+// Ctx do chamador cancelado antes da chamada: erro de contexto, e a chamada seguinte
+// funciona sem recriar nada manualmente.
+func TestRenderCtxCanceladoPeloChamador(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := e.RenderPage(ctx, 1, engine.RenderOptions{Scale: 1})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RenderPage com ctx cancelado: err = %v; quer context.Canceled", err)
+	}
+	if _, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 1}); err != nil {
+		t.Fatalf("render depois do ctx cancelado: %v", err)
+	}
+}
+
+// AC6.10: teto de 512 páginas (32 MiB) e render de ~40 MP (Scale 9 sobre a carta) devolve
+// erro sem panic. O render precisa de ~157 MB de bitmap, então estoura o teto.
+func TestRenderTetoDeMemoriaDevolveErro(t *testing.T) {
+	restore := memoryPagesHook
+	memoryPagesHook = func() uint32 { return 512 }
+	t.Cleanup(func() { memoryPagesHook = restore })
+	e := openRenderFixture(t, "basic.pdf")
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic com teto de 512 páginas: %v", r)
+		}
+	}()
+	if _, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 9}); err == nil {
+		t.Fatal("render de ~40 MP com teto de 32 MiB passou; quer erro")
+	}
+}
+
+// Anotações: com FPDF_ANNOT a anotação aparece e a página sai diferente. Medido com
+// hidden-dup-oc.pdf: 28 bytes (7 pixels) mudam; os outros fixtures com /Annot não mudam
+// nada. A diferença é pequena, então o teste exige só que mude alguma coisa.
+func TestRenderAnotacaoMudaPixels(t *testing.T) {
+	e := openRenderFixture(t, "hidden-dup-oc.pdf")
+	sem, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 1})
+	if err != nil {
+		t.Fatalf("sem anotação: %v", err)
+	}
+	com, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 1, Annotations: true})
+	if err != nil {
+		t.Fatalf("com anotação: %v", err)
+	}
+	if bytes.Equal(sem.Pix, com.Pix) {
+		t.Fatal("FPDF_ANNOT não mudou nenhum pixel do fixture com anotação")
+	}
+}
+
+// AC6.10 negativo plantado: sem teto (hook 0) o mesmo render passa. Prova que é o teto
+// que reprova no teste acima.
+func TestRenderSemTetoPassaMesmoRender(t *testing.T) {
+	restore := memoryPagesHook
+	memoryPagesHook = func() uint32 { return 0 }
+	t.Cleanup(func() { memoryPagesHook = restore })
+	e := openRenderFixture(t, "basic.pdf")
+
+	img, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 9})
+	if err != nil {
+		t.Fatalf("render de ~40 MP sem teto: %v", err)
+	}
+	if img.Bounds().Dx()*img.Bounds().Dy() < 39_000_000 {
+		t.Fatalf("bounds %v; quer ~40 MP", img.Bounds())
 	}
 }

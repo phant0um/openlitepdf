@@ -1,11 +1,14 @@
 //go:build integration
 
-// Seam de teste: só existe sob a tag integration. WHY: os testes de isolamento (AC6.3) e
-// de teto de memória (AC6.10) precisam trocar o FS e o teto para provar que reprovam
-// quando a config está errada. Sem build tag, essa troca existiria no binário de produção.
+// Seam de teste: só existe sob a tag integration. WHY: os testes de isolamento (AC6.3),
+// de teto de memória (AC6.10) e de prazo de página (AC6.5) precisam trocar o FS, o teto
+// e o prazo para provar que reprovam quando a config está errada. Sem build tag, essa
+// troca existiria no binário de produção.
 package pdfium
 
 import (
+	"time"
+
 	"github.com/tetratelabs/wazero"
 
 	"openlitepdf/internal/domain"
@@ -23,10 +26,20 @@ var fsConfigHook = func() wazero.FSConfig {
 	return wazero.NewFSConfig()
 }
 
+// pageTimeoutHook é o prazo de render usado pelo adapter. O teste de AC6.5 põe 1 ms para
+// forçar o estouro num render que levaria mais; o negativo volta ao prazo de produção.
+var pageTimeoutHook = func() time.Duration {
+	return domain.PageTimeout
+}
+
 func memoryPages() uint32 {
 	return memoryPagesHook()
 }
 
 func fsConfig() wazero.FSConfig {
 	return fsConfigHook()
+}
+
+func pageTimeout() time.Duration {
+	return pageTimeoutHook()
 }
