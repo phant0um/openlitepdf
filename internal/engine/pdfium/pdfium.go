@@ -107,6 +107,11 @@ func (e *Engine) PageCount() (int, error) {
 	if e.doc == "" {
 		return 0, engine.ErrNotOpen
 	}
+	// Um prazo de página estourado derruba a instância; ensure recria e reabre os bytes
+	// em memória, então PageCount (e PageInfo, que passa por aqui) se recupera sozinho.
+	if err := e.ensure(context.Background()); err != nil {
+		return 0, err
+	}
 	res, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: e.doc})
 	if err != nil {
 		return 0, fmt.Errorf("contar páginas: %w", err)
@@ -346,12 +351,18 @@ func (e *Engine) ensure(ctx context.Context) error {
 // todo init até alguém apagar o diretório (spike A15), então o erro dispara a limpeza
 // e uma nova tentativa, sem loop.
 func (e *Engine) start(ctx context.Context) error {
-	// WHY ctx novo a cada tentativa: o WithRecovery pode chamar build de novo, e um ctx
-	// já cancelado numa tentativa falha a seguinte. O ctx do chamador só liga o tempo de
-	// vida desta instância, como antes; o prazo de render usa instCtx (ver RenderPage).
+	// O ctx do chamador só decide se vale começar: já cancelado, não constrói nada.
+	// WHY a instância não herda esse ctx: na UI cada ação traz um ctx curto; se a
+	// instância morresse com ele, todo render seguinte recriaria o runtime WASM, e o
+	// spike A16 mediu que recriar piora RSS (~32%) e tempo (ADR 0004). A instância vive
+	// até Close ou até um prazo de página estourar (AfterFunc em RenderPage).
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	build := func(cacheDir string) error {
+		// Ctx novo a cada tentativa: o WithRecovery pode chamar build de novo, e um ctx
+		// cancelado numa tentativa derrubaria a seguinte.
 		instCtx, instCancel := context.WithCancel(context.Background())
-		_ = context.AfterFunc(ctx, instCancel)
 		pool, err := newPool(instCtx, cacheDir)
 		if err != nil {
 			instCancel()

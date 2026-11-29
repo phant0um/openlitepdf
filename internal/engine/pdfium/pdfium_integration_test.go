@@ -182,6 +182,26 @@ func TestTetoDeMemoriaNegativoPlantado(t *testing.T) {
 
 // Recarga: ctx cancelado derruba a instância; reload com ctx novo devolve o documento.
 func TestRecargaDepoisDeCancelamento(t *testing.T) {
+	e, err := New(context.Background(), Options{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	openFixture(t, e, "basic.pdf")
+
+	// Simula o que um prazo de página estourado faz: cancela o ctx da instância, e o
+	// WithCloseOnContextDone fecha o módulo WASM.
+	e.instCancel()
+
+	// A chamada seguinte, sem reload manual, recria a instância e reabre os bytes.
+	if n, err := e.PageCount(); err != nil || n < 2 {
+		t.Fatalf("PageCount depois da instância morta = %d, %v; quer >= 2", n, err)
+	}
+}
+
+// Regressão: o ctx curto de quem chama New ou RenderPage não pode matar a instância.
+// Se matasse, cada ação da UI recriaria o runtime WASM (spike A16: pior em RSS e tempo).
+func TestCtxDoChamadorNaoMataInstancia(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e, err := New(ctx, Options{})
 	if err != nil {
@@ -189,24 +209,23 @@ func TestRecargaDepoisDeCancelamento(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = e.Close() })
 	openFixture(t, e, "basic.pdf")
-
+	rctx, rcancel := context.WithTimeout(context.Background(), time.Minute)
+	if _, err := e.RenderPage(rctx, 1, engine.RenderOptions{Scale: 1}); err != nil {
+		t.Fatalf("RenderPage: %v", err)
+	}
+	inst := e.inst
 	cancel()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := e.PageCount(); err != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("PageCount continuou funcionando depois do cancelamento")
-		}
-		time.Sleep(10 * time.Millisecond)
+	rcancel()
+	// Dá tempo para um AfterFunc indevido rodar e o módulo fechar.
+	time.Sleep(200 * time.Millisecond)
+	if e.instCtx.Err() != nil {
+		t.Fatal("cancelar o ctx do chamador matou a instância")
 	}
-
-	if err := e.reload(context.Background()); err != nil {
-		t.Fatalf("reload: %v", err)
+	if _, err := e.RenderPage(context.Background(), 1, engine.RenderOptions{Scale: 1}); err != nil {
+		t.Fatalf("RenderPage depois: %v", err)
 	}
-	if n, err := e.PageCount(); err != nil || n < 2 {
-		t.Fatalf("PageCount depois da recarga = %d, %v; quer >= 2", n, err)
+	if e.inst != inst {
+		t.Fatal("a instância foi recriada sem prazo estourado")
 	}
 }
 
