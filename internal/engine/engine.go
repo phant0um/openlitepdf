@@ -33,6 +33,14 @@ var ErrNotImplemented = errors.New("método do motor ainda não implementado")
 // esconderia as 10.000 anotações já enumeradas; o chamador mostra o aviso e segue com a lista parcial.
 var ErrAnnotsTruncated = errors.New("lista de anotações cortada no teto")
 
+// ErrLinksTruncated avisa que Links cortou a página no teto de domain.MaxAnnotsListed.
+// WHY aviso e não falha, como em ErrAnnotsTruncated: os links já lidos continuam clicáveis.
+var ErrLinksTruncated = errors.New("lista de links cortada no teto")
+
+// ErrOutlineTruncated avisa que Outline cortou o sumário no teto de itens ou de
+// profundidade. WHY aviso: o sumário parcial ainda navega; um erro esconderia tudo.
+var ErrOutlineTruncated = errors.New("sumário cortado no teto")
+
 // PageInfo descreve a página já com rotação aplicada.
 //
 // Desvio do plano: plan.md não lista PageInfo, mas a T016 ordena "em coordenadas já

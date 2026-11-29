@@ -288,14 +288,6 @@ func (e *Engine) Annotations(int) ([]engine.AnnotInfo, error) {
 	return nil, engine.ErrNotImplemented
 }
 
-func (e *Engine) Links(int) ([]engine.Link, error) {
-	return nil, engine.ErrNotImplemented
-}
-
-func (e *Engine) Outline() ([]engine.OutlineItem, error) {
-	return nil, engine.ErrNotImplemented
-}
-
 func (e *Engine) SelectionText(int, []domain.Quad) (string, error) {
 	return "", engine.ErrNotImplemented
 }

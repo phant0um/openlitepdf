@@ -6,11 +6,81 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strconv"
 	"testing"
+
+	"github.com/klippa-app/go-pdfium/enums"
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 )
+
+// Mapa de tipos: cada tipo do PDFium cai no ActionKind certo, e o desconhecido cai em
+// Unknown (não em GoTo), para um valor novo do PDFium nunca virar ação acionável por engano.
+func TestActionKindOfMapa(t *testing.T) {
+	casos := []struct {
+		in   enums.FPDF_ACTION_ACTION
+		want domain.ActionKind
+	}{
+		{enums.FPDF_ACTION_ACTION_GOTO, domain.ActionGoTo},
+		{enums.FPDF_ACTION_ACTION_URI, domain.ActionURI},
+		{enums.FPDF_ACTION_ACTION_REMOTEGOTO, domain.ActionGoToR},
+		{enums.FPDF_ACTION_ACTION_LAUNCH, domain.ActionLaunch},
+		{enums.FPDF_ACTION_ACTION_EMBEDDEDGOTO, domain.ActionGoToE},
+		{enums.FPDF_ACTION_ACTION_UNSUPPORTED, domain.ActionUnknown},
+		{enums.FPDF_ACTION_ACTION(99), domain.ActionUnknown},
+	}
+	for _, c := range casos {
+		if got := actionKindOf(c.in); got != c.want {
+			t.Errorf("actionKindOf(%d) = %v; quer %v", c.in, got, c.want)
+		}
+	}
+}
+
+// Guarda de ciclo: um handle repetido não entra de novo. Negativo plantado: sem a guarda,
+// o segundo admit daria true e a enumeração voltaria ao mesmo bookmark sem fim.
+func TestWalkGuardCortaCiclo(t *testing.T) {
+	g := newWalkGuard()
+	if !g.admit("a") {
+		t.Fatal("primeiro bookmark tem que entrar")
+	}
+	if g.admit("a") {
+		t.Fatal("handle repetido entrou de novo: ciclo não cortado")
+	}
+	if g.truncated {
+		t.Fatal("ciclo não é truncamento: não há conteúdo perdido")
+	}
+}
+
+// Teto de itens: no limite o próximo bookmark é cortado e a flag de truncamento sobe.
+func TestWalkGuardTetoDeItens(t *testing.T) {
+	g := newWalkGuard()
+	for i := 0; i < maxOutlineItems; i++ {
+		if !g.admit(strconv.Itoa(i)) {
+			t.Fatalf("item %d cortado antes do teto", i)
+		}
+	}
+	if g.admit("extra") {
+		t.Fatal("item acima do teto entrou")
+	}
+	if !g.truncated {
+		t.Fatal("teto batido e truncated falso")
+	}
+}
+
+// Teto de profundidade: 63 ainda desce, 64 corta.
+func TestWalkGuardProfundidade(t *testing.T) {
+	g := newWalkGuard()
+	if g.tooDeep(maxOutlineDepth - 1) {
+		t.Fatal("profundidade abaixo do teto foi cortada")
+	}
+	if !g.tooDeep(maxOutlineDepth) {
+		t.Fatal("profundidade no teto não foi cortada")
+	}
+	if !g.truncated {
+		t.Fatal("corte por profundidade sem truncated")
+	}
+}
 
 // fakeSeeker simula um leitor. size é o que o Seek ao fim devolve (pode mentir);
 // reads conta os bytes que o leitor entregou de fato, para provar quanto foi lido.
