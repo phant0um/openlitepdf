@@ -44,7 +44,7 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 - [x] T023 → T022. Render com flag de anotação, 64 MP, timeout 5 s. AC: AC1.1, AC2.4, AC6.5.
 - [x] T024 → T022, T012. Info: páginas, bookmarks, anotações (teto 10.000), links por allowlist. AC: AC2.1, AC2.2, AC5.1, AC6.6, AC6.12.
 - [x] T025 → T022. Busca. AC: AC3.1, AC3.2, AC3.3.
-- [ ] T026 → T022. Prova de JS. AC: AC6.2.
+- [x] T026 → T022. Prova de JS. AC: AC6.2.
 - [ ] T027 → T023, T025. Goldens (PNG de basic p1, PNG com anotações, search.json) com revisão humana e hash do `pdfium.wasm` fixado no commit. testdata/golden/. AC: AC1.2, AC3.1, AC5.2.
 
 - [ ] T028 → T022, T017. Texto sob as quads (`FPDFText_GetBoundedText` por quad, quebra de linha entre linhas, sanitização C0/C1/bidi) e render de impressão a 300 dpi com `FPDF_ANNOT | FPDF_PRINTING`, reduzido para 64 MP. AC: AC9.8, AC8.7.
