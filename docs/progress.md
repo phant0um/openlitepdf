@@ -208,4 +208,6 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Parâmetro das ferramentas Write e Edit decodifica `\uXXXX` em rune crua: três arquivos do próprio gate saíram com bidi cru, e o gate os pegou.
   - Reverter mutação com `git checkout --` apagou uma correção ainda não commitada. Agora a reversão usa backup.
 - **Pendências humanas:** aceitar ADR 0007 e ADR 0008; decidir AC4.6; T008.
-- **Próximo passo:** Fase 2: T019, T019a (`[P]`), depois T011, T014, T016, T018.
+- **Feito:** T019 (commit 2cb7a46). Cache LRU genérico com orçamento de 256 MiB, mutex e `OnEvict` chamado fora do lock (só em despejo por capacidade). `-race` limpo. Mutação: teto do orçamento afrouxado em 60 → rc=1.
+- **Feito:** T019a (commit ac1cc74). `NavStack` com teto de 100 e `Position.Valid` (zoom de 0,1 a 8, decidido agora); `internal/readstate` com `state.json` 0600 em diretório 0700, chave sha256, escrita atômica, teto de 1.000 entradas, estado corrompido descartado. Gate novo `lint-negative-cli`: depguard `cli-sem-estado` proíbe `internal/cli` de importar readstate. Mutações: regra apontando para outro pacote → rc=2; despejo desligado → rc=1. O Nexus reescreveu o teste de despejo (seed direto no JSON e um só Put), que levava 15 s por causa de 1.001 fsyncs; agora 1,8 s com `-race`.
+- **Próximo passo:** Fase 2: T011 (chave, x/text), T014, T016, T018.

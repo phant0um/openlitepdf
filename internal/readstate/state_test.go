@@ -153,12 +153,27 @@ func TestPutNaoDeixaTemporario(t *testing.T) {
 // Teto de entradas: com 1.001 documentos ficam 1.000, e sai o de `updated` mais antigo.
 func TestEvicaoDaEntradaMaisAntiga(t *testing.T) {
 	s, path := novoStore(t)
-	for i := 0; i <= MaxEntries; i++ {
+	// HOW: semeia as 1.000 primeiras entradas direto no JSON e faz um único Put, o
+	// 1.001º. WHY: 1.001 Puts reais fariam 1.001 fsync (uns 15 s), e o `make test`
+	// precisa ficar rápido. O caminho testado é o mesmo: o Put lê, acrescenta e despeja.
+	seed := fileState{Version: 1, Docs: map[string]docPos{}}
+	for i := 0; i < MaxEntries; i++ {
 		doc := filepath.Join("/docs", padDoc(i))
-		when := agora.Add(time.Duration(i) * time.Second)
-		if err := s.Put(doc, domain.Position{Page: 1, Zoom: 1}, when); err != nil {
-			t.Fatalf("Put %d: %v", i, err)
-		}
+		seed.Docs[keyFor(doc)] = docPos{Page: 1, Zoom: 1, Updated: agora.Add(time.Duration(i) * time.Second).Unix()}
+	}
+	raw, err := json.Marshal(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	last := filepath.Join("/docs", padDoc(MaxEntries))
+	if err := s.Put(last, domain.Position{Page: 1, Zoom: 1}, agora.Add(time.Duration(MaxEntries)*time.Second)); err != nil {
+		t.Fatalf("Put final: %v", err)
 	}
 
 	data, err := os.ReadFile(path)
