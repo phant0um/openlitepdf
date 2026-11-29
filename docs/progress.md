@@ -215,4 +215,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Feito:** T016 (commit 5296144). `SortPanel` estável (página, topo desc, x esquerdo, chave, índice em `/Annots`); `PanelExcerpt` com 80 runes, incluindo a reticência; trecho vazio vira "Trecho indisponível" e nunca o comentário.
 - **Feito:** T018 (commit ba6dc60). Catálogo `UITexts` só com rótulos que a spec cita; `validateUITexts` reprova botão OK/Sim/Não/Yes/No (sem caixa, com trim), ID duplicado e texto vazio.
 - **Mutações do Nexus (T014/T016/T018), revertidas:** Push sem apagar o redo, topo ascendente, corte sem a reticência, "OK" fora da lista e trim desligado → todas rc=1.
-- **Fase 2 concluída.** Próximo passo: Fase 3 (conferir a ordem em tasks.md). Pendências humanas inalteradas.
+- **Fase 2 concluída.**
+- **Feito:** T020 (commit 4c6a7d7). Interface `Engine` sem tipos do go-pdfium, e fake configurável em `internal/engine/fake`. O plano foi estendido com `PageInfo` (MediaBox e rotação), que a ordenação do painel exige. `AnnotInfo.Visible` segue o ADR 0005 Emenda 1: flags Invisible/Hidden/NoView, `/OC`, `CA < 0,1` e Rect de área zero. O caso "/AP ausente" fica para T037. `Annotations` acima de 10.000 corta a lista e devolve o aviso `ErrAnnotsTruncated` (AC6.12). `RenderOptions.Print` só registra a intenção até o ADR 0008 ser aceito. Mutações: `/OC` ignorado, NoView fora da máscara e `CheckRenderSize` desligado no fake → todas rc=1.
+- **Feito:** T021 (commit 98a2b83). `internal/cache`:
+  - `Ensure` cria com 0700 só os diretórios que ainda não existiam; pasta pré-existente insegura é recusada, não consertada.
+  - Recusa symlink, permissão diferente de 0700, setuid/setgid/sticky e dono diferente do uid.
+  - O seam `lstat` só existe sob a tag `integration`.
+  - `Reset` só apaga caminho terminado em `OpenLitePDF/wazero`.
+  - `WithRecovery` recompila uma única vez depois do reset (spike A15: o wazero não se recupera sozinho).
+  Mutações: perm, guarda do Reset, sem segunda tentativa e uid (com tag) → todas rc=1. A primeira mutação da guarda deu falso "sobreviveu" por precedência (`false && A || B`); refeita com a condição inteira.
+- **Achado baixo:** `Ensure` valida só `wazero`, não o pai `OpenLitePDF`. Risco baixo, porque `~/Library/Caches` é do usuário.
+- **Próximo passo:** T022 (adapter pdfium: entram go-pdfium v1.21.4 e wazero v1.12.0, com NOTICE).
