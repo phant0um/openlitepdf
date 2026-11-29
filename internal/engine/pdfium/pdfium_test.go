@@ -199,3 +199,77 @@ func TestPixelSizeEChecagemDeTeto(t *testing.T) {
 		t.Fatalf("CheckRenderSize(%d,%d) = %v; quer ErrPageTooLarge", w, h, err)
 	}
 }
+
+// Tabela de subtipos: cada enum do PDFium vira o nome PDF do /Subtype, e o que não está na
+// tabela vira "Unknown". WHY a tabela inteira: um nome trocado (ex.: "PolyLine" vs "Polyline")
+// faz o painel tratar o subtipo errado sem nenhum erro visível.
+func TestSubtypeNameTabela(t *testing.T) {
+	casos := []struct {
+		t    enums.FPDF_ANNOTATION_SUBTYPE
+		want string
+	}{
+		{enums.FPDF_ANNOT_SUBTYPE_UNKNOWN, "Unknown"},
+		{enums.FPDF_ANNOT_SUBTYPE_TEXT, "Text"},
+		{enums.FPDF_ANNOT_SUBTYPE_LINK, "Link"},
+		{enums.FPDF_ANNOT_SUBTYPE_FREETEXT, "FreeText"},
+		{enums.FPDF_ANNOT_SUBTYPE_LINE, "Line"},
+		{enums.FPDF_ANNOT_SUBTYPE_SQUARE, "Square"},
+		{enums.FPDF_ANNOT_SUBTYPE_CIRCLE, "Circle"},
+		{enums.FPDF_ANNOT_SUBTYPE_POLYGON, "Polygon"},
+		{enums.FPDF_ANNOT_SUBTYPE_POLYLINE, "PolyLine"},
+		{enums.FPDF_ANNOT_SUBTYPE_HIGHLIGHT, "Highlight"},
+		{enums.FPDF_ANNOT_SUBTYPE_UNDERLINE, "Underline"},
+		{enums.FPDF_ANNOT_SUBTYPE_SQUIGGLY, "Squiggly"},
+		{enums.FPDF_ANNOT_SUBTYPE_STRIKEOUT, "StrikeOut"},
+		{enums.FPDF_ANNOT_SUBTYPE_STAMP, "Stamp"},
+		{enums.FPDF_ANNOT_SUBTYPE_CARET, "Caret"},
+		{enums.FPDF_ANNOT_SUBTYPE_INK, "Ink"},
+		{enums.FPDF_ANNOT_SUBTYPE_POPUP, "Popup"},
+		{enums.FPDF_ANNOT_SUBTYPE_FILEATTACHMENT, "FileAttachment"},
+		{enums.FPDF_ANNOT_SUBTYPE_SOUND, "Sound"},
+		{enums.FPDF_ANNOT_SUBTYPE_MOVIE, "Movie"},
+		{enums.FPDF_ANNOT_SUBTYPE_WIDGET, "Widget"},
+		{enums.FPDF_ANNOT_SUBTYPE_SCREEN, "Screen"},
+		{enums.FPDF_ANNOT_SUBTYPE_PRINTERMARK, "PrinterMark"},
+		{enums.FPDF_ANNOT_SUBTYPE_TRAPNET, "TrapNet"},
+		{enums.FPDF_ANNOT_SUBTYPE_WATERMARK, "Watermark"},
+		{enums.FPDF_ANNOT_SUBTYPE_THREED, "3D"},
+		{enums.FPDF_ANNOT_SUBTYPE_RICHMEDIA, "RichMedia"},
+		{enums.FPDF_ANNOT_SUBTYPE_XFAWIDGET, "XFAWidget"},
+		{enums.FPDF_ANNOT_SUBTYPE_REDACT, "Redact"},
+		{enums.FPDF_ANNOTATION_SUBTYPE(999), "Unknown"},
+		{enums.FPDF_ANNOTATION_SUBTYPE(-1), "Unknown"},
+	}
+	for _, c := range casos {
+		if got := subtypeName(c.t); got != c.want {
+			t.Errorf("subtypeName(%d) = %q; quer %q", int(c.t), got, c.want)
+		}
+	}
+}
+
+// normalizeCA: ausente vale 1 (padrão do PDF); NaN, negativo e acima de 1 viram 0 (hostil,
+// invisível pelo lado seguro da Emenda 1); os valores válidos passam sem mudança.
+func TestNormalizeCATabela(t *testing.T) {
+	casos := []struct {
+		name string
+		v    float64
+		has  bool
+		want float64
+	}{
+		{"ausente vale 1", 0, false, 1},
+		{"ausente ignora valor lixo", 0.3, false, 1},
+		{"1 passa", 1, true, 1},
+		{"0,5 passa", 0.5, true, 0.5},
+		{"0 passa", 0, true, 0},
+		{"negativo vira 0", -0.5, true, 0},
+		{"acima de 1 vira 0", 1.5, true, 0},
+		{"+Inf vira 0", math.Inf(1), true, 0},
+		{"-Inf vira 0", math.Inf(-1), true, 0},
+		{"NaN vira 0", math.NaN(), true, 0},
+	}
+	for _, c := range casos {
+		if got := normalizeCA(c.v, c.has); got != c.want {
+			t.Errorf("%s: normalizeCA(%v, %v) = %v; quer %v", c.name, c.v, c.has, got, c.want)
+		}
+	}
+}

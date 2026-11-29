@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -510,5 +512,191 @@ func TestLinksPaginaSemLinkEFaixa(t *testing.T) {
 		if _, err := e.Links(p); !errors.Is(err, domain.ErrPageRange) {
 			t.Errorf("Links(%d): err = %v; quer ErrPageRange", p, err)
 		}
+	}
+}
+
+// unicaAnotacao abre a página e exige exatamente uma anotação. Os fixtures hidden-dup têm uma
+// só; se aparecer outra, o teste para aqui em vez de comparar a anotação errada.
+func unicaAnotacao(t *testing.T, e *Engine, page int) engine.AnnotInfo {
+	t.Helper()
+	got, err := e.Annotations(page)
+	if err != nil {
+		t.Fatalf("Annotations(%d): %v", page, err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("anotações = %d; quer 1", len(got))
+	}
+	return got[0]
+}
+
+// hostile-hidden-dup.pdf (testdata/gen/fixtures.go, buildHostileHiddenDup): Highlight, Rect
+// [72 688 200 700], QuadPoints [72 700 200 700 72 688 200 688], /F 2 (Hidden), /CA 1, sem /OC,
+// sem /Contents, /NM "olp-" + 32 hex. Invisível pela flag Hidden.
+func TestAnotacaoHiddenDupFlagHidden(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "hostile-hidden-dup.pdf")
+	a := unicaAnotacao(t, e, 1)
+	if a.Subtype != "Highlight" {
+		t.Errorf("Subtype = %q; quer Highlight", a.Subtype)
+	}
+	if a.Rect != (domain.Rect{X0: 72, Y0: 688, X1: 200, Y1: 700}) {
+		t.Errorf("Rect = %+v; quer 72,688,200,700", a.Rect)
+	}
+	if a.Flags != engine.FlagHidden {
+		t.Errorf("Flags = %b; quer só FlagHidden", a.Flags)
+	}
+	if a.CA != 1 || a.HasOC {
+		t.Errorf("CA = %v, HasOC = %v; quer CA 1 e sem OC", a.CA, a.HasOC)
+	}
+	if a.Contents != "" {
+		t.Errorf("Contents = %q; quer vazio", a.Contents)
+	}
+	if !strings.HasPrefix(a.NM, "olp-") || len(a.NM) != 36 {
+		t.Errorf("NM = %q; quer olp- + 32 hex", a.NM)
+	}
+	if a.AnnotsIndex != 0 || a.Page != 1 {
+		t.Errorf("AnnotsIndex = %d, Page = %d; quer 0 e 1", a.AnnotsIndex, a.Page)
+	}
+	if a.Visible() {
+		t.Error("Visible() = true; a flag Hidden tem que torná-la invisível (ADR 0005 Emenda 1)")
+	}
+}
+
+// Quad: o highlight de referência tem um quad só, e as 8 coordenadas saem na ordem do
+// /QuadPoints gravado (x1,y1 .. x4,y4). ADR 0005 exige essa ordem; trocar não passa.
+func TestAnotacaoQuadNaOrdemDoArquivo(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "hostile-hidden-dup.pdf")
+	a := unicaAnotacao(t, e, 1)
+	want := domain.Quad{72, 700, 200, 700, 72, 688, 200, 688}
+	if len(a.Quads) != 1 || a.Quads[0] != want {
+		t.Fatalf("Quads = %v; quer [%v]", a.Quads, want)
+	}
+}
+
+// hidden-dup-oc.pdf (buildHiddenDupOC): Highlight com /F 4 (Print), /OC para OCG em /OFF,
+// /AP com conteúdo desenhável, /CA 1. A única causa de invisibilidade é a presença do /OC.
+func TestAnotacaoHiddenDupOC(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "hidden-dup-oc.pdf")
+	a := unicaAnotacao(t, e, 1)
+	if a.Subtype != "Highlight" || a.Flags != engine.FlagPrint {
+		t.Errorf("Subtype = %q, Flags = %b; quer Highlight e só FlagPrint", a.Subtype, a.Flags)
+	}
+	if !a.HasOC {
+		t.Error("HasOC = false; o fixture tem /OC")
+	}
+	if a.CA != 1 {
+		t.Errorf("CA = %v; quer 1", a.CA)
+	}
+	if !strings.HasPrefix(a.NM, "olp-") {
+		t.Errorf("NM = %q; quer prefixo olp-", a.NM)
+	}
+	if a.Visible() {
+		t.Error("Visible() = true; /OC presente tem que tornar a anotação invisível (Emenda 1)")
+	}
+}
+
+// hidden-dup-ap.pdf (buildHiddenDupAP): Highlight com /F 4, sem /OC, /CA 1, e /AP cujo stream
+// não tem operador. A Emenda 1 diz que AP vazio é invisível, mas AnnotInfo ainda não tem o
+// campo para isso (entra com T037). Este teste afirma o estado atual e não a Emenda: quando
+// T037 entrar, a asserção de Visible vira false.
+func TestAnotacaoHiddenDupAPLacunaT037(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "hidden-dup-ap.pdf")
+	a := unicaAnotacao(t, e, 1)
+	if a.Flags != engine.FlagPrint || a.HasOC || a.CA != 1 {
+		t.Errorf("Flags = %b, HasOC = %v, CA = %v; quer FlagPrint, sem OC, CA 1", a.Flags, a.HasOC, a.CA)
+	}
+	if !a.Visible() {
+		t.Error("Visible() = false; o campo de AP ainda não existe, então hoje o esperado é true (lacuna até T037)")
+	}
+}
+
+// basic.pdf página 1 não tem anotação: lista vazia e nil, não erro.
+func TestAnotacoesPaginaSemAnotacao(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "basic.pdf")
+	got, err := e.Annotations(1)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("basic.pdf p1: %v, err = %v; quer vazio e nil", got, err)
+	}
+}
+
+// Página fora do intervalo (0 e n+1) é ErrPageRange, como em Links e PageInfo.
+func TestAnotacoesPaginaForaDoIntervalo(t *testing.T) {
+	e := newEngine(t)
+	openFixture(t, e, "basic.pdf")
+	for _, p := range []int{0, 4} {
+		if _, err := e.Annotations(p); !errors.Is(err, domain.ErrPageRange) {
+			t.Errorf("Annotations(%d) err = %v; quer ErrPageRange", p, err)
+		}
+	}
+}
+
+// buildPaginaComAnotacoes monta um PDF de uma página com n anotações /Square. WHY à mão: o
+// gerador de fixtures é outro pacote, e um PDF de 10.001 anotações não deve morar no repo.
+// Objetos fixos: 1 catálogo, 2 páginas, 3 página; anotações em 4..n+3. A xref precisa do
+// offset de cada objeto em bytes, então cada obj() anota buf.Len() antes de escrever.
+func buildPaginaComAnotacoes(n int) []byte {
+	var buf bytes.Buffer
+	total := n + 4
+	offs := make([]int, total)
+	obj := func(num int, body string) {
+		offs[num] = buf.Len()
+		fmt.Fprintf(&buf, "%d 0 obj\n%s\nendobj\n", num, body)
+	}
+	buf.WriteString("%PDF-1.7\n")
+	refs := make([]string, n)
+	for i := range refs {
+		refs[i] = fmt.Sprintf("%d 0 R", i+4)
+	}
+	obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+	obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+	obj(3, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [%s] >>", strings.Join(refs, " ")))
+	for i := 0; i < n; i++ {
+		obj(i+4, "<< /Type /Annot /Subtype /Square /Rect [10 10 20 20] >>")
+	}
+	xref := buf.Len()
+	fmt.Fprintf(&buf, "xref\n0 %d\n0000000000 65535 f \n", total)
+	// Cada entrada tem 20 bytes exatos (10 + espaço + 5 + espaço + n + espaço + \n): a xref
+	// fica certa só com essa largura fixa.
+	for num := 1; num < total; num++ {
+		fmt.Fprintf(&buf, "%010d 00000 n \n", offs[num])
+	}
+	fmt.Fprintf(&buf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", total, xref)
+	return buf.Bytes()
+}
+
+// AC6.12: mais de 10.000 anotações, a lista para em 10.000 com ErrAnnotsTruncated. O tempo
+// da enumeração sai no log; o prazo por página (e.deadline) cobre o caso de estourar.
+func TestAnotacoesTetoAC612(t *testing.T) {
+	e := newEngine(t)
+	if err := e.Open(context.Background(), bytes.NewReader(buildPaginaComAnotacoes(10001))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	inicio := time.Now()
+	got, err := e.Annotations(1)
+	t.Logf("enumeração de 10.001 anotações: %s", time.Since(inicio))
+	if len(got) != domain.MaxAnnotsListed {
+		t.Errorf("len = %d; quer %d", len(got), domain.MaxAnnotsListed)
+	}
+	if !errors.Is(err, engine.ErrAnnotsTruncated) {
+		t.Errorf("err = %v; quer ErrAnnotsTruncated", err)
+	}
+}
+
+// Controle do teto: com 3 anotações, a lista sai inteira e sem aviso.
+func TestAnotacoesControleSemTeto(t *testing.T) {
+	e := newEngine(t)
+	if err := e.Open(context.Background(), bytes.NewReader(buildPaginaComAnotacoes(3))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	got, err := e.Annotations(1)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("len = %d, err = %v; quer 3 e nil", len(got), err)
+	}
+	if got[0].Subtype != "Square" || got[2].AnnotsIndex != 2 {
+		t.Errorf("subtipo %q, índice do último %d; quer Square e 2", got[0].Subtype, got[2].AnnotsIndex)
 	}
 }
