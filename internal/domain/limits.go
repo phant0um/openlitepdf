@@ -1,0 +1,112 @@
+package domain
+
+import (
+	"errors"
+	"math"
+	"time"
+)
+
+// Erros sentinela de limite. Ficam aqui porque cada um é um teto de recurso do app,
+// e não um erro de sistema: a CLI mapeia cada um para uma causa e um próximo passo.
+var (
+	ErrFileTooLarge  = errors.New("arquivo acima do limite de tamanho")
+	ErrTooManyPages  = errors.New("documento acima do teto de páginas")
+	ErrNoPages       = errors.New("documento sem páginas")
+	ErrRenderSize    = errors.New("tamanho de renderização inválido")
+	ErrPageTooLarge  = errors.New("página acima do teto de pixels")
+	ErrRenderTimeout = errors.New("renderização de página excedeu o tempo")
+	ErrEngineMemory  = errors.New("motor PDF excedeu o limite de memória")
+	ErrWorkerRSS     = errors.New("processo excedeu o limite de memória residente")
+	ErrWorkerTimeout = errors.New("worker não respondeu a tempo")
+	// ErrMalformed agrupa parse falho, bomba de compressão e referência circular.
+	// Um código só porque, para o usuário, todos pedem a mesma ação: outro arquivo ou cópia limpa.
+	ErrMalformed = errors.New("PDF malformado ou estrutura hostil")
+)
+
+// Os tetos abaixo são o contrato de segurança do app. Mudar um valor muda o que
+// o usuário consegue abrir, então cada um tem a unidade e o motivo escritos ao lado.
+const (
+	// Unidade binária (MiB) porque é tamanho de arquivo e de memória, que o sistema
+	// mede em potências de 2. Um MB decimal aqui daria um limite menor que o esperado.
+	MaxFileBytes int64 = 500 << 20
+
+	// Um byte além do limite: o leitor lê até aqui e, se chegar a ler esse byte,
+	// sabe que o arquivo é maior que o teto sem precisar carregar o arquivo inteiro.
+	ReadCapBytes = MaxFileBytes + 1
+
+	// Teto de páginas do documento, valor fixado na spec (AC6.1). Não é medido: se o
+	// número mudar, muda junto a mensagem de ErrTooManyPages no catálogo.
+	MaxPages = 10000
+
+	// Teto da listagem de anotações, valor da spec. Mesmo papel de MaxPages: limita a
+	// saída que um arquivo com muitas anotações consegue produzir.
+	MaxAnnotsListed = 10000
+
+	// Decimal (10^6) porque megapixel é a unidade que o usuário lê em medidores de câmera.
+	// Pixels, não bytes: o custo de renderizar cresce com a área.
+	MaxRenderPixels int64 = 64_000_000
+
+	// Tempo por página. Cinco segundos separa página pesada legítima de travamento,
+	// e um teto menor reprovaria PDFs com fontes grandes em máquina lenta.
+	PageTimeout = 5 * time.Second
+
+	// Memória do motor WASM, em bytes binários: é o que o runtime aloca de fato.
+	EngineMemoryBytes int64 = 1 << 30
+
+	// Página WASM tem 64 KiB fixos. Derivar o número de páginas daqui evita
+	// um valor mágico que divergiria de EngineMemoryBytes se um dos dois mudasse.
+	EngineMemoryPages = EngineMemoryBytes / 65536
+
+	// Teto de RSS do worker, também binário pelo mesmo motivo de MaxFileBytes.
+	WorkerRSSBytes int64 = 1 << 30
+
+	// Folga de 15% porque a amostragem de RSS é a cada 10 ms: entre duas amostras o
+	// pico pode passar do limite, e sem a folga o gate acusaria falso positivo.
+	WorkerRSSSlack = 0.15
+)
+
+// CheckFileSize recusa o arquivo antes de qualquer leitura quando o tamanho já é conhecido.
+// Por isso o caller passa o tamanho do stat e não do conteúdo: não abre o que já sabemos grande.
+func CheckFileSize(n int64) error {
+	if n > MaxFileBytes {
+		return ErrFileTooLarge
+	}
+	return nil
+}
+
+// CheckPageCount recusa documentos sem página e documentos acima do teto.
+func CheckPageCount(n int) error {
+	if n < 1 {
+		return ErrNoPages
+	}
+	if n > MaxPages {
+		return ErrTooManyPages
+	}
+	return nil
+}
+
+// CheckRenderSize valida w*h contra MaxRenderPixels sem nunca multiplicar antes do teste.
+// A divisão vem antes porque w*h em int64 pode estourar e dar um valor pequeno que passa
+// o teto por engano; comparar w com Max/h é o mesmo teste sem o risco de overflow.
+func CheckRenderSize(w, h int64) error {
+	if w <= 0 || h <= 0 {
+		return ErrRenderSize
+	}
+	if w > MaxRenderPixels/h {
+		return ErrPageTooLarge
+	}
+	return nil
+}
+
+// FitPixels reduz w e h na mesma proporção até caber em MaxRenderPixels. Usado na
+// impressão (ADR 0008). Nunca aumenta: se já cabe, devolve o tamanho original.
+// Floor em vez de round porque round pode empurrar o produto acima do teto por 1 px.
+func FitPixels(w, h float64) (int64, int64) {
+	area := w * h
+	if area <= float64(MaxRenderPixels) {
+		return int64(math.Floor(w)), int64(math.Floor(h))
+	}
+	// Escala pela raiz da razão de áreas: fator linear que leva a área exatamente ao teto.
+	s := math.Sqrt(float64(MaxRenderPixels) / area)
+	return int64(math.Floor(w * s)), int64(math.Floor(h * s))
+}
