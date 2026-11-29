@@ -42,8 +42,13 @@ func TestEditStackCenarioAC91(t *testing.T) {
 			t.Fatalf("Push(%q): %v", txt, err)
 		}
 	}
-	if !s.Undo() || !s.Undo() {
-		t.Fatal("Undo duas vezes com três itens deveria devolver true nas duas")
+	// Duas chamadas separadas: um `||` com a mesma chamada dos dois lados é o que o
+	// staticcheck (SA4000) acusa, e além disso a falha ficaria sem dizer qual Undo falhou.
+	if !s.Undo() {
+		t.Fatal("primeiro Undo com três itens deveria devolver true")
+	}
+	if !s.Undo() {
+		t.Fatal("segundo Undo com dois itens deveria devolver true")
 	}
 	if !s.Redo() {
 		t.Fatal("Redo com itens desfeitos deveria devolver true")
