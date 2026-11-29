@@ -1,0 +1,329 @@
+// Package pdfium é o adapter do motor real: PDFium compilado em WASM, rodado pelo
+// wazero através do go-pdfium. Ele traduz tudo para os tipos de engine e domain, para
+// que o resto do app não dependa do go-pdfium.
+package pdfium
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"time"
+
+	gopdfium "github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/enums"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
+
+	"openlitepdf/internal/cache"
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/engine"
+)
+
+// instanceTimeout é o tempo que GetInstance espera por um worker livre. O pool tem um
+// worker só, então a espera só acontece se outra chamada ainda segura a instância.
+const instanceTimeout = 30 * time.Second
+
+// Options configura o adapter. CacheDir vazio desliga o cache de compilação do wazero.
+type Options struct {
+	// CacheDir guarda o cache de compilação do wazero. Sem ele, cada processo compila o
+	// PDFium do zero e o init leva ~1,2 s; com ele o init cai para ~40 ms (spike A4).
+	CacheDir string
+}
+
+// Engine é o adapter. Uma instância = um documento aberto (contrato de engine.Engine).
+type Engine struct {
+	opt Options
+
+	// ctx é o contexto do runtime. WHY guardado: o wazero derruba a instância quando
+	// este ctx é cancelado (CloseOnContextDone). Saber o ctx permite a recarga detectar
+	// que a instância morreu e subir outra sem pedir ao chamador um ctx novo.
+	ctx  context.Context
+	pool gopdfium.Pool
+	inst gopdfium.Pdfium
+
+	// doc é a referência do PDFium. Vazio = nenhum documento aberto.
+	doc references.FPDF_DOCUMENT
+
+	// data guarda o PDF inteiro em memória. WHY: o PDFium lê o documento de forma
+	// preguiçosa; se o leitor do chamador fosse fechado cedo, a próxima página falharia
+	// com "incorrect page" (AC4.14). Os bytes na memória desacoplam o documento do leitor.
+	data []byte
+}
+
+// New sobe o motor. O ctx vale para o runtime inteiro: cancelá-lo derruba a instância.
+func New(ctx context.Context, opt Options) (*Engine, error) {
+	e := &Engine{opt: opt}
+	if err := e.reload(ctx); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// Open lê o PDF do leitor e abre o documento no motor. Confere o tamanho antes de ler
+// e antes de tocar no motor: um arquivo acima do teto é recusado sem custo de WASM.
+func (e *Engine) Open(ctx context.Context, r io.ReadSeeker) error {
+	// Seek até o fim dá o tamanho sem ler. Voltamos ao início porque a leitura parte de 0.
+	size, err := r.Seek(0, io.SeekEnd)
+	if err != nil {
+		return fmt.Errorf("medir arquivo: %w", err)
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("voltar ao início: %w", err)
+	}
+	if err := domain.CheckFileSize(size); err != nil {
+		return err
+	}
+
+	// O Seek pode mentir num leitor hostil, por isso o tamanho declarado não basta:
+	// readCapped corta a leitura em ReadCapBytes e a checagem abaixo cobre o resto.
+	data, err := readCapped(r, domain.ReadCapBytes)
+	if err != nil {
+		return fmt.Errorf("ler arquivo: %w", err)
+	}
+	if int64(len(data)) > domain.MaxFileBytes {
+		return domain.ErrFileTooLarge
+	}
+
+	if err := e.ensure(ctx); err != nil {
+		return err
+	}
+	e.closeDoc()
+	e.data = data
+	return e.openDoc()
+}
+
+// PageCount devolve o número de páginas já validado contra os tetos de domain.
+func (e *Engine) PageCount() (int, error) {
+	if e.doc == "" {
+		return 0, engine.ErrNotOpen
+	}
+	res, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: e.doc})
+	if err != nil {
+		return 0, fmt.Errorf("contar páginas: %w", err)
+	}
+	if err := domain.CheckPageCount(res.PageCount); err != nil {
+		return 0, err
+	}
+	return res.PageCount, nil
+}
+
+// PageInfo devolve o MediaBox e a rotação da página, já normalizados pelo PDFium.
+func (e *Engine) PageInfo(page int) (engine.PageInfo, error) {
+	n, err := e.PageCount()
+	if err != nil {
+		return engine.PageInfo{}, err
+	}
+	// O contrato do Engine é 1-based (como o fake e o resto do app); o PDFium é 0-based.
+	// A conversão fica só em pageRef, e o erro é o sentinela do domínio, para a CLI e a
+	// UI classificarem igual ao fake.
+	if page < 1 || page > n {
+		return engine.PageInfo{}, fmt.Errorf("%w: página %d, documento tem %d", domain.ErrPageRange, page, n)
+	}
+	p := e.pageRef(page)
+	box, err := e.inst.FPDFPage_GetMediaBox(&requests.FPDFPage_GetMediaBox{Page: p})
+	if err != nil {
+		return engine.PageInfo{}, fmt.Errorf("MediaBox: %w", err)
+	}
+	rot, err := e.inst.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: p})
+	if err != nil {
+		return engine.PageInfo{}, fmt.Errorf("rotação: %w", err)
+	}
+	return engine.PageInfo{
+		MediaBox: domain.Rect{X0: float64(box.Left), Y0: float64(box.Bottom), X1: float64(box.Right), Y1: float64(box.Top)},
+		Rotation: rotationDegrees(rot.PageRotation),
+	}, nil
+}
+
+// Os métodos abaixo são de tasks futuras. Devolvem ErrNotImplemented e não panic,
+// porque o app chama a interface inteira.
+func (e *Engine) RenderPage(context.Context, int, engine.RenderOptions) (*image.RGBA, error) {
+	return nil, engine.ErrNotImplemented
+}
+
+func (e *Engine) Search(context.Context, string) ([]engine.SearchHit, error) {
+	return nil, engine.ErrNotImplemented
+}
+
+func (e *Engine) Annotations(int) ([]engine.AnnotInfo, error) {
+	return nil, engine.ErrNotImplemented
+}
+
+func (e *Engine) Links(int) ([]engine.Link, error) {
+	return nil, engine.ErrNotImplemented
+}
+
+func (e *Engine) Outline() ([]engine.OutlineItem, error) {
+	return nil, engine.ErrNotImplemented
+}
+
+func (e *Engine) SelectionText(int, []domain.Quad) (string, error) {
+	return "", engine.ErrNotImplemented
+}
+
+// Close fecha documento, instância e pool. Idempotente: chamar de novo não faz nada.
+func (e *Engine) Close() error {
+	var errs []error
+	if e.doc != "" && e.inst != nil {
+		if _, err := e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: e.doc}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	e.doc = ""
+	e.data = nil
+	if e.inst != nil {
+		if err := e.inst.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if e.pool != nil {
+		if err := e.pool.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	e.inst, e.pool = nil, nil
+	return errors.Join(errs...)
+}
+
+// reload derruba a instância atual e sobe outra com a mesma config. Se já há bytes em
+// memória, reabre o documento. WHY: depois de um cancelamento de ctx o wazero fecha o
+// módulo e nenhuma chamada volta a funcionar; a recarga é o único jeito de recuperar.
+func (e *Engine) reload(ctx context.Context) error {
+	e.dropInstance()
+	if err := e.start(ctx); err != nil {
+		return err
+	}
+	if e.data == nil {
+		return nil
+	}
+	return e.openDoc()
+}
+
+// ensure sobe a instância só se ela não existe ou morreu com o ctx anterior.
+func (e *Engine) ensure(ctx context.Context) error {
+	if e.inst != nil && e.ctx.Err() == nil {
+		return nil
+	}
+	return e.reload(ctx)
+}
+
+// start cria pool e instância. Com CacheDir, usa WithRecovery: cache corrompido derruba
+// todo init até alguém apagar o diretório (spike A15), então o erro dispara a limpeza
+// e uma nova tentativa, sem loop.
+func (e *Engine) start(ctx context.Context) error {
+	build := func(cacheDir string) error {
+		pool, err := newPool(ctx, cacheDir)
+		if err != nil {
+			return err
+		}
+		inst, err := pool.GetInstance(instanceTimeout)
+		if err != nil {
+			_ = pool.Close()
+			return err
+		}
+		e.pool, e.inst, e.ctx = pool, inst, ctx
+		return nil
+	}
+	if e.opt.CacheDir == "" {
+		return build("")
+	}
+	if err := cache.Ensure(e.opt.CacheDir); err != nil {
+		return err
+	}
+	return cache.WithRecovery(e.opt.CacheDir, build)
+}
+
+// dropInstance solta a instância sem fechar o documento: se ela já morreu, FPDF_CloseDocument
+// falharia. Os erros são descartados de propósito, porque a instância não tem mais uso.
+func (e *Engine) dropInstance() {
+	e.doc = ""
+	if e.inst != nil {
+		_ = e.inst.Close()
+	}
+	if e.pool != nil {
+		_ = e.pool.Close()
+	}
+	e.inst, e.pool = nil, nil
+}
+
+// closeDoc fecha só o documento anterior, sem tocar na instância.
+func (e *Engine) closeDoc() {
+	if e.doc != "" {
+		_, _ = e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: e.doc})
+		e.doc = ""
+	}
+}
+
+// openDoc abre a partir dos bytes em memória. WHY File e não FileReader: o FileReader
+// depende do leitor original, e é exatamente o que AC4.14 proíbe.
+func (e *Engine) openDoc() error {
+	res, err := e.inst.OpenDocument(&requests.OpenDocument{File: &e.data})
+	if err != nil {
+		return fmt.Errorf("abrir documento: %w", err)
+	}
+	e.doc = res.Document
+	return nil
+}
+
+// pageRef recebe a página 1-based do contrato e entrega o índice 0-based do PDFium.
+func (e *Engine) pageRef(page int) requests.Page {
+	return requests.Page{ByIndex: &requests.PageByIndex{Document: e.doc, Index: page - 1}}
+}
+
+func rotationDegrees(r enums.FPDF_PAGE_ROTATION) int {
+	switch r {
+	case enums.FPDF_PAGE_ROTATION_90_CW:
+		return 90
+	case enums.FPDF_PAGE_ROTATION_180_CW:
+		return 180
+	case enums.FPDF_PAGE_ROTATION_270_CW:
+		return 270
+	default:
+		return 0
+	}
+}
+
+// readCapped lê no máximo max bytes. WHY separado de Open: o teste precisa exercitar o
+// corte com max pequeno, sem alocar 500 MiB de verdade.
+func readCapped(r io.Reader, max int64) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r, max))
+}
+
+// newPool monta o pool de um worker. Cada escolha tem um motivo:
+//   - runtime com exception handling: o pdfium.wasm usa setjmp/longjmp (lowerado para EH),
+//     e o default do go-pdfium já liga isso; trocar por nil perderia o recurso.
+//   - FSConfig vazio e não-nil: nada montado no WASI. Com nil, o go-pdfium monta "/" e um
+//     OpenDocument com caminho lê arquivos do host (AC6.3, spike A1).
+//   - CloseOnContextDone: cancelar o ctx derruba o módulo em vez de deixar o render
+//     rodando além do prazo (AC4.14 e recarga).
+//   - WithMemoryLimitPages só quando o teto é > 0: o teto de produção sempre é > 0.
+func newPool(ctx context.Context, cacheDir string) (gopdfium.Pool, error) {
+	rc := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
+	if cacheDir != "" {
+		c, err := wazero.NewCompilationCacheWithDir(cacheDir)
+		if err != nil {
+			return nil, err
+		}
+		rc = rc.WithCompilationCache(c)
+	}
+	if pages := memoryPages(); pages > 0 {
+		rc = rc.WithMemoryLimitPages(pages)
+	}
+	rc = rc.WithCloseOnContextDone(true)
+
+	return webassembly.Init(webassembly.Config{
+		Context:       ctx,
+		MinIdle:       1,
+		MaxIdle:       1,
+		MaxTotal:      1,
+		FSConfig:      fsConfig(),
+		RuntimeConfig: rc,
+	})
+}
+
+var _ engine.Engine = (*Engine)(nil)

@@ -22,6 +22,12 @@ import (
 // ErrNotOpen é devolvido por qualquer método antes de Open com sucesso (ou depois de Close).
 var ErrNotOpen = errors.New("documento não aberto")
 
+// ErrNotImplemented é devolvido pelo adapter pdfium para métodos cujas tasks ainda não
+// fecharam (render, busca, anotações, links, outline, texto de seleção). WHY um erro
+// explícito e não panic: o app chama a interface inteira e um panic derrubaria o processo.
+// Este sentinela some quando a task correspondente (T023-T028) fechar e o método for implementado.
+var ErrNotImplemented = errors.New("método do motor ainda não implementado")
+
 // ErrAnnotsTruncated avisa que Annotations cortou a lista no teto de domain.MaxAnnotsListed.
 // WHY é aviso e não falha: AC6.12 diz que a lista para em 10.000 com aviso. Um erro fatal
 // esconderia as 10.000 anotações já enumeradas; o chamador mostra o aviso e segue com a lista parcial.
