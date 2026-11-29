@@ -250,4 +250,15 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Achados abertos:**
   - A ordem de canais RGBA não foi verificada por pixel colorido. O go-pdfium liga REVERSE_BYTE_ORDER para `*image.RGBA`, e o teste só prova fundo branco.
   - O teste de flag de anotação mede uma diferença de 7 pixels em `hidden-dup-oc.pdf`. Os outros fixtures com anotação não mudam nenhum pixel.
-- **Próximo passo:** T024 (info: páginas, bookmarks, anotações com teto de 10.000, links por allowlist).
+- **Feito:** T024 (commits 4469788 e 5b5159d, em duas rodadas da forge para caber no limite de turnos).
+  - `Outline`: teto de 10.000 itens, profundidade 64 e conjunto de handles visitados; teto atingido → `ErrOutlineTruncated`. Usa a ação GoTo quando o bookmark não tem /Dest.
+  - `Links`: o tipo do PDFium vira `domain.ActionKind`, com teto e `ErrLinksTruncated`.
+  - `Annotations`: subtipo, Rect, quads na ordem do arquivo, Contents, NM, Flags, CA (ausente = 1; NaN ou fora de [0,1] = 0) e HasOC; teto de 10.000 com `ErrAnnotsTruncated` (PDF de 10.001 `/Square` gerado no teste, 346 ms).
+  - Tudo sob prazo por chamada, que estourado devolve `ErrWorkerTimeout`. Nenhum form fill, nenhuma ação executada.
+  Mutações: Launch virando URI, visitados desligado, truncamento sem aviso, ordem do quad trocada, teto +1 e `/OC` ignorado → todas reprovam.
+- **Limites registrados:**
+  - O PDFium junta JavaScript, Named, SubmitForm e ImportData como "unsupported", e eles viram `ActionUnknown`. A allowlist se sustenta, mas `info --links` não distingue esses tipos.
+  - O go-pdfium lê `FPDF_GetPageAAction` sem executar, mas não tem leitura de `/OpenAction`. Para listar as ações de documento do AC6.6 será preciso outra fonte (pdfcpu, já previsto para gravação), a decidir na task da CLI `info`.
+  - `hidden-dup-ap.pdf` sai `Visible() = true` porque falta o campo "/AP sem conteúdo desenhável" (T037). O teste trava o estado atual e documenta a lacuna.
+  - `hostile-circular.pdf` não tem outline; o ciclo do sumário só é coberto pelo teste puro do `walkGuard`.
+- **Próximo passo:** T025 (busca), T026 (prova de JS).
