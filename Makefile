@@ -4,7 +4,7 @@
 GO ?= go
 BIN := bin/openlitepdf
 
-.PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
+.PHONY: test vet lint lint-negative lint-negative-cli build integration perf size size-negative app ci \
 	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative bidi-check bidi-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
@@ -41,6 +41,17 @@ lint-negative:
 	if [ $$code -eq 0 ]; then echo "lint-negative: FALHA, lint passou com import proibido"; exit 1; fi; \
 	if ! echo "$$out" | grep -q "import 'os'.*(depguard)"; then echo "lint-negative: FALHA, reprovou mas não pelo depguard de 'os'"; exit 1; fi; \
 	echo "lint-negative: ok (depguard reprovou 'os')"
+
+# Negativo plantado da regra cli-sem-estado (.golangci.yml): a CLI não pode importar readstate.
+# Mesmo molde do lint-negative, com o pacote da CLI e o depguard de readstate.
+lint-negative-cli:
+	@trap 'rm -f internal/cli/zz_planted.go' EXIT; \
+	printf 'package cli\n\nimport "openlitepdf/internal/readstate"\n\nvar _ = readstate.MaxEntries\n' > internal/cli/zz_planted.go; \
+	out=$$($(GOLANGCI) run ./internal/cli/... 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "lint-negative-cli: FALHA, lint passou com readstate importado na CLI"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "readstate.*(depguard)"; then echo "lint-negative-cli: FALHA, reprovou mas não pelo depguard de readstate"; exit 1; fi; \
+	echo "lint-negative-cli: ok (depguard reprovou readstate na CLI)"
 
 build:
 	$(GO) build -o $(BIN) ./cmd/openlitepdf
@@ -291,4 +302,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative lint-negative-cli test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative

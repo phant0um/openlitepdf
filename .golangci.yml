@@ -50,3 +50,11 @@ linters:
               desc: "motor PDF fica fora do domínio"
             - pkg: "gioui.org"
               desc: "UI fica fora do domínio"
+        # A CLI é headless e não lê nem grava o estado de leitura da UI. Sem esta regra, um
+        # import de readstate na CLI passaria a ler posição de documento num processo sem janela.
+        cli-sem-estado:
+          files:
+            - "**/internal/cli/**"
+          deny:
+            - pkg: "openlitepdf/internal/readstate"
+              desc: "a CLI headless não lê nem grava o estado de leitura (constitution §5, AC7.5)"
