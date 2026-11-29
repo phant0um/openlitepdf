@@ -1,0 +1,183 @@
+// Package engine é a fronteira entre o app e o motor de PDF. O app fala só com esta
+// interface; o motor real (go-pdfium em WASM, T022) e o fake (engine/fake) ficam atrás dela.
+//
+// WHY a interface não tem nenhum tipo do go-pdfium: se um tipo do motor vazasse para cá,
+// o app passaria a depender do motor e o fake deixaria de ser substituto fiel. O adapter
+// traduz tudo para os tipos deste pacote e de domain.
+//
+// Uma instância de Engine = um Documento aberto. Para abrir outro arquivo, use outra instância.
+// WHY: o motor guarda estado do documento (páginas carregadas, memória); misturar dois
+// documentos numa instância tornaria o teto de memória e o timeout impossíveis de atribuir.
+package engine
+
+import (
+	"context"
+	"errors"
+	"image"
+	"io"
+
+	"openlitepdf/internal/domain"
+)
+
+// ErrNotOpen é devolvido por qualquer método antes de Open com sucesso (ou depois de Close).
+var ErrNotOpen = errors.New("documento não aberto")
+
+// ErrAnnotsTruncated avisa que Annotations cortou a lista no teto de domain.MaxAnnotsListed.
+// WHY é aviso e não falha: AC6.12 diz que a lista para em 10.000 com aviso. Um erro fatal
+// esconderia as 10.000 anotações já enumeradas; o chamador mostra o aviso e segue com a lista parcial.
+var ErrAnnotsTruncated = errors.New("lista de anotações cortada no teto")
+
+// PageInfo descreve a página já com rotação aplicada.
+//
+// Desvio do plano: plan.md não lista PageInfo, mas a T016 ordena "em coordenadas já
+// rotacionadas". O painel e o render precisam de MediaBox e Rotation; sem isto cada um
+// reimplementaria a rotação.
+type PageInfo struct {
+	MediaBox domain.Rect
+	// Rotation é 0, 90, 180 ou 270 (o /Rotate do PDF, já normalizado pelo adapter).
+	Rotation int
+}
+
+// RenderOptions controla o raster de uma página.
+type RenderOptions struct {
+	// Scale é o fator sobre o MediaBox em pontos. 1.0 = 72 dpi.
+	Scale float64
+	// Annotations liga o desenho das anotações (no PDFium, FPDF_ANNOT).
+	Annotations bool
+	// Print liga o modo de impressão do PDFium (FPDF_PRINTING), conforme ADR 0008. Esse ADR
+	// ainda está "Proposto"; a regra de quais anotações saem na impressão cabe ao motor.
+	Print bool
+}
+
+// SearchHit é uma página que contém o termo, com os retângulos onde ele aparece.
+type SearchHit struct {
+	Page  int
+	Rects []domain.Rect
+}
+
+// AnnotFlags são os bits de /F de uma anotação (PDF 32000-1 §12.5.3, Table 165).
+type AnnotFlags uint32
+
+const (
+	// FlagInvisible é o bit 1 (valor 1): anotação desconhecida pelo leitor não aparece.
+	FlagInvisible AnnotFlags = 1 << 0
+	// FlagHidden é o bit 2 (valor 2): anotação oculta, não desenhada nem impressa.
+	FlagHidden AnnotFlags = 1 << 1
+	// FlagPrint é o bit 3 (valor 4): anotação deve sair na impressão.
+	FlagPrint AnnotFlags = 1 << 2
+	// FlagNoView é o bit 6 (valor 32): anotação não aparece na tela.
+	FlagNoView AnnotFlags = 1 << 5
+)
+
+// minVisibleCA é o limiar de /CA da Emenda 1 do ADR 0005: opacidade abaixo de 0,1 conta como invisível.
+const minVisibleCA = 0.1
+
+// AnnotInfo é uma anotação lida da página, com os campos que a decisão de duplicata precisa.
+//
+// Subtype é o /Subtype do PDF ("Highlight", "Text", "Square"...), não o tipo do domínio.
+// WHY: anotações externas podem ser de tipos que o domínio não modela, e a chave de
+// duplicata (ADR 0005) compara o subtipo como string.
+//
+// CA: o adapter deve preencher 1.0 quando /CA estiver ausente, que é o default do PDF.
+// WHY: o zero value de float64 é 0, e 0 seria lido como anotação invisível.
+type AnnotInfo struct {
+	Page        int
+	AnnotsIndex int
+	Subtype     string
+	Rect        domain.Rect
+	Quads       []domain.Quad
+	Contents    string
+	NM          string
+	Flags       AnnotFlags
+	CA          float64
+	HasOC       bool
+}
+
+// Visible diz se a anotação conta como visível para a decisão de duplicata.
+//
+// Segue ADR 0005, Emenda 1 (2026-11-17), seção "Invisível (nunca duplicata) se tiver
+// qualquer um": Invisible, Hidden ou NoView; /OC presente; /CA < 0,1; Rect com área 0.
+// WHY tratar como invisível o que não dá para provar visível: a Emenda deixa a dúvida para
+// o lado seguro. Se uma marca oculta fosse tratada como visível, o app suprimiria uma
+// anotação nova por causa de uma duplicata que o leitor nem mostra. Hoje a regra
+// "/AP ausente ou sem conteúdo desenhável" da Emenda não tem campo em AnnotInfo; entra com a T037.
+func (a AnnotInfo) Visible() bool {
+	if a.Flags&(FlagInvisible|FlagHidden|FlagNoView) != 0 {
+		return false
+	}
+	if a.HasOC {
+		return false
+	}
+	if a.CA < minVisibleCA {
+		return false
+	}
+	return rectArea(a.Rect) > 0
+}
+
+// rectArea usa Normalize porque o Rect lido pode vir com X1<X0 ou Y1<Y0; sem normalizar,
+// a área sairia negativa e uma anotação real seria tomada por área zero.
+func rectArea(r domain.Rect) float64 {
+	n := r.Normalize()
+	return (n.X1 - n.X0) * (n.Y1 - n.Y0)
+}
+
+// KeyFields monta os campos da chave de duplicata (ADR 0005).
+//
+// Highlight e Underline usam QuadPoints na ordem gravada; as demais usam o Rect.
+// WHY a ordem gravada e não a normalizada: a forma canônica do ADR 0005 pega os pontos
+// na ordem do arquivo, e reordená-los mudaria a chave de uma anotação igual.
+func (a AnnotInfo) KeyFields() domain.KeyFields {
+	coords := []float64{a.Rect.X0, a.Rect.Y0, a.Rect.X1, a.Rect.Y1}
+	if a.Subtype == "Highlight" || a.Subtype == "Underline" {
+		coords = flattenQuads(a.Quads)
+	}
+	return domain.KeyFields{Page: a.Page, Subtype: a.Subtype, Coords: coords, Text: a.Contents}
+}
+
+// flattenQuads achata os quads em uma lista de coordenadas, mantendo a ordem de cada quad.
+func flattenQuads(qs []domain.Quad) []float64 {
+	out := make([]float64, 0, len(qs)*8)
+	for _, q := range qs {
+		out = append(out, q[:]...)
+	}
+	return out
+}
+
+// Link é um link clicável da página. Kind diz o que o clique faz; URI e DestPage são
+// preenchidos conforme o Kind (domain.DecideAction decide se a URI pode ser aberta).
+type Link struct {
+	Rect     domain.Rect
+	Kind     domain.ActionKind
+	URI      string
+	DestPage int
+}
+
+// OutlineItem é um item do sumário (bookmarks). Title vem cru do PDF.
+// WHY cru: o sanitizador (domain/sanitize.go) é da UI e da CLI, que sabem onde o texto
+// vai aparecer. Se o engine já sanitizasse, a CLI receberia um texto diferente do arquivo.
+type OutlineItem struct {
+	Title    string
+	Page     int
+	Children []OutlineItem
+}
+
+// Engine é o contrato do motor. Páginas são 1-based, como no resto do app (ADR 0005).
+// Páginas fora do intervalo devolvem domain.ErrPageRange.
+type Engine interface {
+	// Open lê o documento. O adapter copia o conteúdo para memória com teto (T022), porque
+	// o motor precisa de bytes contíguos e um io.ReadSeeker não cabe nele direto.
+	Open(ctx context.Context, r io.ReadSeeker) error
+	PageCount() (int, error)
+	PageInfo(page int) (PageInfo, error)
+	// RenderPage chama domain.CheckRenderSize antes de alocar a imagem e respeita ctx.
+	// WHY antes de alocar: w*h pode ser enorme por causa de um MediaBox hostil; a checagem
+	// precisa vir antes da alocação para o processo não tentar reservar a memória primeiro.
+	RenderPage(ctx context.Context, page int, opt RenderOptions) (*image.RGBA, error)
+	Search(ctx context.Context, query string) ([]SearchHit, error)
+	Annotations(page int) ([]AnnotInfo, error)
+	Links(page int) ([]Link, error)
+	Outline() ([]OutlineItem, error)
+	// SelectionText devolve o texto sob as quads, uma linha por quad, separadas por "\n" (AC9.8).
+	SelectionText(page int, quads []domain.Quad) (string, error)
+	Close() error
+}

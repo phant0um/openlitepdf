@@ -38,7 +38,7 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 
 ## Fase 3 — Motor
 
-- [ ] T020 [P] → T010. Interface Engine (Annotations expõe NM, Flags, CA, Rect; SelectionText por quads; render com flag de impressão) e fake. internal/engine/. AC: AC4.15, AC5.1.
+- [x] T020 [P] → T010. Interface Engine (Annotations expõe NM, Flags, CA, Rect; SelectionText por quads; render com flag de impressão) e fake. internal/engine/. AC: AC4.15, AC5.1.
 - [ ] T021 [P] → T013. Cache do wazero. internal/cache/. AC: AC7.2, AC7.3.
 - [ ] T022 → T020, T021. Adapter pdfium: FSConfig vazio não-nil, stat + LimitReader de 500 MB, teto de memória, CloseOnContextDone, bytes em memória, recarga. internal/engine/pdfium/. AC: AC6.1, AC6.3, AC6.10, AC4.14.
 - [ ] T023 → T022. Render com flag de anotação, 64 MP, timeout 5 s. AC: AC1.1, AC2.4, AC6.5.
