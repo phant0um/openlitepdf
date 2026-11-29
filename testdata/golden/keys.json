@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "vectors": [
+    {
+      "name": "highlight-1-quad",
+      "page": 1,
+      "subtype": "Highlight",
+      "coords": [
+        72.5,
+        700,
+        200.25,
+        700,
+        200.25,
+        715,
+        72.5,
+        715
+      ],
+      "text": "trecho",
+      "canonical": "1|Highlight|72.50,700.00,200.25,700.00,200.25,715.00,72.50,715.00|trecho",
+      "digest": "0f5bb6d88ee0607a697f89c9a751f9a6"
+    },
+    {
+      "name": "highlight-2-quads",
+      "page": 3,
+      "subtype": "Highlight",
+      "coords": [
+        72,
+        700,
+        200,
+        700,
+        200,
+        715,
+        72,
+        715,
+        72,
+        680,
+        150,
+        680,
+        150,
+        695,
+        72,
+        695
+      ],
+      "text": "dois quads",
+      "canonical": "3|Highlight|72.00,700.00,200.00,700.00,200.00,715.00,72.00,715.00;72.00,680.00,150.00,680.00,150.00,695.00,72.00,695.00|dois quads",
+      "digest": "d78b9651b7f0761494e55715f4ff326b"
+    },
+    {
+      "name": "underline",
+      "page": 2,
+      "subtype": "Underline",
+      "coords": [
+        100,
+        500,
+        180,
+        500,
+        180,
+        512,
+        100,
+        512
+      ],
+      "text": "sublinhado",
+      "canonical": "2|Underline|100.00,500.00,180.00,500.00,180.00,512.00,100.00,512.00|sublinhado",
+      "digest": "2374dbf8c9133ff56a99cdb2e2d42e03"
+    },
+    {
+      "name": "nota-texto-acentuado",
+      "page": 1,
+      "subtype": "Text",
+      "coords": [
+        50,
+        600,
+        70,
+        620
+      ],
+      "text": "nota: cora\u00e7\u00e3o \u00e9 \u00f3timo",
+      "canonical": "1|Text|50.00,600.00,70.00,620.00|nota: cora\u00e7\u00e3o \u00e9 \u00f3timo",
+      "digest": "0e18c707062e9aa061a2e8fdc6ca6562"
+    },
+    {
+      "name": "nota-texto-nfd",
+      "page": 1,
+      "subtype": "Text",
+      "coords": [
+        50,
+        560,
+        70,
+        580
+      ],
+      "text": "cafe\u0301",
+      "canonical": "1|Text|50.00,560.00,70.00,580.00|caf\u00e9",
+      "digest": "5d713f3d5bf744c2c200e0b1cf3b602d"
+    },
+    {
+      "name": "coordenada-negativa-vira-zero",
+      "page": 1,
+      "subtype": "Text",
+      "coords": [
+        -0.001,
+        100,
+        50,
+        120
+      ],
+      "text": "rodape",
+      "canonical": "1|Text|0.00,100.00,50.00,120.00|rodape",
+      "digest": "664adc2c3eb998651b5ff1da5b2e8c88"
+    },
+    {
+      "name": "fronteira-x-xx5",
+      "page": 1,
+      "subtype": "Text",
+      "coords": [
+        -10.015,
+        72.005,
+        100.125,
+        300.015
+      ],
+      "text": "fronteira",
+      "canonical": "1|Text|-10.02,72.01,100.13,300.02|fronteira",
+      "digest": "efe8299362a80bbb59fb30e52cffff57"
+    },
+    {
+      "name": "fronteira-float-2675",
+      "page": 4,
+      "subtype": "Highlight",
+      "coords": [
+        1.005,
+        1.005,
+        2.675,
+        1.005,
+        2.675,
+        2.675,
+        1.005,
+        2.675
+      ],
+      "text": "float",
+      "canonical": "4|Highlight|1.01,1.01,2.68,1.01,2.68,2.68,1.01,2.68|float",
+      "digest": "aca8848a3135986b2c6c24e5262df248"
+    },
+    {
+      "name": "subtipo-externo-square",
+      "page": 5,
+      "subtype": "Square",
+      "coords": [
+        10,
+        10,
+        60,
+        40
+      ],
+      "text": "",
+      "canonical": "5|Square|10.00,10.00,60.00,40.00|",
+      "digest": "825bb926130ac6feba1c8f9e12643508"
+    }
+  ]
+}

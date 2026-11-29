@@ -7,7 +7,8 @@ go-licenses; as seções estáticas vêm de third_party/notices/ e ficam fixas n
 declarada nelas.
 
 ==== Dependências do binário (go-licenses report ./...) ====
-(nenhuma dependência de terceiro no binário nesta versão)
+pacote,url,licença
+golang.org/x/text,https://cs.opensource.google/go/x/text/+/v0.43.0:LICENSE,BSD-3-Clause
 
 ==== pdfium.wasm embutido no go-pdfium v1.21.4 ====
 Componentes do pdfium.wasm embutido em github.com/klippa-app/go-pdfium@v1.21.4
