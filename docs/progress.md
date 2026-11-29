@@ -200,5 +200,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Feito:** T013 (commit 05ba6d6). Limites em `limits.go` e catálogo de erros com causa, próximo passo e exit code em `errors.go`; negativo plantado do AC9.5. Unidades: arquivo e memória em binário (500 MiB, 1 GiB), pixels em decimal (64 MP = 64.000.000), decisão do Nexus porque a spec só diz "MB". Mutações do Nexus, revertidas: entrada do catálogo removida → rc=1; checagem de Next desligada → rc=1.
 - **Feito:** T012 (commit 3b9fcdb). `URIAllowed` por allowlist, `DecideAction` (OpenAction e `/AA` nunca acionam) e `DisplayURL` com escape de Cf/bidi e host em punycode feito à mão (RFC 3492), sem `net/url` (depguard) nem dependência nova. Limite: só minúsculas, sem UTS #46 completo. Mutações: OpenAction aciona → rc=1; esquema case-sensitive → rc=1; host pelo primeiro `@` → **sobreviveu** (rc=0). O Nexus adicionou o caso com dois `@`; a mutação passou a reprovar (rc=1).
 - **Achados baixos abertos:** mensagens do catálogo repetem números das constantes sem teste de drift; overflow do punycode sem caso exercitado; host do `mailto` com dois `@` sem caso.
+- **Feito:** T017 (commits 6e3b7fc e a276a9c). `Sanitize` em modo linha única e multilinha. O Nexus corrigiu dois pontos da forge: uma sequência de quebras gerava vários espaços, e havia um U+202E cru num comentário de `sanitize.go` e no exemplo do AC8.5 da spec. Mutação sem a fusão de separadores → rc=1.
+- **Feito:** T015 (commit 5909923). Mapa de teclas com 25 ações, aliases e escopo de foco; `ErrKeymap` no catálogo. A ordem em `Key.String` é Cmd, Ctrl, Alt, Shift (convenção de menu do macOS). Mutação: escopo de foco ignorado → rc=1.
+- **Feito:** gate `make bidi-check` + `bidi-negative` (tools/bidi-check, só stdlib), no `make ci`. Ele varre a árvore inteira, exceto `.git` e binários (NUL nos primeiros 8 KiB, `.pdf`, `.png`, `.wasm`). O negativo planta U+202E num diretório temporário e exige exit 1. Mutação: faixa 202A–202E fora da lista → bidi-negative reprova. `make ci` exit 0.
+- **Lições:**
+  - O `grep -P` da primeira varredura deu verde falso por causa do locale; só um script com caso plantado é confiável.
+  - Parâmetro das ferramentas Write e Edit decodifica `\uXXXX` em rune crua: três arquivos do próprio gate saíram com bidi cru, e o gate os pegou.
+  - Reverter mutação com `git checkout --` apagou uma correção ainda não commitada. Agora a reversão usa backup.
 - **Pendências humanas:** aceitar ADR 0007 e ADR 0008; decidir AC4.6; T008.
-- **Próximo passo:** Fase 2: T017, T015, T019, T019a (`[P]`), depois T011, T014, T016, T018.
+- **Próximo passo:** Fase 2: T019, T019a (`[P]`), depois T011, T014, T016, T018.

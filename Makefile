@@ -5,7 +5,7 @@ GO ?= go
 BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative build integration perf size size-negative app ci \
-	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative notice notice-check notice-negative \
+	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative bidi-check bidi-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
@@ -193,6 +193,26 @@ workflow-lint:
 workflow-negative:
 	$(GO) -C tools/workflow-check test -count=1 ./...
 
+# Controle bidi cru (U+202E etc.) inverte a ordem visual do texto: o revisor lê uma coisa e
+# o compilador vê outra (Trojan Source). O gate varre a árvore inteira, exceto .git e binários.
+# Para citar a rune num doc ou teste, escreva o escape \u202E.
+BIDI_CHECK := $(GO) -C tools/bidi-check run .
+
+bidi-check:
+	$(BIDI_CHECK) $(CURDIR)
+
+# Negativo plantado: os testes do módulo cobrem cada rune; aqui o binário roda de ponta a ponta
+# sobre um diretório temporário com U+202E num .go e tem que sair com exit 1, não 0 nem 2.
+# A rune é escrita pelo printf em octal (\342\200\256 = UTF-8 de U+202E) para o Makefile não
+# carregar o caractere cru, que este mesmo gate reprovaria.
+bidi-negative:
+	$(GO) -C tools/bidi-check test -count=1 ./...
+	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	printf 'package x\n// a\342\200\256b\n' > "$$d/plantado.go"; \
+	rc=0; $(BIDI_CHECK) "$$d" > /dev/null || rc=$$?; \
+	if [ "$$rc" -ne 1 ]; then echo "bidi-negative: FALHA, plantado deu rc=$$rc, esperado 1"; exit 1; fi; \
+	echo "bidi-negative: ok (plantado reprovado com rc=1)"
+
 # NOTICE gerado: go-licenses sobre os pacotes do binário, mais as seções estáticas de
 # third_party/notices/. Determinístico (sem data, ordem estável): `notice` regrava o arquivo.
 notice:
@@ -271,4 +291,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
