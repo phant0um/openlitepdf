@@ -331,4 +331,16 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - A mutação que apagava a checagem do bit de execução sobrevivia. Entrou `TestCommandSandboxNaoExecutavel` (arquivo sem bit x e diretório).
   Mutações: sem deny de rede, sem deny de escrita, leitura liberada, sem checagem de existência, sem checagem de bit x, writer sem sandbox. Todas reprovam.
 - **Achado aberto:** a mensagem de `ErrSandboxMissing` diz "necessário para ler PDFs", mas o sandbox é exigido no save. A CLI (Fase 5) ou a T042 (doctor) devem corrigir o texto.
-- **Próximo passo:** T033.
+- **Feito:** T033. Caminho canônico e backup com rotação, `internal/store/backup.go`.
+  - `Canonical` resolve symlink (Abs + EvalSymlinks) e exige arquivo regular. `BackupDir` é `backups/<sha256 inteiro do caminho canônico>`, igual à chave do readstate.
+  - `Backup` copia para temporário no mesmo diretório, faz Sync e publica com `os.Link`, que falha se o nome existe. Rename sobrescreveria em silêncio dois saves no mesmo instante.
+  - Nome `<instante UTC com ns>.pdf`, e na colisão `_001`, `_002`. O separador é `_` porque `-` (0x2D) ordena antes de `.` (0x2E) e inverteria a ordem de criação (decisão da forge, conferida).
+  - Diretórios 0700 e arquivo 0600 com Chmod explícito, porque MkdirAll obedece o umask e não aperta diretório que já existe.
+  - Rotação conta só arquivos com nome de backup e mantém 5.
+- **Correção do Nexus na revisão:** com relógio atrasado (NTP, data trocada à mão), o backup novo ordenava como o mais antigo e a rotação o apagava logo depois de criar. O save seguiria sem backup do estado atual. Agora a rotação nunca apaga o recém-publicado. `TestRotacaoComRelogioAtrasadoPreservaORecemCriado` reprova a versão anterior.
+  Mutações: sem EvalSymlinks, sem filtro de nome, Link trocado por Rename, separador `-`, hash truncado, sem Chmod de diretório, sem Chmod de arquivo, rotação com 6, sem checagem de regular. Todas reprovam. Sobrevive: tirar o Sync (provar durabilidade exige crash real).
+- **Achados abertos:**
+  - APFS ignora caixa por padrão: `Doc.pdf` e `doc.pdf` abrem o mesmo arquivo, mas o EvalSymlinks preserva a caixa digitada e gera hashes diferentes. O AC4.13 cobre só symlink; fica para decisão humana.
+  - `os.Open` de um FIFO bloqueia. `Canonical` recusa não regular, mas há janela entre `Canonical` e `Backup`. A T034 deve abrir com O_NONBLOCK ou checar o fd.
+  - Caminhos de erro sem teste: falha no io.Copy ou no Sync (limpeza do temporário), 999 colisões, rotação que falha depois de publicar.
+- **Próximo passo:** T034 (save base).
