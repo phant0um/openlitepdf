@@ -49,6 +49,10 @@ const chunk = 64 << 10
 // O backup pode sobrar nos erros depois do passo 5, de propósito: é cópia do original, não
 // muda nada, e a rotação já cuida do teto.
 func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Request) (res Result, err error) {
+	// WHY defer no topo: roda por último, depois de todos os defers de limpeza, e troca o erro
+	// final num ponto só. Qualquer retorno desta função passa por ele, inclusive o ctx.Err() inicial.
+	defer func() { err = porCausa(ctx, err) }()
+
 	// WHY antes de tudo: com o contexto já cancelado, não há backup, temporário nem processo.
 	if err = ctx.Err(); err != nil {
 		return Result{}, err
@@ -199,6 +203,21 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 
 	// Passo 12. Result carrega o sha do arquivo novo para o próximo save da mesma sessão.
 	return Result{Canonical: canon, SHA256: newSHA, Backup: backup}, nil
+}
+
+// porCausa troca o erro de cancelamento genérico ("context canceled") pela causa do contexto,
+// quando há uma. WHY: WithCancel responde só Canceled, e a causa (ErrInterrupted, com o sinal)
+// é o que o chamador precisa para dizer ao usuário por que nada foi gravado. WHY só esse caso:
+// qualquer outro erro (disco, protocolo, RSS) passa intacto, para não mascarar a falha real.
+func porCausa(ctx context.Context, err error) error {
+	if err == nil || !errors.Is(err, context.Canceled) {
+		return err
+	}
+	causa := context.Cause(ctx)
+	if causa == nil || errors.Is(causa, context.Canceled) {
+		return err
+	}
+	return causa
 }
 
 // FileSHA256 calcula o sha256 do arquivo em path, para quem abre o Documento. Usa o mesmo

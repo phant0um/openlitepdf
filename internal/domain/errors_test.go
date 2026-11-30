@@ -20,6 +20,7 @@ var allSentinels = []error{
 	// errors.go
 	ErrDiskChanged, ErrReadOnly, ErrNotIncremental, ErrNeedRewrite, ErrSignatureWillBreak,
 	ErrSandboxMissing, ErrCacheInsecure, ErrKeymap, ErrEditStackFull, ErrSearchQuery,
+	ErrInterrupted,
 }
 
 // copyCatalog duplica a tabela para o negativo plantado mexer na cópia sem tocar
@@ -128,6 +129,7 @@ func TestClassifyExitPorGrupo(t *testing.T) {
 		{"arquivo grande é limite", ErrFileTooLarge, ExitFail},
 		{"sandbox ausente é dependência", ErrSandboxMissing, ExitDependency},
 		{"gravação não incremental é falha do save", ErrNotIncremental, ExitFail},
+		{"interrupção por sinal é falha do save", ErrInterrupted, ExitFail},
 		{"erro desconhecido é falha", errors.New("x"), ExitFail},
 	}
 	for _, c := range cases {

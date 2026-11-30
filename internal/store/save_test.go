@@ -554,3 +554,74 @@ func TestSaveNomeNoLimiteDoSistemaDeArquivos(t *testing.T) {
 		t.Fatalf("temporário sobrando: %v", tmps)
 	}
 }
+
+// Cancelamento com causa (T035): o sinal cancela com ErrInterrupted e o Save devolve essa causa,
+// não "context canceled", para o chamador explicar o que aconteceu. O svWriter imita o worker
+// interrompido: cancela o ctx no meio da escrita e devolve context.Canceled, como o Supervisor faz.
+// Negativo plantado: sem porCausa o erro volta como context.Canceled e o errors.Is reprova.
+func TestSaveCancelamentoComCausaDevolveACausa(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	p := svDoc(t, dir, "doc.pdf", svOriginal)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	w := &svWriter{
+		cuida: func(o []byte) []byte { return o[:len(o)/2] },
+		falha: context.Canceled,
+		antes: func() { cancel(domain.ErrInterrupted) },
+	}
+
+	_, err := svSaver(t, root, w).Save(ctx, p, svSHA(t, p), svReq)
+	if !errors.Is(err, domain.ErrInterrupted) {
+		t.Fatalf("quer ErrInterrupted, veio %v", err)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("a causa devolvida ainda carrega context.Canceled: %v", err)
+	}
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, svOriginal) {
+		t.Fatal("o original foi alterado")
+	}
+	if len(svTemporarios(t, dir)) != 0 {
+		t.Fatal("temporário sobrou depois do cancelamento")
+	}
+}
+
+// Cancelamento sem causa continua sendo context.Canceled: porCausa só troca quando há causa de
+// verdade. Negativo plantado: uma troca que devolvesse sempre a causa (nil ou Canceled) quebra aqui.
+func TestSaveCancelamentoSemCausaFicaCanceled(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	p := svDoc(t, dir, "doc.pdf", svOriginal)
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &svWriter{
+		falha: context.Canceled,
+		antes: cancel,
+	}
+
+	_, err := svSaver(t, root, w).Save(ctx, p, svSHA(t, p), svReq)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("quer context.Canceled, veio %v", err)
+	}
+	if errors.Is(err, domain.ErrInterrupted) {
+		t.Fatalf("sem causa, o erro não pode virar ErrInterrupted: %v", err)
+	}
+}
+
+// Causa presente não pode mascarar outra falha (T035): o ctx foi cancelado com ErrInterrupted,
+// mas o Writer falha por outro motivo. O erro devolvido é o da falha real, não a causa do sinal.
+// Negativo plantado: uma porCausa que trocasse qualquer erro pela causa do ctx reprova aqui.
+func TestSaveCausaNaoMascaraOutroErro(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	p := svDoc(t, dir, "doc.pdf", svOriginal)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	w := &svWriter{
+		cuida: func(o []byte) []byte { return o[:len(o)/2] },
+		falha: errSvSimulado,
+		antes: func() { cancel(domain.ErrInterrupted) },
+	}
+
+	_, err := svSaver(t, root, w).Save(ctx, p, svSHA(t, p), svReq)
+	if !errors.Is(err, errSvSimulado) {
+		t.Fatalf("quer a falha do Writer, veio %v", err)
+	}
+	if errors.Is(err, domain.ErrInterrupted) {
+		t.Fatalf("a causa do sinal mascarou a falha real: %v", err)
+	}
+}

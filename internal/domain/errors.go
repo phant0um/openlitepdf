@@ -51,6 +51,10 @@ var (
 	// ErrSearchQuery recusa o termo de busca antes de chegar ao motor: vazio, longo demais ou
 	// com controle/bidi. É entrada do usuário, então exit 2 (uso), não falha do arquivo.
 	ErrSearchQuery = errors.New("termo de busca inválido")
+	// ErrInterrupted: SIGINT ou SIGTERM chegou durante o save. Entra como causa do contexto
+	// (context.WithCancelCause), e o Save a devolve no lugar de "context canceled" para o
+	// chamador dizer ao usuário o que aconteceu.
+	ErrInterrupted = errors.New("gravação interrompida por sinal")
 )
 
 // entry liga um sentinela ao erro que o usuário vê. Campo embutido: UserError
@@ -98,6 +102,7 @@ var catalog = []entry{
 	{ErrSignatureWillBreak, UserError{"signature_break", "Salvar quebraria a assinatura digital do PDF.", "Salve o resultado em outro arquivo para manter o original assinado.", ExitFail}},
 	{ErrSandboxMissing, UserError{"sandbox_missing", "O sandbox-exec, necessário para ler PDFs, não foi encontrado.", "Rode `openlitepdf doctor`; leitura e busca continuam disponíveis.", ExitDependency}},
 	{ErrCacheInsecure, UserError{"cache_insecure", "A pasta de cache tem permissão insegura e foi recusada.", "Deixe a pasta de cache acessível só ao seu usuário e rode de novo.", ExitFail}},
+	{ErrInterrupted, UserError{"interrupted", "A gravação foi interrompida antes de terminar.", "Nada foi gravado no arquivo original; rode de novo.", ExitFail}},
 
 	// Mapa de teclas: defeito do código, não da entrada. O app não sobe com atalho em conflito.
 	{ErrKeymap, UserError{"keymap", "Atalho duplicado no mapa de teclas.", "Corrija DefaultKeymap; cada tecla serve a uma ação só.", ExitFail}},
