@@ -58,3 +58,12 @@ linters:
           deny:
             - pkg: "openlitepdf/internal/readstate"
               desc: "a CLI headless não lê nem grava o estado de leitura (constitution §5, AC7.5)"
+        # Parser hostil de PDF só no worker isolado (constitution §3). Fora dele, um import de
+        # pdfcpu colocaria o parser no processo do usuário, sem o sandbox do save. `files` com
+        # "!" é a negação do depguard v2: a regra vale para todo arquivo que NÃO está no worker.
+        pdfcpu-so-no-worker:
+          files:
+            - "!**/internal/worker/**"
+          deny:
+            - pkg: "github.com/pdfcpu"
+              desc: "pdfcpu só no worker isolado (constitution §3, ADR 0002)"

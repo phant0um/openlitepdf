@@ -6,6 +6,9 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
+
+	"openlitepdf/internal/worker"
 )
 
 // Versão fixa no código e não por -ldflags: um ldflags esquecido no build
@@ -26,6 +29,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		// para reportar a falha, retornar erro só mudaria o exit code.
 		_, _ = fmt.Fprintln(stdout, "openlitepdf "+version)
 		return 0
+	case worker.Subcommand:
+		// WHY os.Stdin direto e não o io.Reader recebido: o pedido do worker vem do processo
+		// pai pelo stdin real, e Run só repassa. Os fds 3, 4 e 5 são os herdados pelo ExtraFiles
+		// do pai; os.NewFile não valida o fd, o fstat do handshake é quem reprova um fd inválido.
+		return worker.Main(os.Stdin, stdout, stderr,
+			os.NewFile(3, "handshake"), os.NewFile(4, "entrada"), os.NewFile(5, "temporario"))
 	default:
 		// Subcomando desconhecido é uso inválido (exit 2, ADR da CLI), não
 		// erro de execução: o usuário digitou errado, nada foi tentado.
