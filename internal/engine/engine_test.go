@@ -32,6 +32,20 @@ func TestAnnotInfoVisible(t *testing.T) {
 		{"HasOC esconde", func(a *AnnotInfo) { a.HasOC = true }, false},
 		{"Rect com área 0 esconde", func(a *AnnotInfo) { a.Rect = domain.Rect{X0: 0, Y0: 0, X1: 0, Y1: 10} }, false},
 		{"Rect invertido com área > 0 visível", func(a *AnnotInfo) { a.Rect = domain.Rect{X0: 10, Y0: 10, X1: 0, Y1: 0} }, true},
+
+		// Emenda 2 (2026-11-30): /AP ausente conta como visível só em Highlight, Underline e Text.
+		// Cada linha tem o par negativo logo abaixo, para a exceção não virar regra geral.
+		{"Highlight sem /AP visível (Emenda 2)", func(a *AnnotInfo) { a.HasAP = false }, true},
+		{"Underline sem /AP visível (Emenda 2)", func(a *AnnotInfo) { a.Subtype = "Underline" }, true},
+		{"Text sem /AP visível (Emenda 2)", func(a *AnnotInfo) { a.Subtype = "Text" }, true},
+		{"Square sem /AP esconde (par negativo: fora da exceção)", func(a *AnnotInfo) { a.Subtype = "Square" }, false},
+		{"Highlight com /AP vazio esconde (hidden-dup-ap.pdf)", func(a *AnnotInfo) { a.HasAP = true; a.APDrawable = false }, false},
+		{"Text com /AP vazio esconde (mesma regra de /AP presente)", func(a *AnnotInfo) { a.Subtype = "Text"; a.HasAP = true; a.APDrawable = false }, false},
+		{"Square com /AP vazio esconde", func(a *AnnotInfo) { a.Subtype = "Square"; a.HasAP = true; a.APDrawable = false }, false},
+		{"Square com /AP desenhável visível", func(a *AnnotInfo) { a.Subtype = "Square"; a.HasAP = true; a.APDrawable = true }, true},
+		{"Highlight com /AP desenhável visível", func(a *AnnotInfo) { a.HasAP = true; a.APDrawable = true }, true},
+		{"/AP desenhável não salva Hidden", func(a *AnnotInfo) { a.Flags = FlagHidden; a.HasAP = true; a.APDrawable = true }, false},
+		{"/AP desenhável não salva /OC", func(a *AnnotInfo) { a.HasOC = true; a.HasAP = true; a.APDrawable = true }, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -51,7 +51,12 @@ func chaveDe(pagina int, subtipo string, quad [8]float64) string {
 }
 
 // chaveDuplicata é o highlight de referência do AC4.1 (quads 72,700,200,700,72,688,200,688).
-var chaveDuplicata = chaveDe(1, "highlight", [8]float64{72, 700, 200, 700, 72, 688, 200, 688})
+// WHY "Highlight" (e não "highlight"): é o /Subtype real que o worker grava e que o domínio
+// usa em PDFSubtype. Com a minúscula o /NM plantado era um rótulo que o app nunca gera, e o
+// negativo (a) passava sem exercitar a colisão (ADR 0005, Emenda 3). Este módulo não importa
+// internal/domain (é outro go.mod), então a conta fica aqui; o gate do store prova que bate
+// com domain.NMLabel.
+var chaveDuplicata = chaveDe(1, "Highlight", [8]float64{72, 700, 200, 700, 72, 688, 200, 688})
 
 // highlightAnnot monta o highlight de referência. flags vai para /F e extra entra no dict.
 // /NM leva a chave calculada, mas o ADR diz que /NM é só rótulo: o fixture só ganha força

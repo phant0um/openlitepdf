@@ -21,10 +21,6 @@ import (
 // essa informação, e o pai não a passa.
 const author = "OpenLitePDF"
 
-// noteSize é o lado do ícone da nota em pontos. A nota ocupa um quadrado a partir do
-// canto superior esquerdo do primeiro quad (decisão do plano: o quad é a posição).
-const noteSize = 20.0
-
 // truncater é o que o ramo de reescrita precisa da saída além de Seek: encurtar o arquivo.
 // WHY asserção de interface: io.ReadWriteSeeker não tem Truncate. Hoje a saída é sempre o
 // *os.File do fd 5, que tem; uma saída sem Truncate recusa a reescrita em vez de deixar bytes
@@ -102,7 +98,17 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) (Outcome, error
 		return Outcome{}, err
 	}
 
-	renderer, err := buildRenderer(typ, quads, req)
+	// WHY o sufixo se escolhe aqui: o ID precisa ser livre na página antes de o renderer existir,
+	// porque o pdfcpu recusa ID repetido na hora de anexar (ADR 0005, Emenda 3).
+	usados, err := nmsDaPagina(ctx, rc, req.Page)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("ler /NM da página: %w", err)
+	}
+	nm, err := escolheNM(domain.NMLabel(domain.AnnotKeyFields(req.Page, typ, quads, req.Text)), usados)
+	if err != nil {
+		return Outcome{}, err
+	}
+	renderer, err := buildRenderer(typ, quads, req, nm)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -203,14 +209,14 @@ func firmado(x *model.XRefTable) bool {
 // WHY a chave sai dos campos reais e não de req.Date: a idempotência do save compara o que
 // está no PDF, e o /NM precisa refletir a geometria que foi de fato gravada. Por isso a chave
 // usa as coordenadas quantizadas pelo domínio, na mesma ordem do arquivo.
-func buildRenderer(typ domain.AnnotType, quads []domain.Quad, req Request) (model.AnnotationRenderer, error) {
+func buildRenderer(typ domain.AnnotType, quads []domain.Quad, req Request, nm string) (model.AnnotationRenderer, error) {
 	yellow := &color.SimpleColor{R: 1, G: 1, B: 0}
-	subtype := domain.PDFSubtype(typ)
+	// WHY nm chega pronto: quem monta a chave é domain.AnnotKeyFields (o mesmo caminho que o store
+	// usa), e o sufixo de colisão é escolhido por escolheNM antes daqui.
 
 	switch typ {
 	case domain.Highlight, domain.Underline:
 		coords := flatten(quads)
-		nm := domain.NMLabel(domain.KeyFields{Page: req.Page, Subtype: subtype, Coords: coords})
 		qp := toQuadPoints(quads)
 		box := boundingBox(coords)
 		if typ == domain.Highlight {
@@ -221,11 +227,8 @@ func buildRenderer(typ domain.AnnotType, quads []domain.Quad, req Request) (mode
 			0, 0, 1, author, nil, nil, "", "", qp), nil
 
 	case domain.Note:
-		// A nota usa Rect (ADR 0005), então a chave recebe o mesmo retângulo que vai para o PDF.
-		x0 := quads[0][0]
-		y1 := quads[0][1]
-		rect := []float64{x0, y1 - noteSize, x0 + noteSize, y1}
-		nm := domain.NMLabel(domain.KeyFields{Page: req.Page, Subtype: subtype, Coords: rect, Text: req.Text})
+		// A nota usa Rect (ADR 0005): o mesmo retângulo que entra na chave vai para o PDF.
+		rect := domain.NoteRect(quads[0])
 		r := types.Rectangle{LL: types.Point{X: rect[0], Y: rect[1]}, UR: types.Point{X: rect[2], Y: rect[3]}}
 		return model.NewTextAnnotation(r, 0, req.Text, nm, req.Date, model.AnnPrint, yellow,
 			author, nil, nil, "", "", 0, 0, 1, false, "Note"), nil

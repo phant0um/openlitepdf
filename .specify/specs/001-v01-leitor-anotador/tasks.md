@@ -60,7 +60,7 @@ Checkpoint: AC do motor verdes sob `integration`.
 - [x] T034 → T031, T033. Save base: temporário O_EXCL, rename, modo, xattrs, sha em disco, W_OK, prefixo, recarga. internal/store/save.go. AC: AC4.7, AC4.16.
 - [x] T035 → T034. Sinais e limpeza do grupo do worker. internal/store/signals.go. AC: AC4.12.
 - [x] T036 → T034, T007. Versão < 1.4, assinatura, `--rewrite`/`--force`, ByteRange. internal/store/rewrite.go. AC: AC4.5, AC4.6, AC4.10.
-- [ ] T037 → T034, T011, T024. Idempotência no save (ADR 0005), `--allow-duplicate`, visibilidade ampliada. internal/store/idempotency.go. AC: AC4.15.
+- [x] T037 → T034, T011, T024. Idempotência no save (ADR 0005), `--allow-duplicate`, visibilidade ampliada. internal/store/idempotency.go. AC: AC4.15.
 
 Checkpoint: AC4.x verdes com fakes e sob `integration`.
 

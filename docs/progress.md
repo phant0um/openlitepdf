@@ -405,4 +405,38 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - `force` sem `rewrite` é ignorado em silêncio; decidir na T046 se é erro de uso.
   - O verificador de ByteRange aceita uma revisão só. O AC4.10 verifica o trecho original do arquivo salvo, e quem prova que o resto é incremento é a prova de prefixo do store.
   - O sha256 do `signed-v13-strict.pdf` está no PROVENANCE, mas nenhum gate o confere.
-- **Próximo passo:** T037 (idempotência no save, ADR 0005).
+
+## 2026-11-30 — T037
+
+- **Decisões humanas (2026-11-30):**
+  - Emenda 2 do ADR 0005. O pdfcpu grava highlight, underline e nota sem `/AP`. Para esses três subtipos, `/AP` ausente conta como visível, porque o leitor sintetiza a aparência. `/AP` presente sem conteúdo desenhável continua invisível.
+  - Emenda 3 do ADR 0005. O pdfcpu recusa ID repetido na página (`annotation.go:752`). O worker grava `olp-<chave>` e, se esse ID já existir, usa `-2`, `-3` e assim por diante, com teto de 1000.
+- **Feito:** T037.
+  - Domínio: `AnnotKeyFields` e `NoteRect` são a única montagem da chave. O worker usa essa montagem para o `/NM`, e o store para a duplicata. O `/NM` dos três tipos é igual ao de antes (`TestNMIgualAoCodigoAnterior`).
+  - Engine: `AnnotInfo` ganhou `HasAP` e `APDrawable` (`FPDFAnnot_HasKey`, `FPDFAnnot_GetAP` modo normal). `Visible()` aplica a Emenda 2.
+  - Store: passo 4b, entre o sha conferido e o backup.
+    - Duplicata visível devolve `Result{Duplicate: true}`, sem backup, temporário nem worker.
+    - `AllowDuplicate` pula a checagem.
+    - Erro de leitura das anotações barra o save.
+    - `Inspector` nil desliga a checagem.
+  - Integração (worker e pdfium reais):
+    - A segunda gravação igual não grava: sha igual, `%%EOF` igual.
+    - Os negativos (a), (e), (f) e o de 0,02 pt gravam. A diferença de 0,004 pt não grava.
+    - `AllowDuplicate` grava, e a marca nova sai com `-2`.
+    - O PDFium renderiza amarelo no highlight sem `/AP`. O negativo plantado é a mesma região sem anotação, que não tem amarelo.
+  - Fixtures: o gerador plantava o `/NM` com o subtipo em minúscula, então o negativo (a) passava sem exercitar a colisão. O gerador foi corrigido e três fixtures foram regenerados. Um gate novo prova que o `/NM` do fixture é o que o worker gravaria.
+- **Mutações (5):** todas reprovam.
+  - `Visible` sem a exceção de `/AP` ausente.
+  - Store ignorando `AllowDuplicate`.
+  - Store sem o filtro `Visible`.
+  - `desenhavel()` sempre true.
+  - `/NM` sem sufixo.
+- **Achados abertos:**
+  - O caso (b) do AC4.15, `/NM olp-<chave>` com campos diferentes, não tem fixture.
+  - O caso (d), outra página, só tem teste unitário com fake, porque falta um PDF de duas páginas.
+  - O store valida os quads pela MediaBox do PDFium, e o worker pela do pdfcpu. A divergência entre as duas não foi medida.
+  - O texto entra na chave de todo subtipo (ADR 0005, linha 17). Um highlight externo com `/Contents` não conta como duplicata.
+  - O teto de 1000 sufixos só foi testado na função pura.
+  - O aviso no stderr e a flag `--allow-duplicate` na CLI ficam para a T046.
+  - A `/CreationDate` do pdfcpu usa o relógio do worker, então não é determinística.
+- **Próximo passo:** T038.

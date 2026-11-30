@@ -46,3 +46,17 @@ O AC4.15 original confiava em `/NM`. O shield (F4) mostrou abuso: um PDF hostil 
 - Decisão de duplicata é campo a campo, não por hash: página, subtipo e texto NFC iguais; mesma contagem de pontos; cada coordenada convertida para centésimos de ponto inteiros (half-away-from-zero) e comparada com diferença ≤ 1. A chave (hash) serve só para rótulo `/NM`, ordenação e vetores golden.
 - Coordenadas na forma canônica separadas por `,`; quads separadas por `;`.
 - Vetores golden incluem valor exatamente na fronteira x,xx5.
+
+## Emenda 2 (2026-11-30, aprovada por Michel)
+
+- Contexto medido na T037: o pdfcpu v0.16.4 grava highlight, underline e nota sem `/AP`. Com a regra da Emenda 1 ao pé da letra, a anotação do próprio app seria invisível e nunca contaria como duplicata, e o AC4.15 ficaria impossível.
+- Para os subtipos `Highlight`, `Underline` e `Text`, `/AP` ausente conta como visível, porque o leitor sintetiza a aparência. A T037 prova isso renderizando com o PDFium a anotação sem `/AP` e achando os pixels dela.
+- `/AP` presente sem conteúdo desenhável continua invisível. O negativo (f) do AC4.15 (`testdata/hidden-dup-ap.pdf`) segue gravando.
+- Para os demais subtipos, `/AP` ausente segue invisível, como na Emenda 1.
+
+## Emenda 3 (2026-11-30, aprovada por Michel)
+
+- Contexto medido na T037: o pdfcpu v0.16.4 recusa anexar uma anotação quando outra da mesma página já tem o mesmo ID (`pkg/pdfcpu/annotation.go:752`, "duplicate annotation with id"). Com `/NM = olp-<chave>` fixo, isso quebra `--allow-duplicate` e deixa um PDF hostil bloquear o save, bastando pré-plantar o `/NM` numa anotação oculta.
+- O fixture `testdata/hostile-hidden-dup.pdf` plantava o `/NM` calculado com o subtipo em minúscula (`highlight`). Esse rótulo não é o real (`Highlight`), por isso o negativo (a) passava sem exercitar a colisão.
+- Decisão: o worker grava `/NM olp-<chave>`. Se esse ID já existir na página, usa `olp-<chave>-2`, depois `-3`, e assim por diante, até achar um livre. O `/NM` continua só rótulo e nunca entra na decisão de duplicata. No caso comum, sem colisão, o rótulo segue determinístico.
+- O gerador do fixture passa a usar o subtipo do PDF (`Highlight`), e o `hostile-hidden-dup.pdf` é regenerado com o `/NM` real.

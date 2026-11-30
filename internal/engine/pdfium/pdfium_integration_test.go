@@ -598,9 +598,8 @@ func TestAnotacaoHiddenDupOC(t *testing.T) {
 }
 
 // hidden-dup-ap.pdf (buildHiddenDupAP): Highlight com /F 4, sem /OC, /CA 1, e /AP cujo stream
-// não tem operador. A Emenda 1 diz que AP vazio é invisível, mas AnnotInfo ainda não tem o
-// campo para isso (entra com T037). Este teste afirma o estado atual e não a Emenda: quando
-// T037 entrar, a asserção de Visible vira false.
+// não tem operador. Emenda 1: AP vazio é invisível. A T037 fechou a lacuna: AnnotInfo agora
+// tem HasAP e APDrawable, e Visible usa os dois. Esta asserção era a lacuna e agora é false.
 func TestAnotacaoHiddenDupAPLacunaT037(t *testing.T) {
 	e := newEngine(t)
 	openFixture(t, e, "hidden-dup-ap.pdf")
@@ -608,8 +607,8 @@ func TestAnotacaoHiddenDupAPLacunaT037(t *testing.T) {
 	if a.Flags != engine.FlagPrint || a.HasOC || a.CA != 1 {
 		t.Errorf("Flags = %b, HasOC = %v, CA = %v; quer FlagPrint, sem OC, CA 1", a.Flags, a.HasOC, a.CA)
 	}
-	if !a.Visible() {
-		t.Error("Visible() = false; o campo de AP ainda não existe, então hoje o esperado é true (lacuna até T037)")
+	if a.Visible() {
+		t.Error("Visible() = true; /AP vazio tem que tornar a anotação invisível (Emenda 1, negativo f)")
 	}
 }
 

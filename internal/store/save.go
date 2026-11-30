@@ -28,6 +28,12 @@ type Saver struct {
 	Writer writer.AnnotWriter
 	Root   string           // raiz do backup (DefaultRoot em produção)
 	Now    func() time.Time // nil usa time.Now; o teste fixa o instante
+	// AllowDuplicate grava mesmo quando já existe a mesma anotação visível (`--allow-duplicate`).
+	AllowDuplicate bool
+	// Inspect lê as anotações do documento para a checagem de duplicata. Nil desliga a checagem:
+	// o save grava sempre. WHY nil existe: o store roda sem pdfium nos testes unitários e no
+	// caminho de quem não tem o motor; o CLI sempre passa um Inspector.
+	Inspect Inspector
 }
 
 // Result é o que sobra de um save bem-sucedido. SHA256 vira o openSHA do próximo save:
@@ -36,6 +42,9 @@ type Result struct {
 	Canonical string // caminho canônico gravado
 	SHA256    string // hex do arquivo novo
 	Backup    string // caminho do backup criado
+	// Duplicate diz que a anotação já existia visível e nada foi gravado. Canonical e SHA256 são
+	// os do original, sem mudança; Backup fica vazio, porque não houve gravação.
+	Duplicate bool
 	// Rewritten diz que o PDF foi reescrito por inteiro e a assinatura, se havia, foi invalidada.
 	// A CLI avisa isso ao usuário (AC4.6), porque o arquivo novo não é incremento do antigo.
 	Rewritten bool
@@ -101,6 +110,22 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	}
 	if _, err = orig.Seek(0, io.SeekStart); err != nil {
 		return Result{}, fmt.Errorf("voltar original: %w", err)
+	}
+
+	// Passo 4b. Duplicata roda depois do sha (o que foi conferido é o que será lido) e antes do
+	// backup: se já existe, não há nada a gravar, e backup ou temporário seriam lixo. WHY o
+	// AllowDuplicate pula a checagem por inteiro: a decisão já foi tomada pelo usuário.
+	if s.Inspect != nil && !s.AllowDuplicate {
+		dup, derr := duplicata(ctx, orig, s.Inspect, req)
+		if derr != nil {
+			return Result{}, derr
+		}
+		if dup {
+			return Result{Canonical: canon, SHA256: openSHA, Duplicate: true}, nil
+		}
+		if _, err = orig.Seek(0, io.SeekStart); err != nil {
+			return Result{}, fmt.Errorf("voltar original: %w", err)
+		}
 	}
 
 	// Passo 5. Só agora o backup é criado; o cancelamento já foi checado no início, e este

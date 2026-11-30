@@ -3,6 +3,7 @@ package pdfium
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
@@ -138,7 +139,30 @@ func (e *Engine) readAnnot(p requests.Page, idx, page int) (info engine.AnnotInf
 		return info, fmt.Errorf("chave OC da anotação %d: %w", idx, err)
 	}
 	info.HasOC = hasOC.HasKey
+
+	// /AP é lido em dois passos: a chave diz se existe, e o stream normal diz se desenha algo.
+	// WHY os dois: um /AP vazio (hidden-dup-ap.pdf) tem a chave e não desenha nada, e a Emenda 2
+	// o trata como invisível. Só a chave não distingue esse caso de um /AP com conteúdo.
+	hasAP, err := e.inst.FPDFAnnot_HasKey(&requests.FPDFAnnot_HasKey{Annotation: an, Key: "AP"})
+	if err != nil {
+		return info, fmt.Errorf("chave AP da anotação %d: %w", idx, err)
+	}
+	info.HasAP = hasAP.HasKey
+	if info.HasAP {
+		ap, err := e.inst.FPDFAnnot_GetAP(&requests.FPDFAnnot_GetAP{Annotation: an, AppearanceMode: enums.FPDF_ANNOT_APPEARANCEMODE_NORMAL})
+		if err != nil {
+			return info, fmt.Errorf("aparência normal da anotação %d: %w", idx, err)
+		}
+		info.APDrawable = desenhavel(ap.Value)
+	}
 	return info, nil
+}
+
+// desenhavel diz se o conteúdo do stream de aparência tem algo além de espaço. WHY o NUL entra
+// na lista: o PDFium devolve o stream como texto de 16 bits em alguns caminhos, e um byte zero
+// entre cada caractere faria um stream vazio parecer conteúdo.
+func desenhavel(conteudo string) bool {
+	return strings.Trim(conteudo, " \t\r\n\f\x00") != ""
 }
 
 // readQuads lê os attachment points (QuadPoints) da anotação. Só anotações de marcação

@@ -105,16 +105,27 @@ type AnnotInfo struct {
 	Flags       AnnotFlags
 	CA          float64
 	HasOC       bool
+	// HasAP diz se a chave /AP existe no dicionário da anotação.
+	HasAP bool
+	// APDrawable diz se o stream /AP normal tem conteúdo que não é só espaço. Só faz sentido
+	// com HasAP; sem /AP fica false.
+	APDrawable bool
 }
 
 // Visible diz se a anotação conta como visível para a decisão de duplicata.
 //
-// Segue ADR 0005, Emenda 1 (2026-11-17), seção "Invisível (nunca duplicata) se tiver
-// qualquer um": Invisible, Hidden ou NoView; /OC presente; /CA < 0,1; Rect com área 0.
+// Segue ADR 0005, Emenda 1 (2026-11-17): Invisible, Hidden ou NoView; /OC presente; /CA < 0,1;
+// Rect com área 0. Emenda 2 (2026-11-30) trata /AP:
+//   - /AP presente sem conteúdo desenhável é invisível (Emenda 1). O negativo é
+//     testdata/hidden-dup-ap.pdf.
+//   - /AP ausente é invisível, exceto em Highlight, Underline e Text. O pdfcpu v0.16.4 grava
+//     essas três sem /AP, e o leitor sintetiza a aparência. Sem a exceção, a marca do próprio
+//     app nunca contaria como duplicata e o AC4.15 ficaria impossível. A T037 provou o caso
+//     renderizando a anotação sem /AP com o PDFium.
+//
 // WHY tratar como invisível o que não dá para provar visível: a Emenda deixa a dúvida para
 // o lado seguro. Se uma marca oculta fosse tratada como visível, o app suprimiria uma
-// anotação nova por causa de uma duplicata que o leitor nem mostra. Hoje a regra
-// "/AP ausente ou sem conteúdo desenhável" da Emenda não tem campo em AnnotInfo; entra com a T037.
+// anotação nova por causa de uma duplicata que o leitor nem mostra.
 func (a AnnotInfo) Visible() bool {
 	if a.Flags&(FlagInvisible|FlagHidden|FlagNoView) != 0 {
 		return false
@@ -125,7 +136,23 @@ func (a AnnotInfo) Visible() bool {
 	if a.CA < minVisibleCA {
 		return false
 	}
-	return rectArea(a.Rect) > 0
+	if rectArea(a.Rect) <= 0 {
+		return false
+	}
+	return a.aparenciaVisivel()
+}
+
+// aparenciaVisivel aplica a regra de /AP da Emenda 2. Com /AP, vale o conteúdo desenhável.
+// Sem /AP, só os subtipos que o leitor desenha sozinho contam como visíveis.
+func (a AnnotInfo) aparenciaVisivel() bool {
+	if a.HasAP {
+		return a.APDrawable
+	}
+	switch a.Subtype {
+	case "Highlight", "Underline", "Text":
+		return true
+	}
+	return false
 }
 
 // rectArea usa Normalize porque o Rect lido pode vir com X1<X0 ou Y1<Y0; sem normalizar,
