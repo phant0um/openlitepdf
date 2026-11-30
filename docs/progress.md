@@ -287,4 +287,18 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - `ErrNotImplemented` foi removido, porque nenhum método o devolve mais.
   Mutações: flag ANNOT fora da impressão, impressão sem redução, sem `Sanitize`, sem o corte do espaço final, caixa por ponto fixo e junção com espaço → todas reprovam.
 - **Checkpoint da Fase 3:** os AC do motor estão verdes sob `integration`, exceto o golden de anotações (T027, bloqueado por T008).
-- **Próximo passo:** Fase 4, T030 (worker filho com handshake por fd 3).
+- **Feito:** T030 (commit 4e2c3ab). Lado filho do worker de gravação.
+  - Subcomando interno `__worker`, fora do usage. Exige pipe (FIFO) no fd 3 com nonce de 64 hex; sem isso sai com exit 2 (AC7.4). O PDF vem do fd 4 e a escrita vai só para o temporário do fd 5. Pedido JSON no stdin (1 MiB, sem campo desconhecido) e resposta JSON com eco do nonce, que o pai confere (T031).
+  - `Annotate` copia a entrada e chama `AddAnnotationsAsIncrement` do pdfcpu v0.16.4 com `ConfigPath = "disable"` (A13). Highlight, underline e note, com `/NM olp-<chave>` (ADR 0005). O original é prefixo exato e há um `%%EOF` a mais (AC4.3).
+  - Dependência nova: pdfcpu v0.16.4 e transitivas (x/crypto, x/image, yaml); NOTICE regerado. Binário em 15,3 MB (limite 41,9 MB).
+  - depguard `pdfcpu-so-no-worker`: import de pdfcpu fora do worker reprova o lint (negativo plantado em internal/cli).
+- **Correções do Nexus na revisão:**
+  - O negativo "arquivo regular no fd 3" era cego: o cursor ficava no fim do que fora escrito, a leitura vinha vazia e o teste reprovava pelo formato, não pelo fstat. Com `Seek(0)`, a mutação que desliga a checagem de FIFO passou a reprovar.
+  - Os testes de exit 2 não distinguiam "handshake recusado" de "subcomando desconhecido" (o usage também sai com 2). Agora conferem que o stderr vem do worker; a mutação que tira o `case __worker` da CLI reprova.
+  Mutações: FIFO desligado, campo extra aceito, case da CLI removido, NM da nota sem texto, sem `Sanitize` e pedido processado sem handshake → todas reprovam. Mutação equivalente: tirar o `Seek` ao fim antes do incremento não reprova, porque o `WriteIncr` do pdfcpu já faz esse `Seek`; o comentário registra isso.
+- **Achados abertos:**
+  - O nonce é lido com teto de 65 bytes e o resto do pipe é ignorado. "64 hex + \n + lixo" passa. Risco baixo, porque o pipe é do pai.
+  - O handshake espera EOF no pipe: o pai (T031) tem de fechar o lado de escrita depois do nonce, senão o filho cai no prazo de 2 s.
+  - O pdfcpu recusa incremento em PDF < 1.4 ("incremental writing not supported"). A T036 decide entre `--rewrite` e erro.
+  - Em erro, o temporário fica parcialmente escrito; quem descarta é o pai (T031/T034).
+- **Próximo passo:** T031 (supervisor: Setpgid, GOMEMLIMIT, RSS, timeout, LimitReader).
