@@ -379,4 +379,30 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Nenhum chamador de produção usa `Saver` ou `WithSignals` ainda. A ligação é da Fase 5 (T046 annotate) e da UI.
   - Sinal que chega depois de o worker terminar não aborta o save: o rename acontece e o save conclui. Isso é aceito, porque o original nunca fica pela metade.
   - Os testes de sinal ordenam a entrega com sleeps de 100 a 200 ms, porque o runtime não expõe gancho de entrega. A prova depende de tempo.
-- **Próximo passo:** T036 (versão < 1.4, assinatura, `--rewrite`/`--force`, ByteRange).
+- **Decisão humana (2026-11-30):** a versão do PDF é a efetiva, o maior entre cabeçalho e `/Version` do catálogo, como manda a spec do PDF e como o pdfcpu faz (`xreftable.go:249`). O `signed-v13.pdf` tem efetiva 1.5 (o pdfsign grava `/Version /1.5`, `sign/pdfcatalog.go:32-33`, sem opção) e passou a provar a regra da versão efetiva e o AC4.10. Para o AC4.6 entrou uma fixture nova. Spec AC4.5 e AC4.6 atualizadas.
+- **Feito:** T036, em duas frentes paralelas.
+  - Fixtures (`testdata/gen`):
+    - `v13.pdf`: sem assinatura, efetiva 1.3, conferido byte a byte (13 fixtures).
+    - `signed-v13-strict.pdf`: assinado, efetiva 1.3. Ele troca `/Version /1.5` por espaços de mesmo tamanho, então a assinatura fica quebrada de propósito (fallback aprovado, registrado no PROVENANCE) e a fixture fica fora do verificador de ByteRange.
+  - Worker: o pedido ganhou `rewrite` e `force`.
+    - Efetiva ≥ 1.4 grava incremento mesmo com `rewrite`, o que preserva a assinatura.
+    - Abaixo de 1.4, sem `rewrite`, recusa com `ErrNeedRewrite`. Assinado sem `force`, recusa com `ErrSignatureWillBreak`.
+    - Com consentimento, faz reescrita completa: AddAnnotations sem incremento, Truncate e WriteContext.
+    - "Assinado" vale por `/SigFlags` bit 1 ou por campo `/FT /Sig` com `/V`.
+  - Protocolo: a resposta traz `code` (do catálogo) e `rewritten`. O pai devolve o sentinela do domínio, o que fecha o achado da T031, em que todo erro do worker virava `internal`. `AnnotWriter.Write` devolve `(Outcome, error)`.
+  - Store:
+    - Reescrita sem consentimento vira `ErrWorkerProtocol`.
+    - Reescrita com consentimento pula a prova de prefixo, mas exige temporário não vazio.
+    - `Result.Rewritten` serve para o aviso de assinatura invalidada.
+  - Integração: AC4.5, AC4.6 e AC4.10 com o worker real. O AC4.10 usa o `signed.pdf` e o `signed-v13.pdf` (efetiva 1.5): incremento, com a assinatura do trecho original íntegra no verificador.
+- **Correções do Nexus na revisão:** três mutações sobreviviam, e cada uma ganhou um teste.
+  - Ignorar o campo `/V`: teste com o strict sem `/SigFlags`.
+  - Ignorar `/SigFlags`: teste com o strict sem `/V`.
+  - Trocar `< 1.4` por `<= 1.4`: teste com o basic com cabeçalho 1.4.
+  Mutações (14, entre forge e Nexus): todas reprovam.
+- **Achados abertos:**
+  - A CLI ainda não tem `annotate`. As flags `--rewrite` e `--force`, o aviso de assinatura invalidada e a mensagem exit 1 na borda ficam para a T046.
+  - `force` sem `rewrite` é ignorado em silêncio; decidir na T046 se é erro de uso.
+  - O verificador de ByteRange aceita uma revisão só. O AC4.10 verifica o trecho original do arquivo salvo, e quem prova que o resto é incremento é a prova de prefixo do store.
+  - O sha256 do `signed-v13-strict.pdf` está no PROVENANCE, mas nenhum gate o confere.
+- **Próximo passo:** T037 (idempotência no save, ADR 0005).
