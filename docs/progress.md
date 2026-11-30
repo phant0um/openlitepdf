@@ -280,4 +280,11 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - A página 2 diverge só 0,156% da página 1, pouco acima do limite de 0,1%. O golden tem pouca folga contra páginas de texto curto parecidas.
   - O `basic.pdf` é preto no branco, então a ordem de canais RGBA continua sem verificação.
 - **Bloqueio:** o golden de anotações (AC5.2), com o negativo "render sem `FPDF_ANNOT` reprova", depende do `annots-preview.pdf` (T008, humano).
-- **Próximo passo:** T028 (texto sob as quads e render de impressão).
+- **Feito:** T028 (commit 55a85de).
+  - `SelectionText` chama `FPDFText_GetBoundedText` na caixa envolvente de cada quad. Cada quad vira uma linha, e as linhas se juntam com "\n". Cada linha passa por `Sanitize` multilinha, e o espaço e o tab do fim da linha saem.
+  - O espaço final sai porque o PDFium devolve "termo-conhecido " para o retângulo exato do golden: o glifo do espaço seguinte começa na borda do quad. A correção do Nexus tira esse espaço em `joinLines` e mantém o recuo do início da linha.
+  - Impressão: `PrintDPI = 300`. Com `Print`, o tamanho passa por `FitPixels`, que reduz em vez de recusar, e as flags são sempre ANNOT|PRINTING. basic p1 sai em 2480×3509. `hostile-giant-page.pdf` sai em 8000×8000 (64 MP exatos); a mesma página sem `Print` continua `ErrPageTooLarge`.
+  - `ErrNotImplemented` foi removido, porque nenhum método o devolve mais.
+  Mutações: flag ANNOT fora da impressão, impressão sem redução, sem `Sanitize`, sem o corte do espaço final, caixa por ponto fixo e junção com espaço → todas reprovam.
+- **Checkpoint da Fase 3:** os AC do motor estão verdes sob `integration`, exceto o golden de anotações (T027, bloqueado por T008).
+- **Próximo passo:** Fase 4, T030 (worker filho com handshake por fd 3).
