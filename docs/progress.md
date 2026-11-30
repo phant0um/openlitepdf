@@ -367,4 +367,16 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Setuid, setgid e sticky não são copiados (só `Perm()`).
   - Erro de fsync do diretório depois do rename volta como erro, mas o arquivo já foi gravado. A CLI precisa de mensagem própria.
   - A sentinela nova cai no catálogo com exit 1; a mensagem final é da Fase 5.
-- **Próximo passo:** T035 (sinais e limpeza do grupo do worker).
+- **Feito:** T035. Sinais e limpeza, `internal/store/signals.go`.
+  - O worker roda em grupo próprio, então o Ctrl+C do terminal não chega a ele. Sem tratamento, SIGINT e SIGTERM matavam o pai pelo padrão do SO: o defer do Save não rodava, o `.tmp` ficava e o worker ficava órfão até o prazo.
+  - `WithSignals` transforma o primeiro SIGINT ou SIGTERM em cancelamento do ctx, com causa `domain.ErrInterrupted` (sentinela nova, exit 1). O caminho de ctx que já existia mata o grupo do worker, e o defer do Save remove o temporário.
+  - Sinais seguintes ficam absorvidos até o `stop`, para não matar o processo no meio da limpeza.
+  - `Save` devolve a causa do ctx no lugar de "context canceled", e só nesse caso.
+  - AC4.12 provado em processo separado. Um helper roda o Save com o worker real e recebe SIGTERM (e SIGINT) durante a pausa do gancho. O helper sai com exit 1 e code `interrupted`, nenhum `.tmp` sobra, o sha do original fica igual e o worker morre. Passou em 3 de 3 rodadas.
+  - Negativo plantado: o mesmo helper sem `WithSignals` morre pelo sinal, deixa o `.tmp` e o worker vivo. O teste exige esse resultado e limpa depois.
+  Mutações: `porCausa` inerte, sem Notify, Stop no início do handler, causa sem `%w`, stop sem cancel, entrada fora do catálogo. Todas reprovam. Sobrevive: a goroutine sair no primeiro sinal sem drenar o canal, que é equivalente porque o Notify ativo já absorve os sinais. O código foi simplificado por isso.
+- **Achados abertos:**
+  - Nenhum chamador de produção usa `Saver` ou `WithSignals` ainda. A ligação é da Fase 5 (T046 annotate) e da UI.
+  - Sinal que chega depois de o worker terminar não aborta o save: o rename acontece e o save conclui. Isso é aceito, porque o original nunca fica pela metade.
+  - Os testes de sinal ordenam a entrega com sleeps de 100 a 200 ms, porque o runtime não expõe gancho de entrega. A prova depende de tempo.
+- **Próximo passo:** T036 (versão < 1.4, assinatura, `--rewrite`/`--force`, ByteRange).
