@@ -22,6 +22,7 @@ const muitasPaginas = 10001
 
 var fixtures = []fixture{
 	{"basic.pdf", buildBasic},
+	{"v13.pdf", buildV13},
 	{"outline.pdf", buildOutline},
 	{"js-action.pdf", buildJSAction},
 	{"hostile-hidden-dup.pdf", buildHostileHiddenDup},
@@ -67,6 +68,15 @@ func buildBasic() []byte {
 		d.addPage(595, 842, textContent("pagina 3", 72, 760), ""),
 	}
 	return d.finish(kids, "", "")
+}
+
+// buildV13: PDF NÃO assinado com versão efetiva 1.3 (cabeçalho %PDF-1.3, catálogo sem /Version).
+// Mesma MediaBox do basic.pdf e uma página. Serve para provar que a versão efetiva segue o cabeçalho
+// quando nada no arquivo o eleva.
+func buildV13() []byte {
+	d := newPDFV13()
+	p := d.addPage(595, 842, textContent("versao 1.3", 72, 760), "")
+	return d.finish([]int{p}, "", "")
 }
 
 // buildOutline: os nós de bookmark são reservados antes das páginas. O corpo vem depois,

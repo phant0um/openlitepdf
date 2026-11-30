@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/color"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -24,6 +25,14 @@ const author = "OpenLitePDF"
 // canto superior esquerdo do primeiro quad (decisão do plano: o quad é a posição).
 const noteSize = 20.0
 
+// truncater é o que o ramo de reescrita precisa da saída além de Seek: encurtar o arquivo.
+// WHY asserção de interface: io.ReadWriteSeeker não tem Truncate. Hoje a saída é sempre o
+// *os.File do fd 5, que tem; uma saída sem Truncate recusa a reescrita em vez de deixar bytes
+// do PDF antigo no fim do novo.
+type truncater interface {
+	Truncate(size int64) error
+}
+
 func init() {
 	// WHY: achado A13 do spike. Com o valor padrão, o pdfcpu lê e tenta criar
 	// ~/Library/Application Support/pdfcpu/config.yml dentro de NewDefaultConfiguration, e
@@ -33,30 +42,32 @@ func init() {
 }
 
 // Annotate copia o PDF de in para out, valida o pedido contra a página real e anexa a
-// anotação como incremento. O original fica como prefixo exato do resultado (AC4.3).
+// anotação. Versão efetiva >= 1.4 recebe incremento: o original fica como prefixo exato do
+// resultado (AC4.3). Versão efetiva < 1.4 não tem incremento; só é reescrita, com consentimento
+// (AC4.5, AC4.6). Devolve Outcome{Rewritten: true} só quando reescreveu.
 //
 // WHY copiar para out antes de validar: o pdfcpu lê a MediaBox a partir de um ReadSeeker,
 // e a única entrada que ele lê é a do próprio out. Assim a validação roda sobre os mesmos
 // bytes que serão anexados, e não sobre uma segunda leitura que poderia divergir.
-func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) error {
+func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) (Outcome, error) {
 	req, typ, err := req.normalize()
 	if err != nil {
-		return err
+		return Outcome{}, err
 	}
 
 	// Lê um byte além do teto para detectar arquivo grande sem carregar o resto.
 	n, err := io.Copy(out, io.LimitReader(in, domain.ReadCapBytes))
 	if err != nil {
-		return fmt.Errorf("copiar entrada: %w", err)
+		return Outcome{}, fmt.Errorf("copiar entrada: %w", err)
 	}
 	if err := domain.CheckFileSize(n); err != nil {
-		return err
+		return Outcome{}, err
 	}
 	// Gancho de teste: no binário de produção é uma função vazia (testhook_default.go).
 	afterCopyHook()
 
 	if _, err := out.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("voltar ao início: %w", err)
+		return Outcome{}, fmt.Errorf("voltar ao início: %w", err)
 	}
 	ctx := context.Background()
 	conf := model.NewDefaultConfiguration()
@@ -64,36 +75,43 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) error {
 	// contagem fica zero e toda página parece fora do documento.
 	rc, err := api.ReadAndValidate(ctx, out, conf)
 	if err != nil {
-		return fmt.Errorf("ler PDF: %w", err)
+		return Outcome{}, fmt.Errorf("ler PDF: %w", err)
 	}
 	if req.Page > rc.PageCount {
-		return fmt.Errorf("%w: página %d de %d", domain.ErrPageRange, req.Page, rc.PageCount)
+		return Outcome{}, fmt.Errorf("%w: página %d de %d", domain.ErrPageRange, req.Page, rc.PageCount)
 	}
 
 	// PageBoundaries devolve uma entrada por página, na ordem. A MediaBox real, com origem,
 	// é o que as coordenadas precisam respeitar; PageDims daria só largura e altura.
 	pbs, err := rc.PageBoundaries(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("MediaBox: %w", err)
+		return Outcome{}, fmt.Errorf("MediaBox: %w", err)
 	}
 	mb := pbs[req.Page-1].MediaBox()
 	if mb == nil {
-		return errors.New("página sem MediaBox")
+		return Outcome{}, errors.New("página sem MediaBox")
 	}
 	media := domain.Rect{X0: mb.LL.X, Y0: mb.LL.Y, X1: mb.UR.X, Y1: mb.UR.Y}
 
 	quads, err := domain.ParseQuads(req.Quads, media)
 	if err != nil {
-		return err
+		return Outcome{}, err
 	}
 	ann := domain.Annotation{Page: req.Page, Type: typ, Quads: quads, Text: req.Text}
 	if err := ann.Validate(rc.PageCount, media); err != nil {
-		return err
+		return Outcome{}, err
 	}
 
 	renderer, err := buildRenderer(typ, quads, req)
 	if err != nil {
-		return err
+		return Outcome{}, err
+	}
+
+	// WHY a versão efetiva e não o cabeçalho: o catálogo pode declarar /Version 1.5 num arquivo
+	// com cabeçalho 1.3 (signed-v13). O PDF aceita incremento ali, então o cabeçalho sozinho não
+	// decide. Version() do pdfcpu já faz o maior dos dois (xreftable.go:249).
+	if rc.XRefTable.Version() < model.V14 {
+		return reescreve(ctx, rc, out, req, renderer)
 	}
 
 	// Seek ao fim antes de anexar: a leitura acima deixou o cursor no meio do arquivo, e
@@ -102,12 +120,82 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) error {
 	// linha é defesa contra mudança de versão: a mutação que a remove não reprova teste, e
 	// quem garante o AC4.3 é verificaIncremental, que confere o prefixo byte a byte.
 	if _, err := out.Seek(0, io.SeekEnd); err != nil {
-		return fmt.Errorf("ir ao fim: %w", err)
+		return Outcome{}, fmt.Errorf("ir ao fim: %w", err)
 	}
+	// WHY incremento mesmo com Rewrite: incremento preserva a assinatura (AC4.10). Reescrever
+	// um arquivo que não precisa invalidaria a assinatura sem ganho nenhum.
 	if err := api.AddAnnotationsAsIncrement(ctx, out, []string{strconv.Itoa(req.Page)}, renderer, conf); err != nil {
-		return fmt.Errorf("anexar anotação: %w", err)
+		return Outcome{}, fmt.Errorf("anexar anotação: %w", err)
 	}
-	return nil
+	return Outcome{}, nil
+}
+
+// reescreve grava o PDF inteiro, com a anotação, em out. Só serve para versão efetiva < 1.4,
+// onde o incremento não existe: pdfcpu recusa com "incremental writing not supported for PDF
+// version < V1.4" (api/annotation.go:150).
+//
+// WHY a anotação entra no contexto e não num incremento: pdfcpu.AddAnnotations com incr=false
+// só mexe no objeto em memória (annotation.go:988), e api.WriteContext grava o arquivo todo
+// (api/api.go:169). Sem isso o pdfcpu gravaria incremento, que a versão não aceita.
+func reescreve(c context.Context, rc *model.Context, out io.ReadWriteSeeker, req Request, renderer model.AnnotationRenderer) (Outcome, error) {
+	// WHY a ordem das recusas: sem consentimento a resposta é a mesma para qualquer arquivo
+	// antigo (AC4.5). Com consentimento, a assinatura é a única coisa que ainda pode impedir a
+	// gravação, então ela vem antes de qualquer escrita.
+	if !req.Rewrite {
+		return Outcome{}, domain.ErrNeedRewrite
+	}
+	// WHY sem Force, recusa: reescrever um PDF assinado invalida a assinatura, e isso só se faz
+	// com a escolha explícita do usuário (AC4.6).
+	if firmado(rc.XRefTable) && !req.Force {
+		return Outcome{}, domain.ErrSignatureWillBreak
+	}
+	tr, ok := out.(truncater)
+	if !ok {
+		return Outcome{}, errors.New("saída sem Truncate: não dá para reescrever o PDF")
+	}
+
+	added, err := pdfcpu.AddAnnotations(c, rc, types.IntSet{req.Page: true}, renderer, false)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("anexar anotação: %w", err)
+	}
+	if !added {
+		return Outcome{}, errors.New("nenhuma anotação adicionada")
+	}
+
+	// WHY Truncate antes de gravar: o out já tem a cópia do original. Sobrescrever sem encurtar
+	// deixaria bytes do PDF antigo depois do fim do novo, e o arquivo ficaria corrompido.
+	if err := tr.Truncate(0); err != nil {
+		return Outcome{}, fmt.Errorf("zerar saída: %w", err)
+	}
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		return Outcome{}, fmt.Errorf("voltar ao início da saída: %w", err)
+	}
+	if err := api.WriteContext(c, rc, out); err != nil {
+		return Outcome{}, fmt.Errorf("gravar PDF reescrito: %w", err)
+	}
+	return Outcome{Rewritten: true}, nil
+}
+
+// firmado diz se o PDF tem assinatura digital, usando o que o pdfcpu já lê no AcroForm na
+// validação. Duas fontes, e basta uma:
+//   - SignatureExist: bit 1 de /SigFlags do AcroForm (validate/form.go:893).
+//   - Signatures com Signed: campo /FT /Sig com /V (cacheSig, validate/form.go:313 e 352).
+//
+// WHY as duas: /SigFlags é a sinalização do documento, mas um campo assinado sem o bit ainda é
+// assinatura. Não checa validade criptográfica: um PDF com assinatura quebrada continua assinado
+// para o que importa aqui, que é não invalidar sem aviso.
+func firmado(x *model.XRefTable) bool {
+	if x.SignatureExist {
+		return true
+	}
+	for _, porObjeto := range x.Signatures {
+		for _, s := range porObjeto {
+			if s.Signed {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // buildRenderer monta o objeto do pdfcpu e põe o rótulo /NM = olp-<chave> (ADR 0005).

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -162,6 +163,102 @@ func TestLimitesDoAC61(t *testing.T) {
 }
 
 // Mesmo código, mesmos bytes. Sem isto o gate de fixtures-check vira ruído.
+// versaoEfetiva devolve a versão que um leitor usa: o maior entre o cabeçalho %PDF-x.y e o /Version
+// do catálogo (regra da spec; o pdfcpu faz igual em XRefTable.Version). Lê /Version com regex no
+// arquivo inteiro: basta para estes fixtures, que têm um catálogo só.
+func versaoEfetiva(data []byte) (float64, error) {
+	cab := regexp.MustCompile(`^%PDF-(\d+\.\d+)`).FindSubmatch(data)
+	if cab == nil {
+		return 0, errors.New("sem cabeçalho %PDF-x.y")
+	}
+	v, err := strconv.ParseFloat(string(cab[1]), 64)
+	if err != nil {
+		return 0, err
+	}
+	if m := regexp.MustCompile(`/Version\s*/(\d+\.\d+)`).FindSubmatch(data); m != nil {
+		c, err := strconv.ParseFloat(string(m[1]), 64)
+		if err != nil {
+			return 0, err
+		}
+		if c > v {
+			v = c
+		}
+	}
+	return v, nil
+}
+
+// v13.pdf prova a regra da versão efetiva no caso sem elevação: cabeçalho 1.3, /Version em lugar
+// nenhum do arquivo, uma página e MediaBox igual à do basic.pdf (595x842).
+func TestV13VersaoEfetiva13(t *testing.T) {
+	data := porNome(t, "v13.pdf")
+	if !bytes.HasPrefix(data, []byte("%PDF-1.3")) {
+		t.Fatal("cabeçalho não começa com %PDF-1.3")
+	}
+	if bytes.Contains(data, []byte("/Version")) {
+		t.Fatal("v13.pdf tem /Version: a versão efetiva deixaria de ser 1.3")
+	}
+	if !strings.Contains(string(data), "/MediaBox [0 0 595 842]") {
+		t.Fatal("MediaBox diferente da do basic.pdf")
+	}
+	if !strings.Contains(string(data), "/Count 1 ") {
+		t.Fatal("v13.pdf não tem exatamente 1 página")
+	}
+	v, err := versaoEfetiva(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != 1.3 {
+		t.Fatalf("versão efetiva = %v, esperada 1.3", v)
+	}
+}
+
+// Negativo plantado: o mesmo v13.pdf com /Version 1.5 no catálogo tem que dar 1.5. Se a função
+// ignorasse o catálogo, o teste acima passaria de graça e a regra da versão efetiva não seria provada.
+func TestVersaoEfetivaReprovaCatalogoElevado(t *testing.T) {
+	data := porNome(t, "v13.pdf")
+	planted := bytes.Replace(data, []byte("/Type /Catalog /Pages"), []byte("/Type /Catalog /Version /1.5 /Pages"), 1)
+	if bytes.Equal(planted, data) {
+		t.Fatal("trecho do catálogo não encontrado para plantar /Version")
+	}
+	v, err := versaoEfetiva(planted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != 1.5 {
+		t.Fatalf("versaoEfetiva ignorou /Version 1.5 do catálogo (deu %v): o gate seria cego", v)
+	}
+}
+
+// signed-v13-strict.pdf é gravado pelo testdata/gen/signed, não por este gerador (a assinatura não é
+// determinística). Aqui prova-se só o que se vê no arquivo gravado: cabeçalho 1.3, nenhum /Version,
+// /SigFlags 3 e campo de assinatura com /V. A assinatura está quebrada de propósito (ver PROVENANCE),
+// então o ByteRange não é verificado aqui.
+func TestSignedV13StrictVersaoEfetiva13(t *testing.T) {
+	data, err := os.ReadFile("../signed-v13-strict.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(data, []byte("%PDF-1.3")) {
+		t.Fatal("cabeçalho não começa com %PDF-1.3")
+	}
+	if bytes.Contains(data, []byte("/Version")) {
+		t.Fatal("signed-v13-strict.pdf tem /Version: a versão efetiva deixaria de ser 1.3")
+	}
+	if !bytes.Contains(data, []byte("/SigFlags 3")) {
+		t.Fatal("sem /SigFlags 3")
+	}
+	if !regexp.MustCompile(`/V \d+ 0 R`).Match(data) {
+		t.Fatal("campo de assinatura sem /V")
+	}
+	v, err := versaoEfetiva(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v != 1.3 {
+		t.Fatalf("versão efetiva = %v, esperada 1.3", v)
+	}
+}
+
 func TestDeterminismo(t *testing.T) {
 	for _, f := range fixtures {
 		if !bytes.Equal(f.build(), f.build()) {

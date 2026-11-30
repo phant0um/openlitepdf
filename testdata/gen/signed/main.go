@@ -7,7 +7,7 @@
 //
 //	go -C testdata/gen/signed run . -base testdata/basic.pdf -out testdata
 //
-// Saída: grava os dois PDFs e imprime o sha256 de cada um, para atualizar o PROVENANCE.
+// Saída: grava os três PDFs (signed-v13-strict.pdf inclusive) e imprime o sha256 de cada um, para atualizar o PROVENANCE.
 package main
 
 import (
@@ -87,7 +87,26 @@ func gerar(base, out string) error {
 		return err
 	}
 
-	for _, nome := range []string{"signed.pdf", "signed-v13.pdf"} {
+	// signed-v13-strict.pdf: a mesma base 1.3, mas sem /Version efetivo. O pdfsign grava
+	// /Version /1.5 no catálogo (pdfcatalog.go:32-33) e não tem opção para desligar, então o arquivo
+	// sai elevado e tirarVersao troca esse trecho. Efeito colateral aceito: a assinatura quebra.
+	bruto := filepath.Join(tmp, "signed-v13-bruto.pdf")
+	if err := assinar(base13, bruto, chave, cert); err != nil {
+		return err
+	}
+	conteudo, err := os.ReadFile(bruto)
+	if err != nil {
+		return err
+	}
+	strict, err := tirarVersao(conteudo)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(out, "signed-v13-strict.pdf"), strict, 0o644); err != nil {
+		return err
+	}
+
+	for _, nome := range []string{"signed.pdf", "signed-v13.pdf", "signed-v13-strict.pdf"} {
 		b, err := os.ReadFile(filepath.Join(out, nome))
 		if err != nil {
 			return err
@@ -96,6 +115,20 @@ func gerar(base, out string) error {
 		fmt.Printf("sha256 %s %s\n", nome, hex.EncodeToString(soma[:]))
 	}
 	return nil
+}
+
+// versaoElevada é o trecho que o pdfsign grava no catálogo quando a revisão original tem versão < 1.5.
+const versaoElevada = "/Version /1.5"
+
+// tirarVersao troca o /Version /1.5 por espaços do mesmo tamanho. O tamanho igual importa: o xref e o
+// /ByteRange guardam offsets, e qualquer diferença de tamanho desalinharia o arquivo inteiro. Exige
+// exatamente uma ocorrência: zero significa que a biblioteca mudou e o gerador não sabe o que troca;
+// duas significa que o trecho não é único e a troca pode pegar o lugar errado.
+func tirarVersao(pdf []byte) ([]byte, error) {
+	if n := bytes.Count(pdf, []byte(versaoElevada)); n != 1 {
+		return nil, fmt.Errorf("esperava 1 %q no PDF do pdfsign, achei %d", versaoElevada, n)
+	}
+	return bytes.Replace(pdf, []byte(versaoElevada), bytes.Repeat([]byte(" "), len(versaoElevada)), 1), nil
 }
 
 // assinar chama o pdfsign. Approval (e não Certification) porque uma assinatura de certificação

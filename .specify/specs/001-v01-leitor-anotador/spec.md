@@ -69,8 +69,8 @@ Critérios de aceitação (cada um verificável por comando):
 - AC4.2 Idem para `--type underline` e `--type note --text "..."`.
 - AC4.3 Gravação incremental: os bytes do original são prefixo exato do arquivo salvo, e o arquivo salvo tem um `%%EOF` a mais.
 - AC4.4 Antes do primeiro save, o original existe em `~/Library/Application Support/OpenLitePDF/backups/<sha256 do caminho canônico>/` (diretório 0700, arquivo 0600). Teste usa HOME temporário.
-- AC4.5 PDF com versão menor que 1.4: annotate sem `--rewrite` termina com exit 1 e mensagem que manda usar `--rewrite`; com `--rewrite`, reescreve. `--rewrite` sempre cria backup (verificar diretório de backup).
-- AC4.6 PDF assinado (`testdata/signed-v13.pdf`, versão < 1.4): `--rewrite` sem `--force` → exit 1 e mensagem dizendo que a assinatura será invalidada; `--rewrite --force` → reescreve com backup e avisa que a assinatura foi invalidada. `--force` sempre cria backup (verificar diretório de backup).
+- AC4.5 PDF com versão efetiva menor que 1.4 (`testdata/v13.pdf`): annotate sem `--rewrite` termina com exit 1 e mensagem que manda usar `--rewrite`; com `--rewrite`, reescreve. `--rewrite` sempre cria backup (verificar diretório de backup).
+- AC4.6 PDF assinado com versão efetiva < 1.4 (`testdata/signed-v13-strict.pdf`; versão efetiva = maior entre cabeçalho e `/Version` do catálogo, decisão humana de 2026-11-30; a assinatura dessa fixture está quebrada de propósito, ver `testdata/signed.PROVENANCE.md`): `--rewrite` sem `--force` → exit 1 e mensagem dizendo que a assinatura será invalidada; `--rewrite --force` → reescreve com backup e avisa que a assinatura foi invalidada. `--force` sempre cria backup (verificar diretório de backup).
 - AC4.7 Symlink: annotate sobre um symlink grava no alvo, e o symlink continua symlink. O modo do arquivo é preservado.
 - AC4.8 Anotação gravada pelo OpenLitePDF é lida por PDFium (`info --annots`) e por `pdfcpu annotations list` (interop).
 - AC4.9 `--quads` com NaN/Inf ou contagem não múltipla de 8 termina com exit 2. `--text` acima de 4.096 bytes termina com exit 2. Mais de 1.024 quads → exit 2; coordenada fora do MediaBox → exit 2.

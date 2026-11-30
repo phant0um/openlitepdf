@@ -11,7 +11,17 @@ import (
 // ordem: o mesmo código sempre emite os mesmos bytes. Não há data, ID aleatório nem map.
 type doc struct {
 	bodies [][]byte
+	// cabecalho é a primeira linha do arquivo. Fica no doc e não fixo no render porque a versão do
+	// cabeçalho é escolha do fixture: o v13.pdf precisa de %PDF-1.3 e os outros mantêm 1.7.
+	cabecalho string
 }
+
+// Cabeçalhos com a versão do arquivo. A segunda linha (bytes binários) é igual nas duas versões,
+// então só a versão muda entre os fixtures.
+const (
+	cabecalhoV17 = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
+	cabecalhoV13 = "%PDF-1.3\n%\xe2\xe3\xcf\xd3\n"
+)
 
 // alloc reserva um número de objeto. Reservar antes de preencher permite referência para
 // frente (uma página aponta para um conteúdo que só é escrito depois).
@@ -41,7 +51,7 @@ func (d *doc) render(root int) []byte {
 	var b bytes.Buffer
 	// Os bytes não-ASCII no cabeçalho avisam ferramentas de transferência de que isto é binário
 	// e não deve passar por conversão de texto (quebra de linha, encoding).
-	b.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+	b.WriteString(d.cabecalho)
 	offsets := make([]int, len(d.bodies))
 	for i, body := range d.bodies {
 		if body == nil {
@@ -68,11 +78,19 @@ func (d *doc) render(root int) []byte {
 // newPDF reserva três objetos fixos: 1 catálogo, 2 árvore de páginas, 3 fonte. A fonte é
 // Helvetica padrão (Type1 não embutida): sem fonte de terceiros, sem licença a conferir.
 func newPDF() *doc {
-	d := &doc{}
+	d := &doc{cabecalho: cabecalhoV17}
 	d.alloc()
 	d.alloc()
 	d.alloc()
 	d.set(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+	return d
+}
+
+// newPDFV13 é o newPDF com cabeçalho 1.3. O catálogo não ganha /Version: a versão efetiva é 1.3
+// porque nada no arquivo a eleva, e é isso que o teste do v13.pdf prova.
+func newPDFV13() *doc {
+	d := newPDF()
+	d.cabecalho = cabecalhoV13
 	return d
 }
 

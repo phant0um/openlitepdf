@@ -9,11 +9,21 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"openlitepdf/internal/domain"
 )
 
 // Subcommand é o nome interno do worker. Não aparece no usage: o usuário não deve chamar
 // isto. Chamado direto, sem o handshake, sai com exit 2 (AC7.4).
 const Subcommand = "__worker"
+
+// Outcome é o que o worker fez além de gravar bytes. Fica no pacote worker, e não no writer,
+// porque é o worker que sabe se reescreveu o arquivo; o pdfcpu não sai daqui.
+type Outcome struct {
+	// Rewritten é true quando o temporário é o PDF inteiro reescrito, e não um incremento. O
+	// store usa isto para pular a prova de prefixo, que não vale numa reescrita.
+	Rewritten bool
+}
 
 // response é a resposta JSON que o pai lê no stdout. O nonce volta sempre, para o pai
 // conferir que a resposta é deste pedido e não de outro processo que escreveu no mesmo pipe.
@@ -21,6 +31,12 @@ type response struct {
 	OK    bool   `json:"ok"`
 	Nonce string `json:"nonce"`
 	Error string `json:"error,omitempty"`
+	// Code é o código estável do catálogo quando o erro é conhecido. Vazio para erro
+	// desconhecido. WHY: sem ele o pai só vê texto, e todo erro do worker vira "internal".
+	// O código não dá poder ao filho: o pai só o usa para escolher a mensagem de erro.
+	Code string `json:"code,omitempty"`
+	// Rewritten avisa o pai que o worker reescreveu o PDF. O pai confere se havia consentimento.
+	Rewritten bool `json:"rewritten,omitempty"`
 }
 
 // Main roda o worker e devolve o exit code. Recebe os fds já abertos pelo chamador, para
@@ -44,14 +60,15 @@ func Main(stdin io.Reader, stdout, stderr io.Writer, fd3, fd4, fd5 *os.File) int
 	}
 
 	req, err := DecodeRequest(stdin)
+	var out Outcome
 	if err == nil {
-		err = Annotate(fd4, fd5, req)
+		out, err = Annotate(fd4, fd5, req)
 	}
 	if err != nil {
-		writeResponse(stdout, response{OK: false, Nonce: nonce, Error: err.Error()})
+		writeResponse(stdout, response{OK: false, Nonce: nonce, Error: err.Error(), Code: domain.CodeFor(err)})
 		return 1
 	}
-	writeResponse(stdout, response{OK: true, Nonce: nonce})
+	writeResponse(stdout, response{OK: true, Nonce: nonce, Rewritten: out.Rewritten})
 	return 0
 }
 

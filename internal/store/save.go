@@ -36,6 +36,9 @@ type Result struct {
 	Canonical string // caminho canônico gravado
 	SHA256    string // hex do arquivo novo
 	Backup    string // caminho do backup criado
+	// Rewritten diz que o PDF foi reescrito por inteiro e a assinatura, se havia, foi invalidada.
+	// A CLI avisa isso ao usuário (AC4.6), porque o arquivo novo não é incremento do antigo.
+	Rewritten bool
 }
 
 // chunk é o tamanho do bloco da comparação de prefixo. WHY bloco e não ReadFile: um PDF de
@@ -130,8 +133,15 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	if _, err = orig.Seek(0, io.SeekStart); err != nil {
 		return Result{}, fmt.Errorf("voltar original: %w", err)
 	}
-	if err = s.Writer.Write(ctx, orig, tmp, req); err != nil {
+	outcome, err := s.Writer.Write(ctx, orig, tmp, req)
+	if err != nil {
 		return Result{}, err
+	}
+	// WHY recusar aqui, antes da releitura: o worker reescreveu sem consentimento, e nada do
+	// que vem depois (disco, prefixo) corrige isso. O temporário sai pelo defer; o backup
+	// fica, como em todo save.
+	if outcome.Rewritten && !req.Rewrite {
+		return Result{}, fmt.Errorf("worker reescreveu o PDF sem consentimento: %w", domain.ErrWorkerProtocol)
 	}
 
 	// Passo 8. Outro programa pode ter salvo o arquivo enquanto o worker rodava. A releitura
@@ -154,15 +164,24 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	if err != nil {
 		return Result{}, fmt.Errorf("tamanho do temporário: %w", err)
 	}
-	if tmpLen <= origLen {
-		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
-	}
-	ok, err := isPrefix(orig, tmp, origLen)
-	if err != nil {
-		return Result{}, fmt.Errorf("conferir prefixo: %w", err)
-	}
-	if !ok {
-		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
+	if outcome.Rewritten {
+		// WHY sem prova de prefixo: numa reescrita o original não é prefixo do novo arquivo, e
+		// exigir isso reprovaria o próprio ramo que o usuário autorizou. O que dá para provar é
+		// que o worker entregou algo; um temporário vazio não é PDF nenhum.
+		if tmpLen == 0 {
+			return Result{}, fmt.Errorf("reescrita com temporário vazio: %w", domain.ErrWorkerProtocol)
+		}
+	} else {
+		if tmpLen <= origLen {
+			return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
+		}
+		ok, err := isPrefix(orig, tmp, origLen)
+		if err != nil {
+			return Result{}, fmt.Errorf("conferir prefixo: %w", err)
+		}
+		if !ok {
+			return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
+		}
 	}
 
 	// Hash do arquivo novo: sai aqui, com os bytes ainda no temporário, para não reabrir o
@@ -202,7 +221,7 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	}
 
 	// Passo 12. Result carrega o sha do arquivo novo para o próximo save da mesma sessão.
-	return Result{Canonical: canon, SHA256: newSHA, Backup: backup}, nil
+	return Result{Canonical: canon, SHA256: newSHA, Backup: backup, Rewritten: outcome.Rewritten}, nil
 }
 
 // porCausa troca o erro de cancelamento genérico ("context canceled") pela causa do contexto,

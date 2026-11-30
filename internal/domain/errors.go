@@ -176,6 +176,36 @@ func Classify(err error) UserError {
 	}
 }
 
+// CodeFor devolve o código estável do catálogo para o erro, ou "" quando nenhum sentinela casa.
+//
+// WHY "" e não "internal": o worker só repassa códigos que o pai consegue traduzir de volta com
+// SentinelForCode. Erro desconhecido fica sem código e segue o caminho de falha genérica.
+func CodeFor(err error) string {
+	for _, e := range catalog {
+		if errors.Is(err, e.sentinel) {
+			return e.Code
+		}
+	}
+	return ""
+}
+
+// SentinelForCode é o inverso de CodeFor: dado o código que veio do worker, devolve o sentinela
+// do catálogo. Código vazio ou desconhecido devolve false.
+//
+// WHY função pura sobre o catálogo: o pai confia no código do filho só para escolher a mensagem
+// de erro. Quem decide se grava é o store, nunca o código.
+func SentinelForCode(code string) (error, bool) {
+	if code == "" {
+		return nil, false
+	}
+	for _, e := range catalog {
+		if e.Code == code {
+			return e.sentinel, true
+		}
+	}
+	return nil, false
+}
+
 // detalhe tira o texto do sentinela da mensagem do erro e devolve o que sobrou
 // (sem ": " de separação). Vazio quando o erro é só o próprio sentinela.
 func detalhe(err error, sentinel error) string {

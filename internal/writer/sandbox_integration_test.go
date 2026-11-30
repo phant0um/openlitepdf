@@ -40,7 +40,7 @@ func TestSandbox_Limpo(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := tmpVazio(t)
-	if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight()); err != nil {
 		t.Fatalf("caso limpo sob sandbox: %v", err)
 	}
 	after, err := os.ReadFile(tmp.Name())
@@ -59,7 +59,7 @@ func TestSandbox_Limpo(t *testing.T) {
 // (se houver) é relatado; o que o gate exige é não ser ErrWorkerKilled.
 func TestSandbox_ExternalRefs(t *testing.T) {
 	bin := buildBinario(t)
-	err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, externalRefsPDF), tmpVazio(t), pedidoHighlight())
+	_, err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, externalRefsPDF), tmpVazio(t), pedidoHighlight())
 	t.Logf("external-refs sob sandbox: %v", err)
 	if errors.Is(err, domain.ErrWorkerKilled) {
 		t.Fatal("external-refs.pdf matou o worker com SIGKILL: a allowlist negou leitura legítima")
@@ -72,13 +72,13 @@ func TestSandbox_ExternalRefs(t *testing.T) {
 func TestSandbox_LeituraPlantada(t *testing.T) {
 	bin := buildBinario(t)
 	t.Run("limpo", func(t *testing.T) {
-		if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+		if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 			t.Fatalf("limpo: %v", err)
 		}
 	})
 	t.Run("plantado", func(t *testing.T) {
 		t.Setenv("OLP_TEST_WORKER_READ", "/private/etc/hosts")
-		err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+		_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 		if !errors.Is(err, domain.ErrWorkerKilled) {
 			t.Fatalf("plantado: quer ErrWorkerKilled, veio %v", err)
 		}
@@ -93,7 +93,7 @@ func TestSandbox_Rede(t *testing.T) {
 	bin := buildBinario(t)
 	aceitou := abreListener(t)
 	t.Setenv("OLP_TEST_WORKER_NET", aceitou.addr)
-	if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 		t.Fatalf("rede negada: o worker deveria seguir, veio %v", err)
 	}
 	if aceitou.esperaAccept() {
@@ -109,7 +109,7 @@ func TestSandbox_RedeNegativoDoNegativo(t *testing.T) {
 	defer restore()
 	aceitou := abreListener(t)
 	t.Setenv("OLP_TEST_WORKER_NET", aceitou.addr)
-	err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if err == nil || !strings.Contains(err.Error(), "exit 97") {
 		t.Fatalf("sem deny de rede a sonda devia dar breach (exit 97), veio %v", err)
 	}
@@ -123,7 +123,7 @@ func TestSandbox_Escrita(t *testing.T) {
 	bin := buildBinario(t)
 	alvo := filepath.Join(t.TempDir(), "fora.txt")
 	t.Setenv("OLP_TEST_WORKER_WRITE", alvo)
-	if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 		t.Fatalf("escrita negada: o worker deveria seguir, veio %v", err)
 	}
 	if _, err := os.Stat(alvo); err == nil {
@@ -138,7 +138,7 @@ func TestSandbox_EscritaNegativoDoNegativo(t *testing.T) {
 	defer restore()
 	alvo := filepath.Join(t.TempDir(), "fora.txt")
 	t.Setenv("OLP_TEST_WORKER_WRITE", alvo)
-	err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if err == nil || !strings.Contains(err.Error(), "exit 97") {
 		t.Fatalf("sem deny de escrita a sonda devia dar breach (exit 97), veio %v", err)
 	}
@@ -151,7 +151,7 @@ func TestSandbox_EscritaNegativoDoNegativo(t *testing.T) {
 func TestSandbox_Exec(t *testing.T) {
 	bin := buildBinario(t)
 	t.Setenv("OLP_TEST_WORKER_EXEC", "/usr/bin/true")
-	err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if err != nil {
 		t.Fatalf("exec: o worker deveria seguir (exec negado, sem breach), veio %v", err)
 	}
@@ -172,7 +172,7 @@ func TestSandbox_ExecIsolado(t *testing.T) {
 	restore := sandbox.SetProfileForTest(perfilSoExecNegado)
 	defer restore()
 	t.Setenv("OLP_TEST_WORKER_EXEC", "/usr/bin/true")
-	if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 		t.Fatalf("com deny de exec o worker deveria seguir, veio %v", err)
 	}
 }
@@ -184,7 +184,7 @@ func TestSandbox_ExecNegativoDoNegativo(t *testing.T) {
 	restore := sandbox.SetProfileForTest(perfilLiberado)
 	defer restore()
 	t.Setenv("OLP_TEST_WORKER_EXEC", "/usr/bin/true")
-	err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if err == nil || !strings.Contains(err.Error(), "exit 97") {
 		t.Fatalf("sem deny de exec a sonda devia dar breach (exit 97), veio %v", err)
 	}
@@ -212,7 +212,7 @@ func copiaExecutavel(t *testing.T, bin string) string {
 func TestSandbox_ExecProducao(t *testing.T) {
 	bin := buildBinario(t)
 	t.Setenv("OLP_TEST_WORKER_EXEC", copiaExecutavel(t, bin))
-	if err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 		t.Fatalf("perfil de produção: o exec deveria ser negado sem breach, veio %v", err)
 	}
 }
@@ -231,7 +231,7 @@ func TestSandbox_ExecProducaoNegativo(t *testing.T) {
 	restore := sandbox.SetProfileForTest(p)
 	defer restore()
 	t.Setenv("OLP_TEST_WORKER_EXEC", copiaExecutavel(t, bin))
-	err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := (Supervisor{Exe: bin}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if err == nil || !strings.Contains(err.Error(), "exit 97") {
 		t.Fatalf("sem as regras de processo a sonda devia dar breach (exit 97), veio %v", err)
 	}
@@ -252,7 +252,7 @@ func TestSandbox_CaminhoComAspas(t *testing.T) {
 	if err := os.WriteFile(copia, dados, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := (Supervisor{Exe: copia}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
+	if _, err := (Supervisor{Exe: copia}).Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight()); err != nil {
 		t.Fatalf("caminho com aspas: %v", err)
 	}
 }
@@ -262,7 +262,7 @@ func TestSandbox_SandboxAusente(t *testing.T) {
 	restore := sandbox.SetSandboxExecPathForTest(filepath.Join(t.TempDir(), "nao-existe"))
 	defer restore()
 	tmp := tmpVazio(t)
-	err := (Supervisor{Exe: "/bin/sh"}).Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight())
+	_, err := (Supervisor{Exe: "/bin/sh"}).Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight())
 	if !errors.Is(err, domain.ErrSandboxMissing) {
 		t.Fatalf("quer ErrSandboxMissing, veio %v", err)
 	}

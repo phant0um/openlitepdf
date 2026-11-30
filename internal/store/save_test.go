@@ -30,16 +30,19 @@ type svWriter struct {
 	falha    error
 	antes    func()
 	chamadas int
+	// reescreve faz o worker fingir uma reescrita de PDF antigo (Outcome.Rewritten).
+	reescreve bool
 }
 
-func (w *svWriter) Write(ctx context.Context, in, tmp *os.File, req worker.Request) error {
+func (w *svWriter) Write(ctx context.Context, in, tmp *os.File, req worker.Request) (worker.Outcome, error) {
 	w.chamadas++
+	out0 := worker.Outcome{Rewritten: w.reescreve}
 	if err := ctx.Err(); err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
 	orig, err := io.ReadAll(in)
 	if err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
 	if w.antes != nil {
 		w.antes()
@@ -49,9 +52,9 @@ func (w *svWriter) Write(ctx context.Context, in, tmp *os.File, req worker.Reque
 		out = w.cuida(orig)
 	}
 	if _, err := tmp.Write(out); err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
-	return w.falha
+	return out0, w.falha
 }
 
 // svIncremento é o worker certo: o original inteiro seguido de extra.

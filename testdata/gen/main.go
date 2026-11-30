@@ -81,5 +81,5 @@ func conferir(dir string) int {
 // ehAssinada reconhece as fixtures do T007 pelo nome exato, não por prefixo, para que um PDF
 // novo com nome parecido continue caindo na reprovação de "não é gerado".
 func ehAssinada(nome string) bool {
-	return nome == "signed.pdf" || nome == "signed-v13.pdf"
+	return nome == "signed.pdf" || nome == "signed-v13.pdf" || nome == "signed-v13-strict.pdf"
 }

@@ -38,7 +38,7 @@ func anotar(t *testing.T, req Request) ([]byte, string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	errAnnot := Annotate(in, out, req)
+	_, errAnnot := Annotate(in, out, req)
 	if err := out.Close(); err != nil {
 		t.Fatal(err)
 	}

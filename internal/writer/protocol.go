@@ -42,51 +42,73 @@ func (b *boundedBuf) String() string { return b.buf.String() }
 
 // workerResponse espelha a resposta do worker. Tipo local porque o do pacote worker é privado.
 type workerResponse struct {
-	OK    bool   `json:"ok"`
-	Nonce string `json:"nonce"`
-	Error string `json:"error"`
+	OK        bool   `json:"ok"`
+	Nonce     string `json:"nonce"`
+	Error     string `json:"error"`
+	Code      string `json:"code"`
+	Rewritten bool   `json:"rewritten"`
 }
 
 // checkResponse decide se a execução do filho foi um sucesso. Função pura para o teste
 // cobrir cada ramo sem processo. Sucesso exige exit 0, ok=true e o nonce deste pedido.
+// Devolve o Outcome do worker (reescrita ou não) junto com o erro.
 //
 // HOW: o exit code vem antes do JSON porque exit 2 é handshake recusado e nada foi tentado.
 // O nonce vem antes do ok: uma resposta com outro nonce não é deste pedido, então nem a
 // mensagem de erro dela é confiável.
-func checkResponse(raw []byte, nonce string, exitCode int) error {
+func checkResponse(raw []byte, nonce string, exitCode int) (worker.Outcome, error) {
 	switch exitCode {
 	case 2:
-		return fmt.Errorf("handshake recusado pelo worker: %w", worker.ErrHandshake)
+		return worker.Outcome{}, fmt.Errorf("handshake recusado pelo worker: %w", worker.ErrHandshake)
 	case 0, 1:
 	default:
-		return fmt.Errorf("exit %d fora de 0, 1 e 2: %w", exitCode, domain.ErrWorkerProtocol)
+		return worker.Outcome{}, fmt.Errorf("exit %d fora de 0, 1 e 2: %w", exitCode, domain.ErrWorkerProtocol)
 	}
 
 	var resp workerResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("resposta sem JSON válido: %w", domain.ErrWorkerProtocol)
+		return worker.Outcome{}, fmt.Errorf("resposta sem JSON válido: %w", domain.ErrWorkerProtocol)
 	}
 	if resp.Nonce != nonce {
-		return fmt.Errorf("nonce de outro pedido: %w", domain.ErrWorkerProtocol)
+		return worker.Outcome{}, fmt.Errorf("nonce de outro pedido: %w", domain.ErrWorkerProtocol)
 	}
 
 	if exitCode == 0 {
 		if resp.OK {
-			return nil
+			return worker.Outcome{Rewritten: resp.Rewritten}, nil
 		}
-		return fmt.Errorf("exit 0 com ok=false: %w", domain.ErrWorkerProtocol)
+		return worker.Outcome{}, fmt.Errorf("exit 0 com ok=false: %w", domain.ErrWorkerProtocol)
 	}
 
 	// exit 1: o worker recusou o pedido e disse por quê. A mensagem vem de parser hostil,
 	// então passa por Sanitize: ESC e bidi não chegam ao terminal do usuário.
 	if resp.OK {
-		return fmt.Errorf("exit 1 com ok=true: %w", domain.ErrWorkerProtocol)
+		return worker.Outcome{}, fmt.Errorf("exit 1 com ok=true: %w", domain.ErrWorkerProtocol)
 	}
 	msg := domain.Sanitize(resp.Error, domain.SingleLine)
-	if msg == "" {
-		return fmt.Errorf("exit 1 sem causa: %w", domain.ErrWorkerProtocol)
+
+	// WHY código antes da mensagem genérica: um código conhecido diz qual sentinela é, e o
+	// errors.Is do chamador (e o Classify) passam a funcionar. Código desconhecido cai no
+	// caminho antigo abaixo, e o sentinela continua sendo a única coisa que decide o exit.
+	if sent, ok := domain.SentinelForCode(resp.Code); ok {
+		return worker.Outcome{}, comSentinela(sent, msg)
 	}
-	return fmt.Errorf("worker recusou o pedido: %s", msg)
+	if msg == "" {
+		return worker.Outcome{}, fmt.Errorf("exit 1 sem causa: %w", domain.ErrWorkerProtocol)
+	}
+	return worker.Outcome{}, fmt.Errorf("worker recusou o pedido: %s", msg)
+}
+
+// comSentinela embrulha o sentinela com o detalhe da mensagem do filho (ex.: "página 5 de 2").
+//
+// WHY tirar o prefixo: a mensagem do worker já começa com o texto do sentinela, porque o worker
+// embrulha com %w. Repetir esse texto faria Classify tomar a frase inteira como detalhe.
+func comSentinela(sent error, msg string) error {
+	detalhe := strings.TrimLeft(strings.TrimPrefix(msg, sent.Error()), ": ")
+	if detalhe == "" {
+		return sent
+	}
+	return fmt.Errorf("%w: %s", sent, detalhe)
 }
 
 // workerEnv devolve o ambiente do filho com um único GOMEMLIMIT, o do worker.

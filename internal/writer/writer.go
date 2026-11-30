@@ -27,7 +27,9 @@ import (
 // AnnotWriter é o contrato que o store usa para gravar a anotação. Existe como interface
 // para o store testar sem processo real: o fake de internal/writer/fake implementa isto.
 type AnnotWriter interface {
-	Write(ctx context.Context, in, tmp *os.File, req worker.Request) error
+	// Outcome vem junto com o erro: o store precisa saber se o temporário é reescrita para decidir
+	// se a prova de prefixo se aplica (save.go, passo 7).
+	Write(ctx context.Context, in, tmp *os.File, req worker.Request) (worker.Outcome, error)
 }
 
 // Supervisor é a implementação real: roda o worker como processo filho. Exe vazio usa o
@@ -47,33 +49,34 @@ const workerGoMemLimit = "768MiB"
 // amostras mais longas; o pico exato é conferido depois pelo ru_maxrss.
 const sampleEvery = 10 * time.Millisecond
 
-// Write roda o worker sob sandbox-exec sobre in e grava a anotação em tmp. Retorna nil só com exit 0, ok=true
-// e nonce igual ao enviado. Em qualquer erro o grupo do filho já foi morto e reaped.
+// Write roda o worker sob sandbox-exec sobre in e grava a anotação em tmp. Retorna erro nil só com exit 0,
+// ok=true e nonce igual ao enviado; o Outcome diz se o worker reescreveu o PDF. Em qualquer erro o grupo
+// do filho já foi morto e reaped.
 //
 // HOW: o nonce vai pelo pipe do fd 3, não por argumento, porque argv aparece em `ps` para
 // qualquer usuário local. O pai fecha o lado de escrita do pipe para o filho ler até EOF.
-func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Request) error {
+func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Request) (worker.Outcome, error) {
 	// WHY antes de tudo: com contexto já cancelado não vale gastar um processo.
 	if err := ctx.Err(); err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
 
 	// WHY 32 bytes: 256 bits de entropia impedem que um processo estranho adivinhe o eco.
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return fmt.Errorf("gerar nonce: %w", err)
+		return worker.Outcome{}, fmt.Errorf("gerar nonce: %w", err)
 	}
 	nonce := hex.EncodeToString(raw)
 
 	body, err := json.Marshal(req)
 	if err != nil {
-		return fmt.Errorf("codificar pedido: %w", err)
+		return worker.Outcome{}, fmt.Errorf("codificar pedido: %w", err)
 	}
 
 	exe := s.Exe
 	if exe == "" {
 		if exe, err = os.Executable(); err != nil {
-			return fmt.Errorf("localizar binário: %w", err)
+			return worker.Outcome{}, fmt.Errorf("localizar binário: %w", err)
 		}
 	}
 
@@ -81,12 +84,12 @@ func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Requ
 	// criar processo nem abrir nada, então o temporário fica intacto (ADR 0006, exit 3).
 	cmd, err := sandbox.Command(exe, worker.Subcommand)
 	if err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
 
 	hr, hw, err := os.Pipe()
 	if err != nil {
-		return fmt.Errorf("criar pipe do handshake: %w", err)
+		return worker.Outcome{}, fmt.Errorf("criar pipe do handshake: %w", err)
 	}
 
 	// WHY grupo próprio (Setpgid): o kill precisa pegar o filho e qualquer neto dele com um
@@ -104,7 +107,7 @@ func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Requ
 	if err := cmd.Start(); err != nil {
 		_ = hr.Close()
 		_ = hw.Close()
-		return fmt.Errorf("iniciar worker: %w", err)
+		return worker.Outcome{}, fmt.Errorf("iniciar worker: %w", err)
 	}
 	// WHY fechar hr: o filho já tem a cópia do fd 3; o lado de leitura no pai não serve.
 	_ = hr.Close()
@@ -129,7 +132,7 @@ func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Requ
 	if _, err := hw.WriteString(nonce + "\n"); err != nil {
 		_ = hw.Close()
 		stop(fmt.Errorf("entregar nonce: %w", err))
-		return cause
+		return worker.Outcome{}, cause
 	}
 	_ = hw.Close()
 
@@ -169,19 +172,19 @@ loop:
 	// sobreviver ao save. Sem neto, o kill devolve ESRCH e não faz mal.
 	killGroup(pid)
 	if cause != nil {
-		return cause
+		return worker.Outcome{}, cause
 	}
 
 	exitCode := 0
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if !errors.As(waitErr, &ee) {
-			return fmt.Errorf("aguardar worker: %w", waitErr)
+			return worker.Outcome{}, fmt.Errorf("aguardar worker: %w", waitErr)
 		}
 		// WHY sinal é checado antes do exit code: com morte por sinal, ExitCode() devolve -1 e
 		// o erro cairia como protocolo, escondendo que o processo foi morto por fora.
 		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return fmt.Errorf("worker morto pelo sinal %v: %w", ws.Signal(), domain.ErrWorkerKilled)
+			return worker.Outcome{}, fmt.Errorf("worker morto pelo sinal %v: %w", ws.Signal(), domain.ErrWorkerKilled)
 		}
 		exitCode = ee.ExitCode()
 	}
@@ -191,7 +194,7 @@ loop:
 	// teto é reprovado por memória mesmo que tenha saído com 0 ou com erro próprio (exit 1),
 	// e a causa reportada é a verdadeira.
 	if maxRSSBytes(cmd.ProcessState) > limit {
-		return domain.ErrWorkerRSS
+		return worker.Outcome{}, domain.ErrWorkerRSS
 	}
 	return checkResponse(stdout.Bytes(), nonce, exitCode)
 }

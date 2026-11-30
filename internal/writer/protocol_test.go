@@ -43,7 +43,7 @@ func TestCheckResponse(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
-			err := checkResponse(c.raw, nonceTeste, c.exit)
+			_, err := checkResponse(c.raw, nonceTeste, c.exit)
 			if c.quer == nil {
 				if err != nil {
 					t.Fatalf("quer nil, veio %v", err)
@@ -61,7 +61,7 @@ func TestCheckResponse(t *testing.T) {
 // terminal: parser hostil pode mandar controle dentro do texto do erro.
 func TestCheckResponse_MensagemSanitizada(t *testing.T) {
 	raw := respostaJSON(t, workerResponse{OK: false, Nonce: nonceTeste, Error: "pedido\x1b[31m ruim"})
-	err := checkResponse(raw, nonceTeste, 1)
+	_, err := checkResponse(raw, nonceTeste, 1)
 	if err == nil {
 		t.Fatal("quer erro com a mensagem do worker, veio nil")
 	}
@@ -112,5 +112,62 @@ func TestBoundedBuf_DescartaExcesso(t *testing.T) {
 	}
 	if got := string(b.Bytes()); got != "abcd" {
 		t.Fatalf("guardou %q; quer \"abcd\"", got)
+	}
+}
+
+// TestCheckResponse_CodigoConhecidoViraSentinela prova a ponte do protocolo: o código que o
+// worker manda é traduzido de volta pelo catálogo, e o errors.Is do chamador acha o sentinela.
+// Sem isso todo erro do filho cairia em "internal" (achado da T031).
+func TestCheckResponse_CodigoConhecidoViraSentinela(t *testing.T) {
+	raw := respostaJSON(t, workerResponse{OK: false, Nonce: nonceTeste, Error: "versão do PDF abaixo de 1.4: versão do PDF abaixo de 1.4", Code: "need_rewrite"})
+	_, err := checkResponse(raw, nonceTeste, 1)
+	if !errors.Is(err, domain.ErrNeedRewrite) {
+		t.Fatalf("código need_rewrite: errors.Is falhou, veio %v", err)
+	}
+	if got := domain.Classify(err).Code; got != "need_rewrite" {
+		t.Fatalf("Classify: código %q, quer need_rewrite", got)
+	}
+}
+
+// Detalhe depois do sentinela vira a causa, sem repetir a frase do sentinela.
+func TestCheckResponse_CodigoComDetalhe(t *testing.T) {
+	raw := respostaJSON(t, workerResponse{OK: false, Nonce: nonceTeste, Error: domain.ErrPageRange.Error() + ": página 5 de 2", Code: "page_range"})
+	_, err := checkResponse(raw, nonceTeste, 1)
+	if !errors.Is(err, domain.ErrPageRange) {
+		t.Fatalf("errors.Is(ErrPageRange) falhou: %v", err)
+	}
+	if strings.Count(err.Error(), domain.ErrPageRange.Error()) != 1 {
+		t.Fatalf("frase repetida na mensagem: %q", err.Error())
+	}
+}
+
+// Código desconhecido segue o caminho antigo: não vira sentinela, e a mensagem é a do filho.
+func TestCheckResponse_CodigoDesconhecidoCaminhoAntigo(t *testing.T) {
+	raw := respostaJSON(t, workerResponse{OK: false, Nonce: nonceTeste, Error: "coisa estranha", Code: "codigo_inventado"})
+	_, err := checkResponse(raw, nonceTeste, 1)
+	if err == nil || !strings.Contains(err.Error(), "coisa estranha") {
+		t.Fatalf("caminho antigo: veio %v", err)
+	}
+	if errors.Is(err, domain.ErrWorkerProtocol) {
+		t.Fatalf("código desconhecido não deve virar protocolo por si só: %v", err)
+	}
+}
+
+// Código de sucesso é ignorado: exit 0 devolve nil mesmo com code preenchido.
+func TestCheckResponse_CodigoEmSucessoIgnorado(t *testing.T) {
+	raw := respostaJSON(t, workerResponse{OK: true, Nonce: nonceTeste, Code: "need_rewrite"})
+	out, err := checkResponse(raw, nonceTeste, 0)
+	if err != nil || out.Rewritten {
+		t.Fatalf("sucesso com code: err=%v rewritten=%v", err, out.Rewritten)
+	}
+}
+
+// Rewritten vem no sucesso e chega ao Outcome. Negativo plantado: sem o campo no protocolo, o
+// store nunca veria a reescrita, e a checagem de consentimento seria letra morta.
+func TestCheckResponse_RewrittenChegaAoOutcome(t *testing.T) {
+	raw := respostaJSON(t, workerResponse{OK: true, Nonce: nonceTeste, Rewritten: true})
+	out, err := checkResponse(raw, nonceTeste, 0)
+	if err != nil || !out.Rewritten {
+		t.Fatalf("Rewritten perdido: err=%v out=%+v", err, out)
 	}
 }

@@ -110,7 +110,7 @@ func TestSupervisor_Feliz(t *testing.T) {
 	}
 	tmp := tmpVazio(t)
 	ini := time.Now()
-	err = Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight())
+	_, err = Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmp, pedidoHighlight())
 	t.Logf("caso feliz: %s", time.Since(ini))
 	if err != nil {
 		t.Fatalf("feliz: %v", err)
@@ -138,7 +138,7 @@ func TestSupervisor_RSSEstourado(t *testing.T) {
 	t.Setenv("OLP_TEST_WORKER_ALLOC_MB", "256")
 	t.Setenv("OLP_TEST_WORKER_PAUSE_MS", "2000")
 	ini := time.Now()
-	err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	dur := time.Since(ini)
 	if !errors.Is(err, domain.ErrWorkerRSS) {
 		t.Fatalf("AC6.4: quer ErrWorkerRSS com teto de 64 MiB, veio %v", err)
@@ -156,7 +156,7 @@ func TestSupervisor_RSSEstourado(t *testing.T) {
 func TestSupervisor_Timeout(t *testing.T) {
 	bin := buildBinario(t)
 	trocaTimeout(t, time.Millisecond)
-	err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if !errors.Is(err, domain.ErrWorkerTimeout) {
 		t.Fatalf("AC6.11: quer ErrWorkerTimeout, veio %v", err)
 	}
@@ -178,7 +178,7 @@ func TestSupervisor_KillPorTamanho(t *testing.T) {
 	}
 	antes := sha256.Sum256(orig)
 	ini := time.Now()
-	err = Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, circularPDF), tmpVazio(t), pedidoHighlight())
+	_, err = Supervisor{Exe: bin}.Write(context.Background(), abreOriginal(t, circularPDF), tmpVazio(t), pedidoHighlight())
 	if !errors.Is(err, domain.ErrWorkerKilled) {
 		t.Fatalf("AC4.11: quer ErrWorkerKilled, veio %v", err)
 	}
@@ -239,7 +239,7 @@ func TestSupervisor_CancelamentoNaoDeixaFilho(t *testing.T) {
 		pgid = pid
 		cancel()
 	})
-	err := Supervisor{Exe: bin}.Write(ctx, abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
+	_, err := Supervisor{Exe: bin}.Write(ctx, abreOriginal(t, basicPDF), tmpVazio(t), pedidoHighlight())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("quer context.Canceled, veio %v", err)
 	}

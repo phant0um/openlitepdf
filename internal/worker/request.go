@@ -20,6 +20,13 @@ type Request struct {
 	Quads []float64 `json:"quads"`
 	Text  string    `json:"text"`
 	Date  string    `json:"date"`
+	// Rewrite autoriza reescrever o PDF inteiro quando ele é anterior a 1.4 (sem incremento).
+	// WHY campo do pedido e não decisão do worker: reescrever perde o original como prefixo,
+	// então só acontece com consentimento explícito do usuário, vindo do pai.
+	Rewrite bool `json:"rewrite"`
+	// Force autoriza reescrever mesmo um PDF assinado, que a reescrita invalida. Sem Rewrite
+	// não tem efeito, porque o worker só checa Force dentro do ramo de reescrita.
+	Force bool `json:"force"`
 }
 
 // maxRequestBytes é o teto do stdin. WHY 1 MiB: o pedido real cabe em pouco mais de 1 KB

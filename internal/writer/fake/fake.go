@@ -14,23 +14,24 @@ import (
 // Writer implementa writer.AnnotWriter. Err tem prioridade: com erro configurado, nada é
 // gravado, como o worker real faz quando falha antes do fim.
 type Writer struct {
-	Bytes []byte // gravado no temporário quando Err é nil
-	Err   error  // devolvido sem gravar nada
-	Calls int    // quantas vezes Write foi chamado
+	Bytes   []byte         // gravado no temporário quando Err é nil
+	Err     error          // devolvido sem gravar nada
+	Outcome worker.Outcome // devolvido junto com os bytes; Rewritten simula reescrita de PDF antigo
+	Calls   int            // quantas vezes Write foi chamado
 }
 
 // Compilação falha se Writer deixar de cumprir a interface.
 var _ writer.AnnotWriter = (*Writer)(nil)
 
 // Write conta a chamada e respeita ctx como o real: contexto cancelado devolve ctx.Err().
-func (w *Writer) Write(ctx context.Context, in, tmp *os.File, req worker.Request) error {
+func (w *Writer) Write(ctx context.Context, in, tmp *os.File, req worker.Request) (worker.Outcome, error) {
 	w.Calls++
 	if err := ctx.Err(); err != nil {
-		return err
+		return worker.Outcome{}, err
 	}
 	if w.Err != nil {
-		return w.Err
+		return worker.Outcome{}, w.Err
 	}
 	_, err := tmp.Write(w.Bytes)
-	return err
+	return w.Outcome, err
 }
