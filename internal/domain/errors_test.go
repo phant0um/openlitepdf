@@ -16,7 +16,7 @@ var allSentinels = []error{
 	ErrQuadOutOfBounds, ErrTextTooLong, ErrTextEncoding, ErrTextEmpty, ErrPageRange,
 	// limits.go
 	ErrFileTooLarge, ErrTooManyPages, ErrNoPages, ErrRenderSize, ErrPageTooLarge,
-	ErrRenderTimeout, ErrEngineMemory, ErrWorkerRSS, ErrWorkerTimeout, ErrMalformed,
+	ErrRenderTimeout, ErrEngineMemory, ErrWorkerRSS, ErrWorkerTimeout, ErrWorkerKilled, ErrWorkerProtocol, ErrMalformed,
 	// errors.go
 	ErrDiskChanged, ErrReadOnly, ErrNeedRewrite, ErrSignatureWillBreak,
 	ErrSandboxMissing, ErrCacheInsecure, ErrKeymap, ErrEditStackFull, ErrSearchQuery,

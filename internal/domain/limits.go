@@ -18,6 +18,12 @@ var (
 	ErrEngineMemory  = errors.New("motor PDF excedeu o limite de memória")
 	ErrWorkerRSS     = errors.New("processo excedeu o limite de memória residente")
 	ErrWorkerTimeout = errors.New("worker não respondeu a tempo")
+	// ErrWorkerKilled é o worker morto por sinal que o pai não mandou (ex.: SIGKILL do sandbox).
+	// Não é teto do app: o usuário só precisa tentar de novo ou dividir o arquivo.
+	ErrWorkerKilled = errors.New("worker morto por sinal externo")
+	// ErrWorkerProtocol é a resposta do worker fora do contrato (ausente, JSON inválido ou
+	// nonce de outro pedido). O pai descarta tudo: não há como confiar no resultado.
+	ErrWorkerProtocol = errors.New("resposta do worker fora do contrato")
 	// ErrMalformed agrupa parse falho, bomba de compressão e referência circular.
 	// Um código só porque, para o usuário, todos pedem a mesma ação: outro arquivo ou cópia limpa.
 	ErrMalformed = errors.New("PDF malformado ou estrutura hostil")
@@ -71,6 +77,11 @@ const (
 	// Folga de 15% porque a amostragem de RSS é a cada 10 ms: entre duas amostras o
 	// pico pode passar do limite, e sem a folga o gate acusaria falso positivo.
 	WorkerRSSSlack = 0.15
+
+	// Prazo total do processo worker (um save inteiro). WHY 30 s: a página tem 5 s (PageTimeout)
+	// e o worker faz parse, cópia e anexo do documento todo; 30 s cobre PDF grande legítimo sem
+	// deixar um filho travado segurar o save para sempre.
+	WorkerTimeout = 30 * time.Second
 )
 
 // CheckFileSize recusa o arquivo antes de qualquer leitura quando o tamanho já é conhecido.

@@ -1,0 +1,105 @@
+package writer
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/worker"
+)
+
+// Tetos de captura dos fds de saída do filho. WHY 64 KiB e 16 KiB: a resposta JSON tem
+// poucos bytes; qualquer coisa além disso é lixo ou ataque, e o pai não precisa guardar.
+const (
+	maxStdout = 64 << 10
+	maxStderr = 16 << 10
+)
+
+// boundedBuf guarda só os primeiros max bytes e descarta o resto.
+//
+// WHY devolver sempre len(p): um Write curto faria exec devolver erro e o filho morreria
+// por EPIPE, mascarando a causa real. Descartar em silêncio preserva o processo até o fim.
+type boundedBuf struct {
+	max int
+	buf bytes.Buffer
+}
+
+func (b *boundedBuf) Write(p []byte) (int, error) {
+	if room := b.max - b.buf.Len(); room > 0 {
+		if len(p) < room {
+			room = len(p)
+		}
+		b.buf.Write(p[:room])
+	}
+	return len(p), nil
+}
+
+func (b *boundedBuf) Bytes() []byte { return b.buf.Bytes() }
+
+func (b *boundedBuf) String() string { return b.buf.String() }
+
+// workerResponse espelha a resposta do worker. Tipo local porque o do pacote worker é privado.
+type workerResponse struct {
+	OK    bool   `json:"ok"`
+	Nonce string `json:"nonce"`
+	Error string `json:"error"`
+}
+
+// checkResponse decide se a execução do filho foi um sucesso. Função pura para o teste
+// cobrir cada ramo sem processo. Sucesso exige exit 0, ok=true e o nonce deste pedido.
+//
+// HOW: o exit code vem antes do JSON porque exit 2 é handshake recusado e nada foi tentado.
+// O nonce vem antes do ok: uma resposta com outro nonce não é deste pedido, então nem a
+// mensagem de erro dela é confiável.
+func checkResponse(raw []byte, nonce string, exitCode int) error {
+	switch exitCode {
+	case 2:
+		return fmt.Errorf("handshake recusado pelo worker: %w", worker.ErrHandshake)
+	case 0, 1:
+	default:
+		return fmt.Errorf("exit %d fora de 0, 1 e 2: %w", exitCode, domain.ErrWorkerProtocol)
+	}
+
+	var resp workerResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return fmt.Errorf("resposta sem JSON válido: %w", domain.ErrWorkerProtocol)
+	}
+	if resp.Nonce != nonce {
+		return fmt.Errorf("nonce de outro pedido: %w", domain.ErrWorkerProtocol)
+	}
+
+	if exitCode == 0 {
+		if resp.OK {
+			return nil
+		}
+		return fmt.Errorf("exit 0 com ok=false: %w", domain.ErrWorkerProtocol)
+	}
+
+	// exit 1: o worker recusou o pedido e disse por quê. A mensagem vem de parser hostil,
+	// então passa por Sanitize: ESC e bidi não chegam ao terminal do usuário.
+	if resp.OK {
+		return fmt.Errorf("exit 1 com ok=true: %w", domain.ErrWorkerProtocol)
+	}
+	msg := domain.Sanitize(resp.Error, domain.SingleLine)
+	if msg == "" {
+		return fmt.Errorf("exit 1 sem causa: %w", domain.ErrWorkerProtocol)
+	}
+	return fmt.Errorf("worker recusou o pedido: %s", msg)
+}
+
+// workerEnv devolve o ambiente do filho com um único GOMEMLIMIT, o do worker.
+//
+// WHY remover o herdado: o ambiente do pai pode trazer um GOMEMLIMIT próprio. Duas entradas
+// iguais, o Go usaria a última e o teto do filho deixaria de ser 768 MiB sem aviso.
+func workerEnv(base []string) []string {
+	out := make([]string, 0, len(base)+1)
+	for _, kv := range base {
+		if strings.HasPrefix(kv, "GOMEMLIMIT=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "GOMEMLIMIT="+workerGoMemLimit)
+}

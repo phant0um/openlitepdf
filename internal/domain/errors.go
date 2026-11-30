@@ -83,6 +83,8 @@ var catalog = []entry{
 	{ErrEngineMemory, UserError{"engine_memory", "O motor PDF estourou o limite de 1 GiB de memória.", "Divida o PDF em partes menores e abra cada uma.", ExitFail}},
 	{ErrWorkerRSS, UserError{"worker_rss", "O processo passou de 1 GiB de memória residente.", "Divida o PDF em partes menores e abra cada uma.", ExitFail}},
 	{ErrWorkerTimeout, UserError{"worker_timeout", "O processo de leitura não respondeu a tempo e foi encerrado.", "Tente de novo; se repetir, rode `openlitepdf doctor`.", ExitFail}},
+	{ErrWorkerKilled, UserError{"worker_killed", "O processo de leitura foi encerrado pelo sistema antes de terminar.", "Tente de novo; se repetir, divida o PDF em partes menores.", ExitFail}},
+	{ErrWorkerProtocol, UserError{"worker_protocol", "O processo de leitura respondeu fora do contrato e o resultado foi descartado.", "Tente de novo; se repetir, rode `openlitepdf doctor`.", ExitFail}},
 	{ErrMalformed, UserError{"malformed", "O PDF é malformado ou tem estrutura recusada (bomba de compressão ou referência circular).", "Abra o arquivo no leitor original, salve uma cópia limpa e tente com ela.", ExitFail}},
 
 	// Save e ambiente: a operação para e nada é gravado no original.

@@ -52,6 +52,8 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) error {
 	if err := domain.CheckFileSize(n); err != nil {
 		return err
 	}
+	// Gancho de teste: no binário de produção é uma função vazia (testhook_default.go).
+	afterCopyHook()
 
 	if _, err := out.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("voltar ao início: %w", err)
