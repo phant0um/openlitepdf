@@ -271,4 +271,13 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - (c) Negativo: clique em widget de campo de texto dispara `FFI_SetTextFieldFocus`, o que prova que o harness enxerga chamadas.
   Mutações: exceção de `LoadXFA` removida, token que existe no binário (`FPDF_`), documento sem `/XFA` e varredura desligada → todas reprovam.
 - **Pendente do AC6.2:** (d) `render` com exit 0 e nenhum processo filho além do worker fica para a task da CLI `render`.
-- **Próximo passo:** T027 (goldens com revisão humana e hash do `pdfium.wasm`), T028 (texto sob as quads e render de impressão).
+- **Feito (parcial):** T027 (commit 9544880).
+  - `testdata/golden/basic-p1.png` (144 dpi, 1190×1684), revisado e aprovado pelo humano.
+  - `testdata/golden/pdfium-wasm.sha256` fixa o binário. O teste de render e o de busca reprovam se o wasm mudar.
+  - `diffRGBA` aceita diferença ≤ 2 por canal em até 0,1% dos pixels.
+  Mutações: render da página 2 (3.129 pixels, 0,156%), limite em 1%, pin trocado e Scale 2,001 → todas reprovam.
+- **Achados abertos:**
+  - A página 2 diverge só 0,156% da página 1, pouco acima do limite de 0,1%. O golden tem pouca folga contra páginas de texto curto parecidas.
+  - O `basic.pdf` é preto no branco, então a ordem de canais RGBA continua sem verificação.
+- **Bloqueio:** o golden de anotações (AC5.2), com o negativo "render sem `FPDF_ANNOT` reprova", depende do `annots-preview.pdf` (T008, humano).
+- **Próximo passo:** T028 (texto sob as quads e render de impressão).
