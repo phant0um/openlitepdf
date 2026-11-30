@@ -21,6 +21,7 @@ import (
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/worker"
+	"openlitepdf/internal/writer/sandbox"
 )
 
 // AnnotWriter é o contrato que o store usa para gravar a anotação. Existe como interface
@@ -46,7 +47,7 @@ const workerGoMemLimit = "768MiB"
 // amostras mais longas; o pico exato é conferido depois pelo ru_maxrss.
 const sampleEvery = 10 * time.Millisecond
 
-// Write roda o worker sobre in e grava a anotação em tmp. Retorna nil só com exit 0, ok=true
+// Write roda o worker sob sandbox-exec sobre in e grava a anotação em tmp. Retorna nil só com exit 0, ok=true
 // e nonce igual ao enviado. Em qualquer erro o grupo do filho já foi morto e reaped.
 //
 // HOW: o nonce vai pelo pipe do fd 3, não por argumento, porque argv aparece em `ps` para
@@ -76,12 +77,18 @@ func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Requ
 		}
 	}
 
+	// WHY antes do pipe e do Start: sem sandbox-exec o save recusa com ErrSandboxMissing sem
+	// criar processo nem abrir nada, então o temporário fica intacto (ADR 0006, exit 3).
+	cmd, err := sandbox.Command(exe, worker.Subcommand)
+	if err != nil {
+		return err
+	}
+
 	hr, hw, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("criar pipe do handshake: %w", err)
 	}
 
-	cmd := exec.Command(exe, worker.Subcommand)
 	// WHY grupo próprio (Setpgid): o kill precisa pegar o filho e qualquer neto dele com um
 	// só sinal (kill(-pgid)). Sem isso um processo filho sobreviveria ao kill do pai.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

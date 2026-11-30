@@ -55,7 +55,7 @@ Checkpoint: AC do motor verdes sob `integration`.
 
 - [x] T030 [P] → T010. Worker filho: handshake por fd 3 com nonce, fds herdados, ConfigPath disable. internal/worker/. AC: AC4.1, AC4.2, AC4.3, AC7.4.
 - [x] T031 → T030. Supervisor: Setpgid, GOMEMLIMIT, RSS, teto, timeout, LimitReader, gancho SIGKILL só sob `integration`. internal/writer/. AC: AC6.4, AC6.11, AC4.11.
-- [ ] T032 → T031. Perfil SBPL de produção embutido (ADR 0006): allowlist de leitura, rede e escrita negadas, exec/fork negados, escrita por caminho negada, `-D` param, exit 3 sem `sandbox-exec`; negativos plantados: `"`/`)` no nome; `/usr/bin/true`. internal/writer/sandbox/. AC: AC6.8.
+- [x] T032 → T031. Perfil SBPL de produção embutido (ADR 0006): allowlist de leitura, rede e escrita negadas, exec/fork negados, escrita por caminho negada, `-D` param, exit 3 sem `sandbox-exec`; negativos plantados: `"`/`)` no nome; `/usr/bin/true`. internal/writer/sandbox/. AC: AC6.8.
 - [ ] T033 [P] → T010. Caminho canônico e backup com rotação. internal/store/backup.go. AC: AC4.4, AC4.13.
 - [ ] T034 → T031, T033. Save base: temporário O_EXCL, rename, modo, xattrs, sha em disco, W_OK, prefixo, recarga. internal/store/save.go. AC: AC4.7, AC4.16.
 - [ ] T035 → T034. Sinais e limpeza do grupo do worker. internal/store/signals.go. AC: AC4.12.

@@ -217,7 +217,7 @@ func TestGanchoForaDaProducao(t *testing.T) {
 	}
 	prod := build("prod")
 	teste := build("teste", "-tags", "integration")
-	for _, nome := range []string{"OLP_TEST_WORKER_ALLOC_MB", "OLP_TEST_WORKER_PAUSE_MS"} {
+	for _, nome := range []string{"OLP_TEST_WORKER_ALLOC_MB", "OLP_TEST_WORKER_PAUSE_MS", "OLP_TEST_WORKER_READ", "OLP_TEST_WORKER_NET", "OLP_TEST_WORKER_WRITE", "OLP_TEST_WORKER_EXEC"} {
 		if bytes.Contains(prod, []byte(nome)) {
 			t.Errorf("binário de produção contém o gancho %s", nome)
 		}
