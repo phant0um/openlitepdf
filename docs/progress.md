@@ -301,4 +301,20 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O handshake espera EOF no pipe: o pai (T031) tem de fechar o lado de escrita depois do nonce, senão o filho cai no prazo de 2 s.
   - O pdfcpu recusa incremento em PDF < 1.4 ("incremental writing not supported"). A T036 decide entre `--rewrite` e erro.
   - Em erro, o temporário fica parcialmente escrito; quem descarta é o pai (T031/T034).
-- **Próximo passo:** T031 (supervisor: Setpgid, GOMEMLIMIT, RSS, timeout, LimitReader).
+- **Feito:** T031 (commit 9e6da2c). Lado pai do worker, `internal/writer`.
+  - `Supervisor` lança o próprio binário como `__worker` em grupo próprio (`Setpgid`), com `GOMEMLIMIT=768MiB` (decisão do Nexus: limite mole abaixo do teto de 1 GiB). Nonce de 256 bits vai pelo fd 3 e o pai fecha o lado de escrita.
+  - Amostra RSS com `ps` a cada 10 ms e confere `ru_maxrss` depois de qualquer saída normal. Mata o grupo acima de 1 GiB + 15% (AC6.4), no prazo (AC6.11) ou no cancelamento do ctx. `domain.WorkerTimeout = 30 s` (decisão do Nexus; a spec não fixava valor).
+  - Sucesso só com exit 0, `ok` e eco do nonce. Morte por sinal sem causa do pai vira `ErrWorkerKilled` (caminho do sandbox, T032); resposta fora do contrato vira `ErrWorkerProtocol`. Stdout limitado a 64 KiB.
+  - Fake de `AnnotWriter` para os testes do store.
+- **Correções do Nexus na revisão:**
+  - O kill por tamanho (AC4.11) passava em só 2 de 10 rodadas, porque o filho terminava antes do primeiro tick de 10 ms. Agora o worker tem ganchos só sob `integration` (pausa e alocação depois da cópia), lidos de variáveis de ambiente. Com a pausa, o kill no fixture circular passou 5 de 5 rodadas.
+  - O teste de RSS usava teto de 8 MiB e só exercia o `ru_maxrss` pós-saída. Agora aloca 256 MiB com pausa de 2 s, teto de 64 MiB, e exige morte antes da pausa acabar: só o amostrador passa.
+  - O `ru_maxrss` era conferido só no exit 0. Um filho que estoura memória e sai com erro próprio era reportado pelo erro errado; agora vale para toda saída normal.
+  - `TestGanchoForaDaProducao` compila sem a tag e exige que os nomes dos ganchos não estejam no binário; o build com a tag é o negativo plantado.
+  Mutações: amostrador desligado, sem `Setpgid`, sem prazo e sem kill por tamanho → todas reprovam. Sobrevive: tirar a checagem de `ru_maxrss` (não há como cegar só o amostrador num processo real).
+- **Achados abertos:**
+  - A bomba `hostile-bomb.pdf` pica em ~15 MB no pdfcpu, longe de 1 GiB. O AC6.4 está provado com teto reduzido e alocação de teste, não com um PDF que estoure o teto de produção.
+  - Exit 2 do worker (handshake) cai como `worker.ErrHandshake`, e o exit 1 vira erro de texto. Os dois saem como `internal` no `Classify`; a CLI (Fase 5) decide a mensagem.
+  - O stderr do worker é capturado (16 KiB) mas não entra em nenhum erro.
+  - A remoção do temporário em erro é da T034.
+- **Próximo passo:** T032 (perfil SBPL embutido, ADR 0006).
