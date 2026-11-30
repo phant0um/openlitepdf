@@ -164,7 +164,14 @@ func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOpti
 	if err != nil {
 		return nil, err
 	}
-	w, h, err := pixelSize(info, opt.Scale)
+	// Impressão reduz para caber no teto (ADR 0008); tela recusa (AC2.4). Os dois caminhos
+	// divergem só no cálculo do tamanho, e o teto de CheckRenderSize vale para os dois.
+	var w, h int64
+	if opt.Print {
+		w, h, err = printPixelSize(info, opt.Scale)
+	} else {
+		w, h, err = pixelSize(info, opt.Scale)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -176,13 +183,7 @@ func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOpti
 
 	// Flags do PDFium. FPDF_RENDER_FLAG_REVERSE_BYTE_ORDER não entra aqui porque o
 	// go-pdfium já a liga quando a saída é *image.RGBA.
-	var flags enums.FPDF_RENDER_FLAG
-	if opt.Annotations {
-		flags |= enums.FPDF_RENDER_FLAG_ANNOT
-	}
-	if opt.Print {
-		flags |= enums.FPDF_RENDER_FLAG_PRINTING
-	}
+	flags := renderFlags(opt)
 
 	// Prazo por render. WHY AfterFunc e não recriar a instância a cada render: recriar
 	// piora o RSS (spike A16, ADR 0004). O prazo de cada chamada liga-se ao instCtx atual;
@@ -253,6 +254,53 @@ func ceilPixels(pt, scale float64) (int64, error) {
 	return int64(f), nil
 }
 
+// printPixelSize calcula o tamanho da impressão (ADR 0008). Diferente de pixelSize, não recusa
+// página grande: reduz a proporção até caber em MaxRenderPixels, porque imprimir uma página
+// gigante a menos resolução é melhor que não imprimir. WHY math.Ceil antes de FitPixels:
+// FitPixels faz floor, então passar o valor já arredondado para cima deixa a página que
+// cabe no teto com o mesmo tamanho de pixelSize (sem perder um pixel de borda).
+// Não chama ceilPixels: ceilPixels recusa acima de MaxInt32 com ErrPageTooLarge, e no modo
+// impressão essa recusa é justamente o que não se quer.
+func printPixelSize(info engine.PageInfo, scale float64) (int64, int64, error) {
+	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
+		return 0, 0, domain.ErrRenderSize
+	}
+	bw := math.Abs(info.MediaBox.X1 - info.MediaBox.X0)
+	bh := math.Abs(info.MediaBox.Y1 - info.MediaBox.Y0)
+	if info.Rotation == 90 || info.Rotation == 270 {
+		bw, bh = bh, bw
+	}
+	// `!(bw > 0 && bh > 0)` também pega NaN, que comparações normais deixariam passar.
+	if !(bw > 0 && bh > 0) {
+		return 0, 0, domain.ErrRenderSize
+	}
+	fw := math.Ceil(bw * scale)
+	fh := math.Ceil(bh * scale)
+	// Infinito aqui (MediaBox enorme vezes escala) quebraria a raiz de FitPixels e daria NaN.
+	if math.IsInf(fw, 0) || math.IsInf(fh, 0) || math.IsNaN(fw) || math.IsNaN(fh) {
+		return 0, 0, domain.ErrRenderSize
+	}
+	// Mínimo de 1 px: um arredondamento para zero (página minúscula ou reduzida) não pode
+	// sair como imagem sem pixel, que CheckRenderSize recusaria.
+	w, h := domain.FitPixels(math.Max(fw, 1), math.Max(fh, 1))
+	return max(w, 1), max(h, 1), nil
+}
+
+// renderFlags monta as flags do PDFium. Impressão sempre liga ANNOT: o ADR 0008 quer as
+// anotações no papel, então não depende de opt.Annotations. A flag PRINTING fica só na
+// impressão, porque ela muda o desenho (o motor pode pular o que é só de tela).
+// Vive numa função pura para o teste provar as flags sem subir o motor.
+func renderFlags(opt engine.RenderOptions) enums.FPDF_RENDER_FLAG {
+	var flags enums.FPDF_RENDER_FLAG
+	if opt.Annotations || opt.Print {
+		flags |= enums.FPDF_RENDER_FLAG_ANNOT
+	}
+	if opt.Print {
+		flags |= enums.FPDF_RENDER_FLAG_PRINTING
+	}
+	return flags
+}
+
 // copyRendered move os pixels para um *image.RGBA próprio do Go. WHY linha a linha:
 // o stride da imagem do motor pode diferir de w*4, e copiar só o miolo de cada linha
 // é o que deixa a imagem de saída certa em qualquer caso.
@@ -276,12 +324,6 @@ func pageCtxError(ctx context.Context, page int) error {
 		return cerr
 	}
 	return fmt.Errorf("%w: página %d passou de %s", domain.ErrRenderTimeout, page, pageTimeout())
-}
-
-// Os métodos abaixo são de tasks futuras. Devolvem ErrNotImplemented e não panic,
-// porque o app chama a interface inteira. (Search saiu daqui: vive em search.go, T025.)
-func (e *Engine) SelectionText(int, []domain.Quad) (string, error) {
-	return "", engine.ErrNotImplemented
 }
 
 // Close fecha documento, instância e pool. Idempotente: chamar de novo não faz nada.

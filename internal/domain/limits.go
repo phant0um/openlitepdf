@@ -60,6 +60,14 @@ const (
 	// Teto de RSS do worker, também binário pelo mesmo motivo de MaxFileBytes.
 	WorkerRSSBytes int64 = 1 << 30
 
+	// Resolução da impressão por raster (ADR 0008). 300 dpi é o que a impressora de escritório
+	// reproduz sem serrilhado; mais que isso só aumenta o job e o custo do WASM por página.
+	PrintDPI = 300
+
+	// PrintScale converte pontos (1/72 pol) em pixels de impressão. WHY uma constante e não um
+	// número no código do render: o ADR 0008 fixa 300 dpi, e o teste e a UI precisam ler o mesmo valor.
+	PrintScale = PrintDPI / 72.0
+
 	// Folga de 15% porque a amostragem de RSS é a cada 10 ms: entre duas amostras o
 	// pico pode passar do limite, e sem a folga o gate acusaria falso positivo.
 	WorkerRSSSlack = 0.15

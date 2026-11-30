@@ -47,7 +47,7 @@ Checkpoint: suíte verde, sem rede, sem binário externo.
 - [x] T026 → T022. Prova de JS. AC: AC6.2.
 - [ ] T027 → T023, T025. Goldens (PNG de basic p1, PNG com anotações, search.json) com revisão humana e hash do `pdfium.wasm` fixado no commit. testdata/golden/. AC: AC1.2, AC3.1, AC5.2. Parcial em 2026-11-29: basic-p1.png (aprovado por humano), search.json e hash do wasm feitos; falta o golden de anotações, que depende de T008.
 
-- [ ] T028 → T022, T017. Texto sob as quads (`FPDFText_GetBoundedText` por quad, quebra de linha entre linhas, sanitização C0/C1/bidi) e render de impressão a 300 dpi com `FPDF_ANNOT | FPDF_PRINTING`, reduzido para 64 MP. AC: AC9.8, AC8.7.
+- [x] T028 → T022, T017. Texto sob as quads (`FPDFText_GetBoundedText` por quad, quebra de linha entre linhas, sanitização C0/C1/bidi) e render de impressão a 300 dpi com `FPDF_ANNOT | FPDF_PRINTING`, reduzido para 64 MP. AC: AC9.8, AC8.7.
 
 Checkpoint: AC do motor verdes sob `integration`.
 
