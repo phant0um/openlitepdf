@@ -54,6 +54,9 @@ func loadGolden(t *testing.T) goldenSearch {
 // AC3.1: página e posição de cada ocorrência batem com o golden, derivado do gerador
 // (Td 72 760, Helvetica 12 pt, largura de "termo-conhecido" pela métrica AFM).
 func TestSearchBateComGolden(t *testing.T) {
+	// WHY: as posições do golden foram medidas com este pdfium.wasm; se o binário mudar, o golden
+	// de busca deixa de valer e a falha deve apontar o pin, não um deslocamento de rect sem causa.
+	requireWasmPin(t)
 	e := newEngine(t)
 	openFixture(t, e, "basic.pdf")
 	g := loadGolden(t)
