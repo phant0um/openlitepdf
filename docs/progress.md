@@ -317,4 +317,18 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Exit 2 do worker (handshake) cai como `worker.ErrHandshake`, e o exit 1 vira erro de texto. Os dois saem como `internal` no `Classify`; a CLI (Fase 5) decide a mensagem.
   - O stderr do worker é capturado (16 KiB) mas não entra em nenhum erro.
   - A remoção do temporário em erro é da T034.
-- **Próximo passo:** T032 (perfil SBPL embutido, ADR 0006).
+- **Feito:** T032. Perfil SBPL de produção embutido, `internal/writer/sandbox`.
+  - O writer só lança o worker via `sandbox-exec -D SELF=<realpath> -p <perfil>`. O caminho viaja só no `-D` e nunca entra no texto do perfil, então aspas ou parênteses no nome não quebram o SBPL.
+  - Sem `/usr/bin/sandbox-exec` executável o save recusa com `ErrSandboxMissing` antes de criar pipe ou processo.
+  - O perfil nega rede, escrita por caminho, fork e exec. Leitura de conteúdo fora da allowlist do A13 mata o worker com SIGKILL.
+- **Fatos medidos:**
+  - Com `deny process-exec*` puro, o próprio `sandbox-exec` não consegue fazer exec do worker (EPERM, exit 71). Por isso o perfil tem `allow process-exec` só para o `SELF`.
+  - A escrita pelo fd 5 herdado passa sob `deny file-write*`. O deny vale para abrir por caminho.
+  - O `os/exec` abre `/dev/null` para escrita quando um fd padrão é nil. O deny de escrita nega esse open, e o `Start` falha antes do fork.
+  - No Go, o fork vem antes do exec. Tirar só o deny de exec ainda deixa o deny de fork barrando, e vice-versa. As duas regras juntas formam a defesa.
+- **Correções do Nexus na revisão:**
+  - O teste de exec da forge era cego. Ele usava `/usr/bin/true`, que já cai no deny de leitura, e a sonda falhava no open de `/dev/null`, não na regra de processo. A sonda agora passa fds herdados. `TestSandbox_ExecProducao` tenta exec de uma cópia do worker dentro da allowlist com o perfil real. O negativo (perfil sem fork e exec) exige o exit 97.
+  - A mutação que apagava a checagem do bit de execução sobrevivia. Entrou `TestCommandSandboxNaoExecutavel` (arquivo sem bit x e diretório).
+  Mutações: sem deny de rede, sem deny de escrita, leitura liberada, sem checagem de existência, sem checagem de bit x, writer sem sandbox. Todas reprovam.
+- **Achado aberto:** a mensagem de `ErrSandboxMissing` diz "necessário para ler PDFs", mas o sandbox é exigido no save. A CLI (Fase 5) ou a T042 (doctor) devem corrigir o texto.
+- **Próximo passo:** T033.
