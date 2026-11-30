@@ -343,4 +343,28 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - APFS ignora caixa por padrão: `Doc.pdf` e `doc.pdf` abrem o mesmo arquivo, mas o EvalSymlinks preserva a caixa digitada e gera hashes diferentes. O AC4.13 cobre só symlink; fica para decisão humana.
   - `os.Open` de um FIFO bloqueia. `Canonical` recusa não regular, mas há janela entre `Canonical` e `Backup`. A T034 deve abrir com O_NONBLOCK ou checar o fd.
   - Caminhos de erro sem teste: falha no io.Copy ou no Sync (limpeza do temporário), 999 colisões, rotação que falha depois de publicar.
-- **Próximo passo:** T034 (save base).
+- **Feito:** T034. Save base, `internal/store/save.go`.
+  - Ordem do `Saver.Save`:
+    1. Canonical.
+    2. Open com O_NONBLOCK e Fstat de arquivo regular, que fecha o achado do FIFO da T033.
+    3. `access(W_OK)` (`ErrReadOnly`).
+    4. sha do fd contra o sha da abertura (`ErrDiskChanged`, sem backup nem temporário).
+    5. Backup.
+    6. Temporário O_EXCL no diretório do alvo.
+    7. Worker.
+    8. Rechecagem do sha em disco.
+    9. Prova de prefixo por blocos (`ErrNotIncremental`, sentinela nova com exit 1).
+    10. Modo e xattrs copiados.
+    11. Sync, rename no alvo e fsync do diretório.
+  - `Result.SHA256` vira o sha da abertura do próximo save. O teste de integração reabre pelo pdfium, lista a anotação e faz o segundo save (AC4.16e).
+  - A forge inverteu os passos 8 e 9 do plano, e está certo. Com a prova de prefixo primeiro, um arquivo trocado por outro programa dava "não incremental", e a causa real é o arquivo mudado.
+  - AC4.11 no store: o teste mata o grupo do worker de fora (`pgrep -P`) durante a pausa do gancho. O sha fica igual e nenhum `.tmp` sobra; passou em 3 de 3 rodadas.
+- **Correção do Nexus na revisão:** o temporário era `.<nome do PDF>.<16 hex>.tmp`, que soma 22 bytes ao nome. PDF com nome de 234 bytes ou mais teria save recusado com ENAMETOOLONG (limite de 255 bytes do APFS). Agora o nome é `.openlitepdf-<16 hex>.tmp`. `TestSaveNomeNoLimiteDoSistemaDeArquivos` reprova a versão anterior.
+- **Medido:** os xattrs `com.apple.provenance`, `com.apple.macl` e `com.apple.quarantine` de um PDF real de Downloads regravam num arquivo novo sem erro. Copiar todos os xattrs não trava o save de arquivo baixado.
+  Mutações (16): sem access, sem sha inicial, sem rechecagem, sem checagem de tamanho, sem prova de prefixo, sem chmod, sem xattrs, sem limpeza, sem O_NONBLOCK, sem checagem de regular, O_EXCL trocado por O_TRUNC, rename no caminho do symlink, sha errado no Result, sem backup, sem os dois checks de ctx. Todas reprovam. Cada check de ctx sozinho sobrevive, porque o outro cobre. O segundo existe para cancelamento durante o hash de arquivo grande e não tem teste.
+- **Achados abertos:**
+  - O rename troca o inode. Hard link para o original fica com o conteúdo antigo, e o dono do arquivo vira quem salvou. Num arquivo de outro usuário com escrita de grupo, o dono muda.
+  - Setuid, setgid e sticky não são copiados (só `Perm()`).
+  - Erro de fsync do diretório depois do rename volta como erro, mas o arquivo já foi gravado. A CLI precisa de mensagem própria.
+  - A sentinela nova cai no catálogo com exit 1; a mensagem final é da Fase 5.
+- **Próximo passo:** T035 (sinais e limpeza do grupo do worker).
