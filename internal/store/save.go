@@ -1,0 +1,357 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/worker"
+	"openlitepdf/internal/writer"
+)
+
+// Saver grava a anotação no Documento. A ordem dos passos (Save) é a própria garantia: cada
+// verificação roda antes do que ela protege, e o original só muda por um rename no fim.
+type Saver struct {
+	Writer writer.AnnotWriter
+	Root   string           // raiz do backup (DefaultRoot em produção)
+	Now    func() time.Time // nil usa time.Now; o teste fixa o instante
+}
+
+// Result é o que sobra de um save bem-sucedido. SHA256 vira o openSHA do próximo save:
+// sem ele, a segunda gravação na mesma sessão falharia com ErrDiskChanged por culpa nossa.
+type Result struct {
+	Canonical string // caminho canônico gravado
+	SHA256    string // hex do arquivo novo
+	Backup    string // caminho do backup criado
+}
+
+// chunk é o tamanho do bloco da comparação de prefixo. WHY bloco e não ReadFile: um PDF de
+// até 500 MB não deve ocupar memória inteira só para ser comparado byte a byte.
+const chunk = 64 << 10
+
+// Save grava req sobre o Documento em path. openSHA é o sha256 que a abertura viu; qualquer
+// divergência com o disco aborta antes de criar backup ou temporário.
+//
+// Em caso de erro, o original fica intacto: a única escrita nele é o rename do último passo.
+// O backup pode sobrar nos erros depois do passo 5, de propósito: é cópia do original, não
+// muda nada, e a rotação já cuida do teto.
+func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Request) (res Result, err error) {
+	// WHY antes de tudo: com o contexto já cancelado, não há backup, temporário nem processo.
+	if err = ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if s.Writer == nil || s.Root == "" {
+		return Result{}, errors.New("save sem writer ou raiz de backup")
+	}
+	now := s.Now
+	if now == nil {
+		now = time.Now
+	}
+
+	// Passo 1. Resolve symlink antes de tudo: a escrita vai para o alvo, e o backup e o
+	// temporário precisam ficar no diretório do alvo, não no do atalho.
+	canon, err := Canonical(path)
+	if err != nil {
+		return Result{}, err
+	}
+
+	// Passo 2. O original abre com O_NONBLOCK porque há uma janela entre Canonical e este
+	// open: quem troca o arquivo por um FIFO nessa janela faria o open bloquear para sempre.
+	orig, info, err := abreRegular(canon)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = orig.Close() }()
+
+	// Passo 3. Antes de qualquer escrita. access() usa o uid real, então confere o que o
+	// usuário pode fazer, sem depender do modo que o umask deixou.
+	if err = unix.Access(canon, unix.W_OK); err != nil {
+		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrReadOnly)
+	}
+
+	// Passo 4. Hash dos bytes do próprio fd, não de um segundo open: o que foi conferido é o
+	// que o worker vai ler. Sem backup e sem temporário, a divergência não deixa rastro.
+	h := sha256.New()
+	origLen, err := io.Copy(h, orig)
+	if err != nil {
+		return Result{}, fmt.Errorf("ler original: %w", err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != openSHA {
+		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrDiskChanged)
+	}
+	if _, err = orig.Seek(0, io.SeekStart); err != nil {
+		return Result{}, fmt.Errorf("voltar original: %w", err)
+	}
+
+	// Passo 5. Só agora o backup é criado; o cancelamento já foi checado no início, e este
+	// segundo check cobre o tempo gasto no hash de um arquivo grande.
+	if err = ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	backup, err := Backup(s.Root, canon, now())
+	if err != nil {
+		return Result{}, err
+	}
+
+	// Passo 6. O temporário nasce ao lado do alvo porque rename só é atômico dentro do mesmo
+	// sistema de arquivos. O defer limpa o temporário em qualquer erro daqui em diante.
+	tmp, err := createTemp(filepath.Dir(canon), rand.Reader)
+	if err != nil {
+		return Result{}, err
+	}
+	tmpPath := tmp.Name()
+	published := false
+	defer func() {
+		_ = tmp.Close()
+		if err != nil && !published {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	// Passo 7. O worker recebe o original pelo fd 4 e grava o incremento no fd 5. Seek 0
+	// vem antes porque o Backup e o hash moveram o cursor do original.
+	if _, err = orig.Seek(0, io.SeekStart); err != nil {
+		return Result{}, fmt.Errorf("voltar original: %w", err)
+	}
+	if err = s.Writer.Write(ctx, orig, tmp, req); err != nil {
+		return Result{}, err
+	}
+
+	// Passo 8. Outro programa pode ter salvo o arquivo enquanto o worker rodava. A releitura
+	// abre o caminho de novo, e não o fd, para enxergar um arquivo trocado por rename.
+	// WHY antes da prova de prefixo (troca em relação ao plano, que põe a prova primeiro): a
+	// prova compara o fd com o temporário. Se o arquivo foi trocado, a comparação falharia e o
+	// erro diria "não incremental", que é falso: a causa é o arquivo mudado.
+	disco, err := FileSHA256(canon)
+	if err != nil {
+		return Result{}, fmt.Errorf("reler original: %w", err)
+	}
+	if disco != openSHA {
+		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrDiskChanged)
+	}
+
+	// Passo 9. Anotação incremental significa que o original é prefixo exato do novo arquivo.
+	// Só tamanho maior não basta: um worker que reescrevesse o PDF inteiro teria tamanho
+	// maior e não seria incremento, então a comparação de bytes é o que prova.
+	tmpLen, err := fileSize(tmp)
+	if err != nil {
+		return Result{}, fmt.Errorf("tamanho do temporário: %w", err)
+	}
+	if tmpLen <= origLen {
+		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
+	}
+	ok, err := isPrefix(orig, tmp, origLen)
+	if err != nil {
+		return Result{}, fmt.Errorf("conferir prefixo: %w", err)
+	}
+	if !ok {
+		return Result{}, fmt.Errorf("%s: %w", canon, domain.ErrNotIncremental)
+	}
+
+	// Hash do arquivo novo: sai aqui, com os bytes ainda no temporário, para não reabrir o
+	// PDF depois do rename só para calcular o sha da abertura seguinte.
+	newSHA, err := hashFile(tmp)
+	if err != nil {
+		return Result{}, fmt.Errorf("sha256 do temporário: %w", err)
+	}
+
+	// Passo 10. O temporário nasce com 0600, então o modo do original precisa ser copiado.
+	// Perm() não leva setuid, setgid nem sticky: um arquivo com esses bits perderia o bit
+	// na gravação. Aceito porque PDF de usuário não usa esses bits.
+	if err = tmp.Chmod(info.Mode().Perm()); err != nil {
+		return Result{}, fmt.Errorf("modo do temporário: %w", err)
+	}
+	if err = copiaXattrs(orig, tmp); err != nil {
+		return Result{}, fmt.Errorf("copiar atributos estendidos: %w", err)
+	}
+
+	// Passo 11. Sync antes do rename: sem ele um crash deixaria o nome novo apontando para um
+	// arquivo com zeros no lugar do PDF. O rename vai para canon, que já é o alvo resolvido,
+	// então o symlink do usuário fica intacto. O fsync do diretório garante o próprio rename.
+	if err = tmp.Sync(); err != nil {
+		return Result{}, fmt.Errorf("gravar temporário no disco: %w", err)
+	}
+	if err = tmp.Close(); err != nil {
+		return Result{}, fmt.Errorf("fechar temporário: %w", err)
+	}
+	if err = os.Rename(tmpPath, canon); err != nil {
+		return Result{}, fmt.Errorf("publicar gravação: %w", err)
+	}
+	published = true
+	if err = syncDir(filepath.Dir(canon)); err != nil {
+		// WHY erro e não silêncio: o rename já aconteceu, mas sem o fsync do diretório um
+		// crash pode desfazê-lo. O usuário precisa saber que a durabilidade não foi confirmada.
+		return Result{}, fmt.Errorf("gravado, mas fsync do diretório falhou: %w", err)
+	}
+
+	// Passo 12. Result carrega o sha do arquivo novo para o próximo save da mesma sessão.
+	return Result{Canonical: canon, SHA256: newSHA, Backup: backup}, nil
+}
+
+// FileSHA256 calcula o sha256 do arquivo em path, para quem abre o Documento. Usa o mesmo
+// open seguro do save: um FIFO no caminho falha sem bloquear.
+func FileSHA256(path string) (string, error) {
+	f, _, err := abreRegular(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	return hashFile(f)
+}
+
+// abreRegular abre só para leitura e recusa o que não é arquivo regular. O O_NONBLOCK é o que
+// impede o bloqueio: num FIFO, open sem ele espera um escritor que pode nunca chegar. O
+// Fstat vem depois do open porque confere o que de fato foi aberto, não o que o caminho dizia.
+func abreRegular(path string) (*os.File, fs.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, fmt.Errorf("abrir original: %w", err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("verificar original: %w", err)
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%s não é arquivo regular", path)
+	}
+	return f, fi, nil
+}
+
+// createTemp cria o temporário com nome aleatório e O_EXCL. WHY O_EXCL: se alguém plantar um
+// arquivo com o mesmo nome, a criação falha em vez de seguir o link ou truncar o arquivo
+// alheio. WHY rnd injetável: o teste fixa o nome para provar o O_EXCL; em produção vem do
+// crypto/rand, então o nome não é previsível para um atacante local.
+//
+// WHY prefixo fixo e não o nome do Documento (achado da revisão T034): ".<nome>.<16 hex>.tmp"
+// soma 22 bytes ao nome. O APFS limita o nome a 255 bytes, então um PDF com nome de 234 bytes
+// ou mais teria save recusado com ENAMETOOLONG. Com prefixo fixo o temporário tem sempre 34
+// bytes, e o arquivo continua achável pelo padrão *.tmp (AC4.12).
+func createTemp(dir string, rnd io.Reader) (*os.File, error) {
+	raw := make([]byte, 8) // 8 bytes = 16 hex, como pede o contrato
+	if _, err := io.ReadFull(rnd, raw); err != nil {
+		return nil, fmt.Errorf("sortear nome do temporário: %w", err)
+	}
+	name := filepath.Join(dir, ".openlitepdf-"+hex.EncodeToString(raw)+".tmp")
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("criar temporário: %w", err)
+	}
+	return f, nil
+}
+
+// isPrefix confere que os primeiros n bytes de tmp são exatamente os de orig. Compara por
+// blocos: um PDF grande não entra inteiro na memória.
+func isPrefix(orig, tmp *os.File, n int64) (bool, error) {
+	if _, err := orig.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	a := make([]byte, chunk)
+	b := make([]byte, chunk)
+	for left := n; left > 0; {
+		k := int64(len(a))
+		if left < k {
+			k = left
+		}
+		if _, err := io.ReadFull(orig, a[:k]); err != nil {
+			return false, fmt.Errorf("reler original: %w", err)
+		}
+		if _, err := io.ReadFull(tmp, b[:k]); err != nil {
+			return false, fmt.Errorf("reler temporário: %w", err)
+		}
+		if !bytes.Equal(a[:k], b[:k]) {
+			return false, nil
+		}
+		left -= k
+	}
+	return true, nil
+}
+
+// hashFile calcula o sha256 de f desde o início. Seek 0 é parte da função porque o cursor
+// do fd está no fim depois da escrita do worker.
+func hashFile(f *os.File) (string, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// fileSize devolve o tamanho atual do fd.
+func fileSize(f *os.File) (int64, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
+}
+
+// copiaXattrs copia todos os atributos estendidos de src para dst. WHY fd e não caminho: o
+// fd já está aberto e é o que foi conferido, então não há troca de arquivo entre a leitura e
+// a cópia. WHY qualquer erro falha: um atributo que não chega ao novo arquivo (quarentena,
+// metadado de origem) seria perda silenciosa.
+func copiaXattrs(src, dst *os.File) error {
+	sfd, dfd := int(src.Fd()), int(dst.Fd())
+	n, err := unix.Flistxattr(sfd, nil)
+	if err != nil {
+		return fmt.Errorf("listar: %w", err)
+	}
+	if n == 0 {
+		return nil
+	}
+	lista := make([]byte, n)
+	n, err = unix.Flistxattr(sfd, lista)
+	if err != nil {
+		return fmt.Errorf("listar: %w", err)
+	}
+	for _, nome := range bytes.Split(lista[:n], []byte{0}) {
+		if len(nome) == 0 {
+			continue
+		}
+		attr := string(nome)
+		tam, err := unix.Fgetxattr(sfd, attr, nil)
+		if err != nil {
+			return fmt.Errorf("ler %s: %w", attr, err)
+		}
+		val := make([]byte, tam)
+		tam, err = unix.Fgetxattr(sfd, attr, val)
+		if err != nil {
+			return fmt.Errorf("ler %s: %w", attr, err)
+		}
+		if err := unix.Fsetxattr(dfd, attr, val[:tam], 0); err != nil {
+			return fmt.Errorf("gravar %s: %w", attr, err)
+		}
+	}
+	return nil
+}
+
+// syncDir força o rename a sair do cache do kernel. Abre o diretório só para leitura, que é
+// o que fsync exige.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = d.Close() }()
+	return d.Sync()
+}

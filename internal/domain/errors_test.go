@@ -18,7 +18,7 @@ var allSentinels = []error{
 	ErrFileTooLarge, ErrTooManyPages, ErrNoPages, ErrRenderSize, ErrPageTooLarge,
 	ErrRenderTimeout, ErrEngineMemory, ErrWorkerRSS, ErrWorkerTimeout, ErrWorkerKilled, ErrWorkerProtocol, ErrMalformed,
 	// errors.go
-	ErrDiskChanged, ErrReadOnly, ErrNeedRewrite, ErrSignatureWillBreak,
+	ErrDiskChanged, ErrReadOnly, ErrNotIncremental, ErrNeedRewrite, ErrSignatureWillBreak,
 	ErrSandboxMissing, ErrCacheInsecure, ErrKeymap, ErrEditStackFull, ErrSearchQuery,
 }
 
@@ -127,6 +127,7 @@ func TestClassifyExitPorGrupo(t *testing.T) {
 		{"quad count é entrada", ErrQuadCount, ExitUsage},
 		{"arquivo grande é limite", ErrFileTooLarge, ExitFail},
 		{"sandbox ausente é dependência", ErrSandboxMissing, ExitDependency},
+		{"gravação não incremental é falha do save", ErrNotIncremental, ExitFail},
 		{"erro desconhecido é falha", errors.New("x"), ExitFail},
 	}
 	for _, c := range cases {

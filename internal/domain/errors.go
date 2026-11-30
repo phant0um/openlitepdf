@@ -33,8 +33,11 @@ func (e UserError) Error() string { return e.Cause }
 // Sentinelas de save e ambiente. Ficam no domínio porque a regra (o que é inseguro,
 // o que é somente leitura) vale antes de qualquer I/O; a borda só observa e reporta.
 var (
-	ErrDiskChanged        = errors.New("arquivo mudou no disco desde a abertura")
-	ErrReadOnly           = errors.New("arquivo somente leitura")
+	ErrDiskChanged = errors.New("arquivo mudou no disco desde a abertura")
+	ErrReadOnly    = errors.New("arquivo somente leitura")
+	// ErrNotIncremental: o worker não deixou o original como prefixo exato do novo arquivo.
+	// Sem essa prova, o rename substituiria o PDF por uma reescrita que pode perder dados.
+	ErrNotIncremental     = errors.New("gravação não incremental")
 	ErrNeedRewrite        = errors.New("versão do PDF abaixo de 1.4")
 	ErrSignatureWillBreak = errors.New("salvar quebraria assinatura digital")
 	ErrSandboxMissing     = errors.New("sandbox-exec ausente")
@@ -90,6 +93,7 @@ var catalog = []entry{
 	// Save e ambiente: a operação para e nada é gravado no original.
 	{ErrDiskChanged, UserError{"disk_changed", "O arquivo mudou no disco desde que foi aberto.", "Rode de novo para reabrir o arquivo atual; nada foi gravado.", ExitFail}},
 	{ErrReadOnly, UserError{"read_only", "O arquivo está somente leitura.", "Dê permissão de escrita ao arquivo e rode de novo.", ExitFail}},
+	{ErrNotIncremental, UserError{"not_incremental", "A gravação não manteve o conteúdo original; o arquivo não foi alterado.", "Rode de novo; se repetir, rode `openlitepdf doctor` e anote a mensagem.", ExitFail}},
 	{ErrNeedRewrite, UserError{"need_rewrite", "O PDF é versão anterior a 1.4 e não aceita a anotação sem reescrita.", "Rode de novo com --rewrite (cria backup antes).", ExitFail}},
 	{ErrSignatureWillBreak, UserError{"signature_break", "Salvar quebraria a assinatura digital do PDF.", "Salve o resultado em outro arquivo para manter o original assinado.", ExitFail}},
 	{ErrSandboxMissing, UserError{"sandbox_missing", "O sandbox-exec, necessário para ler PDFs, não foi encontrado.", "Rode `openlitepdf doctor`; leitura e busca continuam disponíveis.", ExitDependency}},
