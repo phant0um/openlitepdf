@@ -1,0 +1,100 @@
+// Package gravacao liga o editor ao store.Saver. Implementa a porta edicao.Gravador e guarda o
+// openSHA do Documento entre um save e outro.
+//
+// WHY o SHA fica aqui e não no editor: o editor não faz I/O (constitution §2) e não conhece o
+// arquivo. O store compara o SHA com o disco antes de gravar (ErrDiskChanged); se o adaptador
+// reenviasse o SHA da abertura depois do primeiro save, o segundo save falharia por culpa nossa.
+package gravacao
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/store"
+	"openlitepdf/internal/ui/edicao"
+	"openlitepdf/internal/worker"
+)
+
+// Adaptador implementa edicao.Gravador sobre um store.Saver fixo e um caminho fixo.
+type Adaptador struct {
+	Saver store.Saver
+	// Caminho é o Documento aberto. Cada save grava nele.
+	Caminho string
+	// SHA é o sha256 que o disco tinha no último save bem-sucedido, ou na abertura. Começa com o
+	// da abertura e é atualizado pelo Result de cada save.
+	SHA string
+	// Agora fornece o instante da anotação (campo /M). Nil usa o relógio do sistema.
+	Agora func() time.Time
+}
+
+// Compilação falha se o adaptador deixar de cumprir a porta do editor.
+var _ edicao.Gravador = (*Adaptador)(nil)
+
+// Grava converte a anotação em pedido do worker, grava pelo store e devolve a resposta. Duplicata
+// vira Resposta.Duplicata, sem erro, porque é um resultado esperado e não uma falha. Erro do store
+// sobe sem o SHA mudar, então o próximo save ainda compara com o disco certo.
+func (a *Adaptador) Grava(ctx context.Context, p edicao.Pedido) (edicao.Resposta, error) {
+	req, err := pedidoDe(p.Anotacao, a.agora())
+	if err != nil {
+		return edicao.Resposta{}, err
+	}
+	s := a.Saver
+	// WHY copiar o Saver: AllowDuplicate é por pedido. Gravar a flag no adaptador faria a
+	// confirmação de uma anotação valer para as seguintes.
+	s.AllowDuplicate = p.AllowDuplicate
+	res, err := s.Save(ctx, a.Caminho, a.SHA, req)
+	if err != nil {
+		return edicao.Resposta{}, err
+	}
+	if res.Duplicate {
+		return edicao.Resposta{Duplicata: true}, nil
+	}
+	// Esta linha é a que o teste de encadeamento protege. Sem ela o SHA da abertura continua valendo
+	// e o segundo save reprova com ErrDiskChanged.
+	a.SHA = res.SHA256
+	return edicao.Resposta{}, nil
+}
+
+// agora devolve o instante configurado ou o do sistema.
+func (a *Adaptador) agora() time.Time {
+	if a.Agora != nil {
+		return a.Agora()
+	}
+	return time.Now()
+}
+
+// pedidoDe monta o pedido do worker a partir da anotação de domínio. Tipo e quads viram texto e
+// lista plana, como o worker espera. O formato de data é o do PDF (D:AAAAMMDDHHmmSSZ) em UTC.
+func pedidoDe(a domain.Annotation, agora time.Time) (worker.Request, error) {
+	tipo, err := tipoDe(a.Type)
+	if err != nil {
+		return worker.Request{}, err
+	}
+	var quads []float64
+	for _, q := range a.Quads {
+		quads = append(quads, q[:]...)
+	}
+	return worker.Request{
+		Page:  a.Page,
+		Type:  tipo,
+		Quads: quads,
+		Text:  a.Text,
+		Date:  "D:" + agora.UTC().Format("20060102150405") + "Z",
+	}, nil
+}
+
+// tipoDe traduz o tipo do domínio para o nome que o worker lê. Tipo desconhecido é erro, e não
+// um valor padrão, porque gravar uma anotação com tipo errado mudaria o que o PDF mostra.
+func tipoDe(t domain.AnnotType) (string, error) {
+	switch t {
+	case domain.Highlight:
+		return "highlight", nil
+	case domain.Underline:
+		return "underline", nil
+	case domain.Note:
+		return "note", nil
+	}
+	return "", fmt.Errorf("tipo de anotação sem nome no worker: %v", t)
+}

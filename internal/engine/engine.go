@@ -220,5 +220,10 @@ type Engine interface {
 	Outline() ([]OutlineItem, error)
 	// SelectionText devolve o texto sob as quads, uma linha por quad, separadas por "\n" (AC9.8).
 	SelectionText(page int, quads []domain.Quad) (string, error)
+	// TextQuads devolve os quads dos caracteres entre de e ate (arrasto de seleção, AC8.3), um
+	// por linha de texto que o intervalo cruza. Lista vazia, sem erro, quando nenhum caractere
+	// está sob os dois pontos: área sem texto não é falha.
+	// WHY o motor responde e não a UI: só o motor sabe onde cada caractere está na página.
+	TextQuads(page int, de, ate domain.Point) ([]domain.Quad, error)
 	Close() error
 }

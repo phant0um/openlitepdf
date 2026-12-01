@@ -8,6 +8,7 @@ package fake
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -203,6 +204,36 @@ func (f *Fake) SelectionText(page int, quads []domain.Quad) (string, error) {
 		}
 	}
 	return strings.Join(parts, "\n"), nil
+}
+
+// TextQuads devolve os quads das linhas cujo retângulo cruza o retângulo formado por de e ate.
+// O fake não tem caractere: usa a linha inteira como unidade, então o resultado é mais largo
+// que o do adapter real. WHY aproximação aceita: o teste da UI quer saber se o app pediu e
+// usou os quads certos; a precisão por caractere é provada no adapter (selection_integration).
+// Ponto NaN ou infinito é ErrQuadNonFinite, o mesmo erro que o adapter devolve.
+func (f *Fake) TextQuads(page int, de, ate domain.Point) ([]domain.Quad, error) {
+	f.Calls = append(f.Calls, callName("TextQuads", page))
+	p, err := f.page(page)
+	if err != nil {
+		return nil, err
+	}
+	if !de.Finito() || !ate.Finito() {
+		return nil, fmt.Errorf("%w: ponto de arrasto", domain.ErrQuadNonFinite)
+	}
+	arrasto := domain.Rect{X0: de.X, Y0: de.Y, X1: ate.X, Y1: ate.Y}.Normalize()
+	var out []domain.Quad
+	for _, ln := range p.Lines {
+		if cruza(quadBounds(ln.Quad), arrasto) {
+			out = append(out, ln.Quad)
+		}
+	}
+	return out, nil
+}
+
+// cruza diz se dois retângulos normalizados se tocam. Borda encostada conta como cruzamento,
+// como em Contains: um arrasto que termina exatamente na margem da linha deve pegar a linha.
+func cruza(a, b domain.Rect) bool {
+	return a.X0 <= b.X1 && b.X0 <= a.X1 && a.Y0 <= b.Y1 && b.Y0 <= a.Y1
 }
 
 // Close marca o documento como fechado. Depois dele, os métodos devolvem ErrNotOpen.

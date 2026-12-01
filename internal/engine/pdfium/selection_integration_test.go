@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"openlitepdf/internal/domain"
@@ -95,5 +96,86 @@ func TestSelectionPaginaForaDoIntervalo(t *testing.T) {
 		if _, err := e.SelectionText(p, q); !errors.Is(err, domain.ErrPageRange) {
 			t.Errorf("página %d: err = %v; quer ErrPageRange", p, err)
 		}
+	}
+}
+
+// AC8.3, arrasto sobre a primeira linha: de o início da linha e ate depois do fim dela. O quad
+// que sai tem de virar, por SelectionText, exatamente o texto da linha. Round trip: o que a UI
+// recebe do motor é o que ela manda de volta para copiar ou anotar.
+func TestTextQuadsLinhaConhecida(t *testing.T) {
+	e := newEngine(t)
+	if err := e.Open(context.Background(), bytes.NewReader([]byte(selLinePDF))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	quads, err := e.TextQuads(1, domain.Point{X: 72.5, Y: 764}, domain.Point{X: 300, Y: 764})
+	if err != nil {
+		t.Fatalf("TextQuads: %v", err)
+	}
+	if len(quads) != 1 {
+		t.Fatalf("TextQuads = %d quads; quer 1 (uma linha)", len(quads))
+	}
+	got, err := e.SelectionText(1, quads)
+	if err != nil {
+		t.Fatalf("SelectionText: %v", err)
+	}
+	if got != "primeira linha" {
+		t.Fatalf("SelectionText dos quads = %q; quer %q", got, "primeira linha")
+	}
+}
+
+// AC8.3, arrasto que cruza duas linhas: um quad por linha, na ordem do texto, e o round trip
+// junta as duas com "\n". Também prova que o arrasto de baixo para cima dá o mesmo resultado
+// que o de cima para baixo (de e ate trocados não mudam o intervalo).
+func TestTextQuadsCruzaDuasLinhas(t *testing.T) {
+	e := newEngine(t)
+	if err := e.Open(context.Background(), bytes.NewReader([]byte(selLinePDF))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for _, par := range [][2]domain.Point{
+		{{X: 72.5, Y: 764}, {X: 300, Y: 744}},
+		{{X: 300, Y: 744}, {X: 72.5, Y: 764}},
+	} {
+		quads, err := e.TextQuads(1, par[0], par[1])
+		if err != nil {
+			t.Fatalf("TextQuads(%v, %v): %v", par[0], par[1], err)
+		}
+		got, err := e.SelectionText(1, quads)
+		if err != nil {
+			t.Fatalf("SelectionText: %v", err)
+		}
+		if want := "primeira linha\nsegunda linha"; got != want {
+			t.Fatalf("arrasto %v→%v: texto = %q; quer %q", par[0], par[1], got, want)
+		}
+	}
+}
+
+// AC8.3, negativo: área sem texto (y=400, longe das duas linhas) devolve vazio e erro nil.
+// Arrastar sobre a margem é gesto normal; erro aqui travaria a seleção a cada clique em branco.
+func TestTextQuadsAreaSemTexto(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+
+	quads, err := e.TextQuads(2, domain.Point{X: 300, Y: 300}, domain.Point{X: 350, Y: 320})
+	if err != nil {
+		t.Fatalf("TextQuads em área vazia: %v", err)
+	}
+	if len(quads) != 0 {
+		t.Fatalf("TextQuads em área vazia = %d quads; quer 0", len(quads))
+	}
+}
+
+// AC8.3, negativo de pontos: NaN e infinito são ErrQuadNonFinite, e página fora do intervalo é
+// ErrPageRange. Sem isso um ponto NaN viraria seleção vazia calada.
+func TestTextQuadsEntradaInvalida(t *testing.T) {
+	e := openRenderFixture(t, "basic.pdf")
+	ok := domain.Point{X: 72, Y: 760}
+
+	if _, err := e.TextQuads(2, domain.Point{X: math.NaN(), Y: 760}, ok); !errors.Is(err, domain.ErrQuadNonFinite) {
+		t.Errorf("NaN: err = %v; quer ErrQuadNonFinite", err)
+	}
+	if _, err := e.TextQuads(2, ok, domain.Point{X: 72, Y: math.Inf(1)}); !errors.Is(err, domain.ErrQuadNonFinite) {
+		t.Errorf("Inf: err = %v; quer ErrQuadNonFinite", err)
+	}
+	if _, err := e.TextQuads(0, ok, ok); !errors.Is(err, domain.ErrPageRange) {
+		t.Errorf("página 0: err = %v; quer ErrPageRange", err)
 	}
 }

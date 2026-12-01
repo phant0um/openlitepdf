@@ -70,6 +70,26 @@ func (s *EditStack) Saved() {
 	s.redo = nil
 }
 
+// Consumir tira a anotação mais antiga da pendência e a devolve. O save usa isso uma anotação
+// por vez: depois de gravada, ela sai da pendência, e um save que para no meio (duplicata ou
+// erro) não regrava o que já foi para o arquivo. WHY não mexe em redo: gravar não é desfazer,
+// e o ramo de refazer continua valendo para as anotações que ainda estão pendentes.
+func (s *EditStack) Consumir() (Annotation, bool) {
+	if len(s.items) == 0 {
+		return Annotation{}, false
+	}
+	first := cloneAnnotation(s.items[0])
+	s.items = append([]Annotation(nil), s.items[1:]...)
+	return first, true
+}
+
+// Descarta esvazia a pendência e o ramo de refazer. É o "Descartar" da pergunta ao fechar.
+// Diferente de Saved, que é o fim de um save bem-sucedido: aqui nada foi gravado.
+func (s *EditStack) Descarta() {
+	s.items = nil
+	s.redo = nil
+}
+
 // cloneAnnotation copia os quads. Annotation carrega um slice, e um struct copiado por
 // valor ainda aponta para o mesmo array; sem esta cópia a pilha compartilharia memória
 // com quem a chamou.
