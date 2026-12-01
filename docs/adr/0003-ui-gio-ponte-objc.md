@@ -37,3 +37,10 @@ Uma ponte Objective-C via cgo cobre dois pontos que o Gio não cobre:
 ## Pendências
 
 - Teste manual dos protótipos de UI pelo humano. Não bloqueia.
+
+## Emenda 1 (2026-11-30, aprovada por Michel na rodada noturna)
+
+- Drop: o `GioView` do Gio v0.10.3 não implementa nenhum seletor de `NSDraggingDestination` (`app/os_macos.m:138-141`). A ponte acrescenta `draggingEntered:`, `draggingUpdated:` e `performDragOperation:` com `class_addMethod`, sem swizzle. `class_addMethod` não substitui método existente: se uma versão futura do Gio passar a implementar arrasto, o método dela vence e o nosso não entra. O ObjC só repassa os caminhos. O Go escolhe o primeiro `.pdf` e abre pelo mesmo caminho do Cmd+O.
+- Menu: a ponte substitui o menu mínimo do Gio (`app/os_macos.m:444-458`) pelo menu completo. Os atalhos do menu vêm do keymap do domínio, então menu e teclado não divergem (AC9.3).
+- Ações de escopo `DocumentOnly` (Desfazer, Refazer, Copiar, página seguinte e anterior) entram no menu sem `keyEquivalent`. Senão o menu roubaria Cmd+Z, Cmd+C e as setas de um campo de texto focado. A tecla continua no keymap e é tratada pelo Gio, que respeita o foco.
+- Revisão de segurança dessa ponte fica para a T091.

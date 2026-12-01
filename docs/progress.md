@@ -588,4 +588,32 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - A tela vazia diz "Arraste", mas o drop só entra na T051.
   - Não há teste dedicado para trocar de documento com render pendente.
   - O linker avisa "duplicate libraries -lobjc". O aviso é benigno.
-- **Próximo passo:** T051 (ponte Objective-C).
+
+## 2026-11-30 — T051
+
+- **Feito:** T051, a ponte Objective-C (`internal/ui/macbridge/`), registrada como Emenda 1 do ADR 0003.
+  - Ancoragem no Gio: `app.AppKitViewEvent.View` é a NSView (`app/os_macos.go:350-355`). O menu mínimo do Gio (`os_macos.m:444-458`) é substituído pelo nosso.
+  - Drop:
+    - `class_addMethod` com os três seletores de arrasto na classe `GioView`, que não tem nenhum deles;
+    - `registerForDraggedTypes` com URL de arquivo;
+    - o Go escolhe o primeiro `.pdf` (`EscolhePDF`) e abre pelo `abreCaminho`, o mesmo caminho do Cmd+O.
+  - Menu:
+    - App, Arquivo, Editar, Visualizar e Ir, com os rótulos do catálogo e os atalhos gerados do keymap do domínio;
+    - as ações `DocumentOnly` ficam sem `keyEquivalent`, para não roubar teclas de um campo de texto;
+    - toda ação, venha do menu ou do teclado, passa por `aplicaAcao`.
+  - `SetEdited` chama `setDocumentEdited:`. Ele ainda não tem chamador de edição, que vem da T052.
+  - Threads: toda chamada AppKit vai para a main queue.
+- **Testes:**
+  - 24 testes unitários, entre eles: o menu bate com o keymap (com 4 divergências plantadas); `EscolhePDF` com 7 casos; rótulos do catálogo.
+  - Integração: `SetEdited` lido de volta em `isDocumentEdited`, com a janela criada no `TestMain` porque o AppKit exige a main thread.
+- **Mutações (3):** atalho divergente, drop aceitando não-PDF e `SetEdited` ignorado. Todas reprovam na asserção esperada.
+- **Checklist manual:**
+  - arrastar um PDF do Finder;
+  - arrastar um não-PDF ou vários arquivos misturados;
+  - menu visível;
+  - Cmd+O abre o diálogo uma vez só, o que o AppKit garante porque o `GioView` não implementa `performKeyEquivalent`;
+  - a bolinha de não salvo, depois da T052.
+- **Achados abertos:**
+  - Uma ação sem UI ainda (Salvar, Imprimir, Buscar, Fechar) cai no default do modelo, que não foi provado.
+  - A revisão de segurança da ponte fica para a T091.
+- **Próximo passo:** T080 (`make app`).

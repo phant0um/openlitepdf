@@ -29,6 +29,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/pagecache"
+	"openlitepdf/internal/ui/macbridge"
 	"openlitepdf/internal/ui/render"
 	"openlitepdf/internal/ui/viewer"
 )
@@ -51,6 +52,7 @@ type estado struct {
 	mu     sync.Mutex
 	modelo *viewer.Modelo // nil enquanto não há documento
 	erro   string         // causa e próximo passo do último erro de abertura; vazio se não há erro
+	view   uintptr        // NSView do Gio no macOS; zero fora do macOS ou antes da primeira ViewEvent
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -85,6 +87,7 @@ func run() error {
 		// WHY ListenEvents: o diálogo do explorer casa a resposta do picker olhando cada
 		// evento da janela; sem repassar todos, a escolha do arquivo nunca chega.
 		e.exp.ListenEvents(evt)
+		e.trataViewEvent(evt)
 		switch ev := evt.(type) {
 		case app.DestroyEvent:
 			e.rend.Fecha()
@@ -185,17 +188,57 @@ func (e *estado) tratarTeclas(src input.Source) {
 		if !ok {
 			continue
 		}
-		if act == domain.ActOpen {
-			go e.abrirPeloDialogo()
-			continue
-		}
-		e.mu.Lock()
-		if e.modelo != nil {
-			e.modelo.Aplica(act)
-		}
-		e.mu.Unlock()
-		e.w.Invalidate()
+		e.aplicaAcao(act)
 	}
+}
+
+// aplicaAcao é o ponto único das ações: teclado e menu nativo passam por aqui, então Cmd+O
+// abre o diálogo igual em qualquer caminho. Ação ainda sem implementação na tela (salvar,
+// imprimir, buscar) cai no Aplica, que a ignora, e a janela só repinta.
+func (e *estado) aplicaAcao(act domain.Action) {
+	if act == domain.ActOpen {
+		go e.abrirPeloDialogo()
+		return
+	}
+	e.mu.Lock()
+	if e.modelo != nil {
+		e.modelo.Aplica(act)
+	}
+	e.mu.Unlock()
+	e.w.Invalidate()
+}
+
+// callbacksMac liga a ponte do macOS à janela. O drop entra pela mesma abertura do Cmd+O
+// (abreCaminho), numa goroutine: o AppKit não pode esperar o motor abrir o PDF.
+func (e *estado) callbacksMac() macbridge.Callbacks {
+	return macbridge.Callbacks{
+		OnOpenFile: func(caminho string) { go e.abreCaminho(caminho) },
+		OnAction:   e.aplicaAcao,
+	}
+}
+
+// trataViewEvent guarda o handle da NSView quando o Gio a entrega. WHY aqui e não no layout:
+// a ViewEvent chega uma vez por mudança de janela, e a marca de não salvo precisa da view
+// desde o primeiro momento, antes de qualquer frame.
+func (e *estado) trataViewEvent(evt event.Event) {
+	vv, ok := evt.(app.ViewEvent)
+	if !ok {
+		return
+	}
+	if v := macbridge.TrataViewEvent(vv, e.callbacksMac()); v != 0 {
+		e.mu.Lock()
+		e.view = v
+		e.mu.Unlock()
+	}
+}
+
+// defineEditado repassa o estado de não salvo à janela do macOS. Sem view (fora do macOS),
+// não faz nada. Quem chama é o caminho de edição, que a T052 traz.
+func (e *estado) defineEditado(editado bool) {
+	e.mu.Lock()
+	v := e.view
+	e.mu.Unlock()
+	macbridge.SetEdited(v, editado)
 }
 
 // tratarRolagem converte a roda e o trackpad em deslocamento de dp. O filtro aceita
@@ -268,6 +311,11 @@ func (e *estado) abreCaminho(caminho string) {
 	})
 	if err != nil {
 		e.defineErro(err)
+	}
+	// WHY false aqui: um documento recém-aberto não tem nada não salvo; zera a marca de uma
+	// janela que já tinha outro PDF. Sem essa chamada o caminho de SetEdited nunca rodaria.
+	if err == nil {
+		e.defineEditado(false)
 	}
 	e.w.Invalidate()
 }

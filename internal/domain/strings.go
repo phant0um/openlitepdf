@@ -37,6 +37,31 @@ var UITexts = []UIText{
 	// Causa e próximo passo do erro de abrir: a tela mostra estes textos quando o erro não traz os seus.
 	{"erro_causa_padrao", Message, "Não foi possível abrir este PDF."},
 	{"erro_proximo_passo", Message, "Tente outro arquivo."},
+	// Rótulos do menu nativo (macOS). Ficam no catálogo para o menu e a tela não divergirem;
+	// são Label porque um item de menu não é botão, então a regra de rótulo genérico não se aplica.
+	{"menu_app", Label, "OpenLitePDF"},
+	{"menu_app_sobre", Label, "Sobre o OpenLitePDF"},
+	{"menu_app_ocultar", Label, "Ocultar OpenLitePDF"},
+	{"menu_app_sair", Label, "Sair do OpenLitePDF"},
+	{"menu_arquivo", Label, "Arquivo"},
+	{"menu_arquivo_abrir", Label, "Abrir"},
+	{"menu_arquivo_salvar", Label, "Salvar"},
+	{"menu_arquivo_fechar", Label, "Fechar"},
+	{"menu_arquivo_imprimir", Label, "Imprimir"},
+	{"menu_editar", Label, "Editar"},
+	{"menu_editar_desfazer", Label, "Desfazer"},
+	{"menu_editar_refazer", Label, "Refazer"},
+	{"menu_editar_copiar", Label, "Copiar"},
+	{"menu_visualizar", Label, "Visualizar"},
+	{"menu_visualizar_zoom_mais", Label, "Zoom mais"},
+	{"menu_visualizar_zoom_menos", Label, "Zoom menos"},
+	{"menu_visualizar_zoom_real", Label, "Zoom real"},
+	{"menu_visualizar_buscar", Label, "Buscar"},
+	{"menu_ir", Label, "Ir"},
+	{"menu_ir_pagina_seguinte", Label, "Página seguinte"},
+	{"menu_ir_pagina_anterior", Label, "Página anterior"},
+	{"menu_ir_voltar", Label, "Voltar"},
+	{"menu_ir_avancar", Label, "Avançar"},
 }
 
 // genericos são os rótulos que o AC9.5 proíbe em botão. WHY: rótulo genérico obriga a
