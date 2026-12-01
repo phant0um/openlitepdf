@@ -65,8 +65,20 @@ func Main() int {
 		}
 		os.Exit(0)
 	}()
-	app.Main()
+	// WHY Events e não Main: o Gio entrega o "Abrir com" como URLEvent por este iterador global
+	// (app/app.go:162-169, os_macos.m:431-435). Main não tem yield, então o evento seria
+	// descartado em silêncio. Events substitui Main e também roda osMain; nunca retorna.
+	app.Events(eventosGlobais)
 	return 0
+}
+
+// eventosGlobais recebe os eventos que não são de janela. Hoje só o "Abrir com" do Finder
+// (URLEvent com file://). Roda na thread do AppKit: devolve rápido, a abertura fica na fila.
+func eventosGlobais(evt event.Event) bool {
+	if u, ok := evt.(app.URLEvent); ok && u.URL != nil && u.URL.Scheme == "file" {
+		macbridge.RecebeArquivo(u.URL.Path)
+	}
+	return true
 }
 
 func run() error {

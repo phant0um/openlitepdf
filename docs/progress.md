@@ -616,4 +616,38 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Achados abertos:**
   - Uma ação sem UI ainda (Salvar, Imprimir, Buscar, Fechar) cai no default do modelo, que não foi provado.
   - A revisão de segurança da ponte fica para a T091.
-- **Próximo passo:** T080 (`make app`).
+
+## 2026-12-01 — T080
+
+- **Feito:** T080, o alvo `make app`. É o primeiro `.app`.
+  - `packaging/Info.plist`:
+    - id `dev.openlitepdf.app`, versão `0.1.0-dev` (um teste exige que seja igual à const do CLI), macOS mínimo 11.0 `[hyp]`;
+    - PDF (`com.adobe.pdf`) declarado como Editor com `LSHandlerRank Alternate`, para não roubar o padrão do Preview.
+  - `make app`:
+    - monta `build/OpenLitePDF.app` do zero;
+    - `plutil -lint`;
+    - `codesign` ad-hoc com `--timestamp=none`, depois `codesign --verify`.
+    - `build/` entra no `.gitignore`.
+  - Gates no `ci`:
+    - `app-check` (`scripts/app-check.sh`): plist, assinatura, executável e o tipo PDF;
+    - `app-negative`: troca 1 byte do executável depois de assinar e exige reprovação.
+  - "Abrir com":
+    - o Gio já trata `application:openURLs:` (`app/os_macos.m:426-435`) e entrega `app.URLEvent` pelo iterador global (`app/app.go:62-67`);
+    - a UI troca `app.Main()` por `app.Events`, que não descarta esse evento;
+    - o arquivo que chega antes da janela fica pendente na `Fila` e é entregue no `Attach`.
+  - `open -n build/OpenLitePDF.app`: o processo segue vivo depois de 3 s.
+- **Mutações (2, rodadas pelo Nexus):** todas reprovam.
+  - Plist sem `com.adobe.pdf`: o `app-check` reprova.
+  - Pendente descartado: o teste reprova em `abertura_test.go:19`.
+- **Checklist manual:**
+  - abrir com duplo clique;
+  - "Abrir com" do Finder, a frio e com o app já aberto. O Launch Services precisa enxergar o bundle;
+  - ícone no Dock;
+  - menu.
+- **Achados abertos:**
+  - `CFBundleShortVersionString` com `-dev` foge do formato numérico da Apple. O build ad-hoc aceita.
+  - `LSMinimumSystemVersion` 11.0 é hipótese.
+  - O app não tem ícone.
+  - O `app-negative` usa offset fixo, 16384.
+  - Segundo a doc do `URLEvent`, ele pode exigir esquema registrado. Não foi provado pelo Finder.
+- **Próximo passo:** T043, T044 e T045, para fechar a Fase 5.

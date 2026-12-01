@@ -94,7 +94,7 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 
 ## Fase 7 — Empacotamento
 
-- [ ] T080 → T051, T032. `make app`: `.app` ad-hoc com Info.plist (tipo PDF), `codesign --verify`. Makefile, packaging/. AC: AC8.6.
+- [x] T080 → T051, T032. `make app`: `.app` ad-hoc com Info.plist (tipo PDF), `codesign --verify`. Makefile, packaging/. AC: AC8.6.
 
 ## Fase 8 — Verificação
 

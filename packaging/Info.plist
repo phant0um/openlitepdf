@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Info.plist do OpenLitePDF. O `make app` copia este arquivo para dentro do bundle sem gerar nada.
+  WHY versionado à mão: o macOS lê este arquivo, não o código Go, então um plist gerado no
+  build teria de ser reconferido de qualquer jeito. O gate do internal/cli compara a versão
+  daqui com a const `version` do run.go; se divergirem, o teste reprova.
+-->
+<plist version="1.0">
+<dict>
+	<!-- WHY dev.openlitepdf.app: o id é a chave que o Launch Services usa para lembrar a
+	     associação de arquivo e as preferências. Não precisa de domínio registrado, só ser
+	     estável. Trocá-lo depois faz o Finder esquecer o "Abrir com" já configurado. -->
+	<key>CFBundleIdentifier</key>
+	<string>dev.openlitepdf.app</string>
+	<key>CFBundleName</key>
+	<string>OpenLitePDF</string>
+	<key>CFBundleDisplayName</key>
+	<string>OpenLitePDF</string>
+	<!-- WHY OpenLitePDF no executável: o `codesign` e o `open` acham o binário por este nome,
+	     e o make copia o binário com exatamente este nome em Contents/MacOS/. -->
+	<key>CFBundleExecutable</key>
+	<string>OpenLitePDF</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- WHY a mesma string do `version` da CLI: o usuário vê a mesma versão na saída da CLI e no
+	     "Sobre". O gate confere; mudar a versão no run.go sem mudar aqui reprova. -->
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0-dev</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<!-- WHY 11.0: piso chutado, não medido. O Gio v0.10.3 não declara o alvo de macOS no
+	     repositório dele (conferido em os_macos.m); validar em máquina com a versão mais antiga
+	     antes de publicar. [hyp] -->
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<!-- WHY true: sem isto o macOS desenha a janela em baixa resolução em tela Retina, e o texto
+	     do PDF sai borrado. O Gio já trata a escala pelo contexto. -->
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF document</string>
+			<!-- WHY Editor: o app anota o PDF (T051/T052), então é mais que leitor. Viewer deixaria
+			     o macOS supor que o app não grava nada. -->
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<!-- WHY Alternate: o Preview continua o padrão do Finder para PDF. Com Owner ou
+			     Default o OpenLitePDF tomaria a associação no primeiro launch, sem o usuário
+			     pedir. Alternate só o põe na lista de "Abrir com" e deixa a escolha com a pessoa. -->
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<!-- WHY com.adobe.pdf: é o UTI que o macOS usa para PDF. Declarar só a extensão .pdf
+			     não basta, porque o Finder associa por tipo de conteúdo. -->
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

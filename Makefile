@@ -4,7 +4,7 @@
 GO ?= go
 BIN := bin/openlitepdf
 
-.PHONY: test vet lint lint-negative lint-negative-cli build integration perf size size-negative app ci \
+.PHONY: test vet lint lint-negative lint-negative-cli build integration perf size size-negative app app-check app-negative ci \
 	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative bidi-check bidi-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
 
@@ -84,10 +84,50 @@ size-negative:
 	if ! echo "$$out" | grep -q "size: FALHA"; then echo "size-negative: FALHA, reprovou sem a mensagem de tamanho"; exit 1; fi; \
 	echo "size-negative: ok (size reprovou com limite 1)"
 
-# Placeholder da T080: falha de propósito para o `make app` não parecer pronto.
+# Bundle ad-hoc do app (AC8.6): o binário, o Info.plist versionado e a assinatura ad-hoc.
+# Sem DMG e sem notarização, de propósito. O bundle sai em build/, que está no .gitignore.
+APP_NAME := OpenLitePDF
+APP_DIR := build/$(APP_NAME).app
+APP_BIN := $(APP_DIR)/Contents/MacOS/$(APP_NAME)
+APP_PLIST := $(APP_DIR)/Contents/Info.plist
+
+# WHY rm -rf antes: um build anterior deixa o executável velho dentro do bundle, e o codesign
+# assinaria uma mistura de duas versões. Apagar primeiro é o que torna o alvo idempotente.
+# WHY cada passo é uma linha: o make para no primeiro que falha, então não há falha engolida.
+# WHY --timestamp=none: a assinatura ad-hoc não tem certificado, e sem isso o codesign tenta
+# falar com o servidor de timestamp da Apple, o que quebra o build offline.
 app:
-	@echo "T080"
-	@exit 1
+	rm -rf "$(APP_DIR)"
+	mkdir -p "$(dir $(APP_BIN))"
+	$(GO) build -o "$(APP_BIN)" ./cmd/openlitepdf
+	cp packaging/Info.plist "$(APP_PLIST)"
+	plutil -lint "$(APP_PLIST)"
+	codesign --force --sign - --timestamp=none "$(APP_DIR)"
+	codesign --verify --strict "$(APP_DIR)"
+	@echo "app: $(APP_DIR) assinado ad-hoc"
+
+# Gate do bundle: o script confere assinatura, plist, executável e o tipo PDF. Recebe o caminho
+# do .app como argumento para o app-negative poder apontá-lo para uma cópia adulterada.
+app-check: app
+	@sh scripts/app-check.sh "$(APP_DIR)"
+
+# Negativo plantado: copia o bundle para temp, troca 1 byte dentro da área de código do executável
+# (offset 16384, na página de __TEXT) depois de assinado, e exige que o app-check reprove. Antes,
+# o controle: o bundle real tem de passar, senão o negativo reprovaria por outro motivo.
+# O offset fica dentro de uma página assinada; se caísse fora de __TEXT o codesign poderia passar.
+app-negative: app
+	@sh scripts/app-check.sh "$(APP_DIR)" >/dev/null || { echo "app-negative: FALHA, controle positivo reprovou"; exit 1; }
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp -R "$(APP_DIR)" "$$tmp"/ || exit 1; \
+	alvo="$$tmp/$(APP_NAME).app/Contents/MacOS/$(APP_NAME)"; \
+	b=$$(od -An -tu1 -j 16384 -N 1 "$$alvo" | tr -d ' '); \
+	novo=$$(( (b + 1) % 256 )); \
+	printf "\\$$(printf '%03o' $$novo)" | dd of="$$alvo" bs=1 seek=16384 count=1 conv=notrunc 2>/dev/null; \
+	out=$$(sh scripts/app-check.sh "$$tmp/$(APP_NAME).app" 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "app-negative: FALHA, app-check passou com 1 byte alterado"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "app-check: FALHA"; then echo "app-negative: FALHA, reprovou sem a mensagem do app-check"; exit 1; fi; \
+	echo "app-negative: ok (app-check reprovou 1 byte alterado)"
 
 # Hook pre-commit versionado em `.githooks/`. `core.hooksPath` aponta o git para lá.
 # Config LOCAL do repo (sem --global): só este clone muda, e o hook fica no histórico.
@@ -303,4 +343,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative lint-negative-cli test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative lint-negative-cli test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative app-check app-negative

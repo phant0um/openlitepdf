@@ -49,6 +49,9 @@ func Attach(view uintptr, cb Callbacks) {
 	}
 	anexada = view
 	atual.Store(&cb)
+	// WHY depois do Store: o pendente do "Abrir com" só pode sair quando o callback já está
+	// guardado; senão a entrega cairia no nil e o arquivo se perderia de novo.
+	ProntaArquivo(cb.OnOpenFile)
 	C.ponte_drop_registra(C.uintptr_t(view))
 	montaMenu(MenusDoApp(domain.DefaultKeymap()))
 }
