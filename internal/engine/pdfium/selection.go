@@ -45,7 +45,7 @@ func (e *Engine) SelectionText(page int, quads []domain.Quad) (string, error) {
 func (e *Engine) selectionLines(page int, quads []domain.Quad) (lines []string, err error) {
 	tp, err := e.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: e.pageRef(page)})
 	if err != nil {
-		return nil, fmt.Errorf("texto da página %d: %w", page, err)
+		return nil, fmt.Errorf("texto da página %d: %w", page, e.traduzCarga(err))
 	}
 	defer func() {
 		if _, cerr := e.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}); cerr != nil && err == nil {

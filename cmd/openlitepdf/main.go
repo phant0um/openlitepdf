@@ -11,6 +11,8 @@ import (
 )
 
 func main() {
+	// Primeiro de tudo: o limite de memória vale para janela, CLI e worker (AC1.4).
+	cli.AplicaLimiteDeMemoria()
 	if ehAbertura(os.Args[1:]) {
 		os.Exit(ui.Main())
 	}

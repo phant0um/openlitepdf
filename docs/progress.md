@@ -669,3 +669,52 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Achados abertos:**
   - O PDFium não expõe /NM no `info --json`. A coerência de /NM é conferida só do lado pdfcpu; o lado PDFium compara página e subtipo.
   - O lint com a tag integration acha 4 errcheck antigos em `internal/worker/worker_integration_test.go`. O `make lint` não usa a tag.
+
+## 2026-12-01 — T043 e T045
+
+- **Feito:** T043, higiene (AC6.1, AC6.9, AC7.5), e T045, perf e RSS (AC1.3, AC1.4). Vão num commit só porque dividem `pdfium.go` e o gerador de fixtures, e o teste de higiene usa o conversor de `ru_maxrss` do teste de perf.
+- **T043, testes:** `internal/cli/hygiene_integration_test.go`.
+  - AC6.1 pelo binário real:
+    - cada fixture hostil sai com exit 1, causa no stderr e término normal (sem sinal);
+    - o circular é testado com `render --page 2` e `search`, porque o ciclo está na página 2 e a página 1 é válida;
+    - a bomba tem também teto de RSS de 2 GiB.
+  - Arquivo > 500 MB esparso: exit 1. A prova de bytes lidos já existe em `internal/engine/pdfium/pdfium_test.go`.
+  - AC6.9: sha256 igual antes e depois de `info`, `render` e `search` em todas as fixtures.
+  - AC7.5: snapshot de HOME, CWD e diretório do PDF. Só podem aparecer o PDF anotado, o backup e o cache.
+  - Negativos plantados para os comparadores: 1 byte alterado e arquivo extra plantado.
+- **T043, defeitos reais achados e corrigidos:**
+  - **Página que o PDFium não carrega caía em "internal".** `traduzCarga` mapeia para `ErrMalformed`:
+    - `ErrFormat`, `ErrPage` e `ErrSecurity` do go-pdfium;
+    - trap do WASM, que também derruba a instância para a próxima chamada recarregar. Só a primeira linha do trap vai para a mensagem, sem o stack trace do WASM.
+  - **A bomba antiga expandia só 16,9 MB**, então o teto de 1 GiB nunca era exercitado.
+    - Agora são duas camadas Flate: 99 KB em disco, 2 GiB expandidos.
+    - A camada externa é escrita à mão (`flatePeriodico`, Huffman fixo, cópias de 258 a distância 13) para continuar determinística.
+  - **Cópia de memória no grow do WASM.** Com bomba de verdade, cada `memory.grow` copiava a memória linear para um slice novo do heap Go. Um PDF de 4 KB levava o processo a 3,7–4,7 GB de RSS.
+    - Novo `internal/engine/pdfium/linearmem.go`: alocador do wazero que reserva o teto com `mmap` uma vez e cresce no lugar.
+    - Resultado: ~1,4 GB na bomba; arquivos normais sem mudança.
+  - **Crash do runtime na suíte integration do `internal/cli`** (`signal_recv: inconsistent state`, `kevent on fd 4 failed with 9`).
+    - Causa: `dispatch_test` chamava `__worker` no próprio processo, e `Run` embrulha os fds 3, 4 e 5 com `os.NewFile`. No go test o fd 4 é o kqueue do runtime.
+    - O caso agora roda num subprocesso.
+    - Produção não é afetada: o worker roda num filho que herdou esses fds.
+- **T045:** fixture `testdata/perf-300p.pdf` (gerador) e `internal/cli/perf_integration_test.go`.
+  - Medido no M5:
+    - quente: mediana 96 ms (teto 1 s);
+    - frio: ~0,62 s (teto 1,5 s);
+    - RSS página 1: 79 MiB (teto 250 MiB);
+    - pico com as 300 páginas: ~450 MiB (teto 600 MiB);
+    - PDF real fora do repo (18 MB, `OLP_REAL_PDF`): página 1 com 132 MiB e todas as páginas com 446 MiB.
+  - **Frio estava em 1,9 s.** O wazero compilava o PDFium numa thread só, e o spike também mede 1,89 s hoje nesta máquina. `experimental.WithCompilationWorkers` com 4 workers resolve. Com 8 ou 15 o frio ganha ~0,15 s, mas o pico de RSS sobe para ~660 MiB.
+  - **Pico oscilava entre 410 e 660 MiB.** O GC deixava o heap dobrar entre bitmaps de 8 MB.
+    - Limite macio de 384 MiB (`domain.GoSoftMemoryLimitBytes`), ligado no `main` por `cli.AplicaLimiteDeMemoria`. `GOMEMLIMIT` no ambiente vence.
+    - Com 256 MiB o GC roda sem parar na compilação e o frio sobe para ~1,2 s.
+  - O pico de todas as páginas é medido num filho do teste que usa `cli.OpenDocument` e um engine só, como a UI. Não é o binário headless, porque a CLI não tem modo "todas as páginas" e flag nova ficou fora de escopo.
+- **Mutações (rodadas pelo Nexus):** todas reprovam.
+  - Sem o alocador mmap: RSS da bomba 4,7 GB contra o teto de 2 GiB.
+  - Trap sem mapeamento: "Erro interno inesperado".
+  - 1 worker de compilação: frio 1,85 s.
+- **Achados abertos:**
+  - **`__worker` frágil.** O `__worker` chamado à mão por um usuário embrulha fds que podem ser do runtime. O processo sai logo, então não há efeito prático, mas o caminho continua frágil.
+  - **`info` no `hostile-giant-page.pdf` sai com 0.** O AC6.1 não diz qual comando; o render recusa.
+  - **Teto do processo maior que o do motor.** RSS de ~1,4 GB na bomba: o motor tem teto de 1 GiB, mas o processo inteiro não.
+  - **Detalhe técnico na mensagem.** Entre parênteses, `MediaBox: : wasm error: unreachable` vai para a mensagem do usuário.
+  - **Unidade dos tetos.** Usei MiB (1<<20); o AC não diz.

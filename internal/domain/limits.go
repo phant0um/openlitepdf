@@ -66,6 +66,14 @@ const (
 	// Teto de RSS do worker, também binário pelo mesmo motivo de MaxFileBytes.
 	WorkerRSSBytes int64 = 1 << 30
 
+	// Limite macio do heap Go (runtime/debug.SetMemoryLimit), aplicado no início do processo.
+	// WHY: cada página a 144 dpi vira um RGBA de ~8 MB que vira lixo logo depois; com o GOGC
+	// padrão o coletor deixa o heap dobrar antes de rodar, e o pico de 300 páginas oscilava
+	// entre ~410 e ~660 MiB (AC1.4 pede < 600). Medido no M5 (T045): 256 MiB faz o GC rodar
+	// sem parar durante a compilação do wazero e o frio sobe para ~1,2 s; 384 MiB deu pico de
+	// 380 a 460 MiB com frio de ~0,62 s. É macio: o runtime ultrapassa se precisar, não aborta.
+	GoSoftMemoryLimitBytes int64 = 384 << 20
+
 	// Resolução da impressão por raster (ADR 0008). 300 dpi é o que a impressora de escritório
 	// reproduz sem serrilhado; mais que isso só aumenta o job e o custo do WASM por página.
 	PrintDPI = 300

@@ -143,11 +143,83 @@ func flateZeros(k int) []byte {
 	w.flush()
 
 	// O checksum Adler-32 do trailer cobre os bytes DESCOMPRIMIDOS. Calcula-se sobre zeros reais
-	// para não depender de fórmula escrita à mão.
-	sum := adler32.Checksum(make([]byte, 1+258*k))
+	// para não depender de fórmula escrita à mão. HOW em blocos de 1 MiB: com a bomba de 2 GiB,
+	// um make do tamanho inteiro alocaria 2 GiB só para o checksum.
+	h := adler32.New()
+	bloco := make([]byte, 1<<20)
+	for falta := 1 + 258*k; falta > 0; {
+		n := min(falta, len(bloco))
+		h.Write(bloco[:n])
+		falta -= n
+	}
+	return zlibEnvelope(w.out, h.Sum32())
+}
+
+// zlibEnvelope põe cabeçalho e trailer zlib em volta de um bloco DEFLATE já pronto.
+func zlibEnvelope(deflate []byte, sum uint32) []byte {
 	out := []byte{0x78, 0x01} // cabeçalho zlib: CM=8 (deflate), janela 32 KB, FCHECK válido
-	out = append(out, w.out...)
+	out = append(out, deflate...)
 	return append(out, byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum))
+}
+
+// bombaPeriodo: o fluxo de flateZeros repete a cada 13 bytes. Cada cópia custa 13 bits, e
+// 8 cópias = 104 bits = 13 bytes exatos; a partir do 3º byte o padrão de bytes se repete.
+const bombaPeriodo = 13
+
+// flatePeriodico comprime data com Huffman fixo usando só duas peças: literal e cópia de 258
+// bytes à distância fixa periodo. WHY um compressor tão limitado: ele só precisa servir dado
+// periódico (a camada interna da bomba), e escrito à mão continua determinístico entre versões
+// do Go, como flateZeros. HOW: em cada posição, se os próximos 258 bytes repetem os de
+// periodo bytes atrás, emite uma cópia; senão, um literal. Entrada não periódica sai inteira
+// em literais: maior, mas ainda correta.
+func flatePeriodico(data []byte, periodo int) []byte {
+	dist, extra, nExtra := codigoDistancia(periodo)
+	w := &bitWriter{}
+	w.bits(1, 1) // BFINAL = 1
+	w.bits(1, 2) // BTYPE = 01, Huffman fixo
+	for i := 0; i < len(data); {
+		if i >= periodo && i+258 <= len(data) && bytes.Equal(data[i:i+258], data[i-periodo:i-periodo+258]) {
+			w.code(0xC5, 8) // símbolo 285 = comprimento 258
+			w.code(uint32(dist), 5)
+			w.bits(uint32(extra), nExtra)
+			i += 258
+			continue
+		}
+		literal(w, data[i])
+		i++
+	}
+	w.code(0, 7) // fim do bloco
+	w.flush()
+	return zlibEnvelope(w.out, adler32.Checksum(data))
+}
+
+// literal escreve um byte com o código fixo do DEFLATE: 0-143 em 8 bits a partir de 0x30,
+// 144-255 em 9 bits a partir de 0x190 (RFC 1951, 3.2.6).
+func literal(w *bitWriter, b byte) {
+	if b < 144 {
+		w.code(0x30+uint32(b), 8)
+		return
+	}
+	w.code(0x190+uint32(b-144), 9)
+}
+
+// codigoDistancia devolve código, valor dos bits extras e quantos bits extras para uma
+// distância de 1 a 32 (tabela da RFC 1951, 3.2.5). O gerador só precisa de distâncias curtas.
+func codigoDistancia(d int) (code, extra int, nExtra uint) {
+	switch {
+	case d >= 1 && d <= 4:
+		return d - 1, 0, 0
+	case d <= 8:
+		base := 5 + 2*((d-5)/2)
+		return 4 + (d-5)/2, d - base, 1
+	case d <= 16:
+		base := 9 + 4*((d-9)/4)
+		return 6 + (d-9)/4, d - base, 2
+	case d <= 32:
+		base := 17 + 8*((d-17)/8)
+		return 8 + (d-17)/8, d - base, 3
+	}
+	panic(fmt.Sprintf("distância %d fora da tabela do gerador", d))
 }
 
 // bitWriter escreve bits na ordem do DEFLATE (RFC 1951): do menos significativo para o mais

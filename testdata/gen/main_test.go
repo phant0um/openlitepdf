@@ -122,23 +122,68 @@ func TestEstruturaReprovaOffsetDeslocado(t *testing.T) {
 	}
 }
 
-// A bomba só serve se o zlib dela for válido e expandir de verdade. Se não expandir, o teste de
-// limite do motor passa sem testar nada. Confere também a razão de compressão.
+// A bomba só serve se as duas camadas forem zlib válido e a interna passar do teto de memória
+// do motor (1 GiB, domain.EngineMemoryBytes no módulo principal). Se não passar, o teste de
+// limite do motor fica verde sem testar nada (foi o que aconteceu com a bomba de 16,9 MB).
 func TestBombaExpandeDeVerdade(t *testing.T) {
-	comprimido := flateZeros(bombaCopias)
-	r, err := zlib.NewReader(bytes.NewReader(comprimido))
+	interna := flateZeros(bombaCopias)
+	externa := flatePeriodico(interna, bombaPeriodo)
+
+	r, err := zlib.NewReader(bytes.NewReader(externa))
 	if err != nil {
-		t.Fatalf("zlib inválido: %v", err)
+		t.Fatalf("camada externa não é zlib: %v", err)
+	}
+	decodificada, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("camada externa falhou (adler ou deflate errado): %v", err)
+	}
+	if !bytes.Equal(decodificada, interna) {
+		t.Fatal("camada externa não devolve a interna byte a byte")
+	}
+
+	r, err = zlib.NewReader(bytes.NewReader(interna))
+	if err != nil {
+		t.Fatalf("camada interna não é zlib: %v", err)
 	}
 	n, err := io.Copy(io.Discard, r)
 	if err != nil {
-		t.Fatalf("descompressão falhou (adler ou deflate errado): %v", err)
+		t.Fatalf("camada interna falhou: %v", err)
 	}
 	if want := int64(1 + 258*bombaCopias); n != want {
 		t.Fatalf("expandiu %d bytes, esperado %d", n, want)
 	}
-	if int64(len(comprimido))*100 > n {
-		t.Fatalf("razão abaixo de 100x: %d bytes comprimidos para %d", len(comprimido), n)
+	const tetoMotor = 1 << 30
+	if n <= tetoMotor {
+		t.Fatalf("expande %d bytes, não passa do teto do motor (%d)", n, tetoMotor)
+	}
+	if len(externa) > 200<<10 {
+		t.Fatalf("arquivo da bomba com %d bytes: a camada externa não comprimiu", len(externa))
+	}
+}
+
+// Negativo plantado do compressor periódico: dado sem período sai só em literais, e mesmo assim
+// decodifica igual. Se flatePeriodico emitisse cópia sem conferir o período, este dado sairia
+// corrompido.
+func TestFlatePeriodicoDadoSemPeriodo(t *testing.T) {
+	data := []byte("abcdefghijklmnopqrstuvwxyz0123456789 nada se repete a 13 bytes aqui \xff")
+	data = append(data, 200, 250, 144, 143, 0)
+	r, err := zlib.NewReader(bytes.NewReader(flatePeriodico(data, bombaPeriodo)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("decodificou %q (err %v); quero %q", got, err, data)
+	}
+}
+
+// A tabela de distâncias confere com a RFC 1951 nas bordas de cada faixa.
+func TestCodigoDistancia(t *testing.T) {
+	for _, c := range []struct{ d, code, extra int }{{1, 0, 0}, {4, 3, 0}, {5, 4, 0}, {6, 4, 1}, {8, 5, 1}, {9, 6, 0}, {13, 7, 0}, {16, 7, 3}, {17, 8, 0}, {32, 9, 7}} {
+		code, extra, _ := codigoDistancia(c.d)
+		if code != c.code || extra != c.extra {
+			t.Fatalf("d=%d: code %d extra %d; quero %d %d", c.d, code, extra, c.code, c.extra)
+		}
 	}
 }
 

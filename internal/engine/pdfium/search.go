@@ -80,7 +80,7 @@ func (e *Engine) Search(ctx context.Context, query string) ([]engine.SearchHit, 
 func (e *Engine) searchPage(page int, query string, room int) (hits []engine.SearchHit, over bool, err error) {
 	tp, err := e.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: e.pageRef(page)})
 	if err != nil {
-		return nil, false, fmt.Errorf("texto da página %d: %w", page, err)
+		return nil, false, fmt.Errorf("texto da página %d: %w", page, e.traduzCarga(err))
 	}
 	// O fechamento roda sempre (um handle aberto vaza memória no WASM). Erro de fechamento só
 	// aparece se a busca deu certo, para não esconder a causa original.

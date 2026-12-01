@@ -10,10 +10,12 @@ import (
 	"image"
 	"io"
 	"math"
+	"strings"
 	"time"
 
 	gopdfium "github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/enums"
+	pdferr "github.com/klippa-app/go-pdfium/errors"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/responses"
@@ -141,11 +143,11 @@ func (e *Engine) PageInfo(page int) (engine.PageInfo, error) {
 	p := e.pageRef(page)
 	box, err := e.inst.FPDFPage_GetMediaBox(&requests.FPDFPage_GetMediaBox{Page: p})
 	if err != nil {
-		return engine.PageInfo{}, fmt.Errorf("MediaBox: %w", err)
+		return engine.PageInfo{}, fmt.Errorf("MediaBox: %w", e.traduzCarga(err))
 	}
 	rot, err := e.inst.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: p})
 	if err != nil {
-		return engine.PageInfo{}, fmt.Errorf("rotação: %w", err)
+		return engine.PageInfo{}, fmt.Errorf("rotação: %w", e.traduzCarga(err))
 	}
 	return engine.PageInfo{
 		MediaBox: domain.Rect{X0: float64(box.Left), Y0: float64(box.Bottom), X1: float64(box.Right), Y1: float64(box.Top)},
@@ -212,7 +214,7 @@ func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOpti
 		if ctxErr != nil {
 			return nil, pageCtxError(ctx, page)
 		}
-		return nil, fmt.Errorf("renderizar página %d: %w", page, err)
+		return nil, fmt.Errorf("renderizar página %d: %w", page, e.traduzCarga(err))
 	}
 	if res == nil {
 		return nil, fmt.Errorf("renderizar página %d: resposta vazia do motor", page)
@@ -452,10 +454,55 @@ func (e *Engine) closeDoc() {
 func (e *Engine) openDoc() error {
 	res, err := e.inst.OpenDocument(&requests.OpenDocument{File: &e.data})
 	if err != nil {
-		return fmt.Errorf("abrir documento: %w", err)
+		return fmt.Errorf("abrir documento: %w", e.traduzCarga(err))
 	}
 	e.doc = res.Document
 	return nil
+}
+
+// classificaCarga põe domain.ErrMalformed sobre os erros de formato que o PDFium devolve ao carregar
+// documento ou página (ErrFormat, ErrPage, ErrSecurity). Sem isso o CLI cai no erro "internal":
+// exit 1 sem causa, que o AC6.1 recusa. Os erros são embrulhados com %w duplo, então a causa
+// original continua acessível por errors.Is.
+// WHY uma função só: Open, PageInfo, render e as buscas recebem o mesmo erro do motor; cada
+// ponto traduzindo por conta própria deixaria um deles de fora.
+// WHY não mapear ErrPassword, ErrUnknown nem ErrFile: senha tem sentinela própria; ErrUnknown
+// e ErrFile podem vir de falha nossa (leitura, memória), e rotulá-los de "malformado" esconderia o bug.
+// Erros de contexto, timeout e memória ficam de fora pelo mesmo motivo: já têm sentinela.
+// Trap do WASM (o PDFium abortou, por exemplo numa bomba de compressão que esgota o teto de
+// memória) também vira ErrMalformed. WHY não ErrEngineMemory: o wazero recusa o grow sem
+// avisar ninguém, e o trap não diz se a causa foi memória ou outro abort; o texto de
+// ErrMalformed já cita bomba de compressão. Do trap fica só a primeira linha: as seguintes são
+// o stack trace do WASM ("wasm stack trace: .$87(i32,i32)..."), que não diz nada ao usuário e
+// quebraria a mensagem em várias linhas no stderr e no JSON.
+// Função pura, separada do Engine, para o teste unitário cobrir os casos sem motor.
+func classificaCarga(err error) error {
+	if ehTrapWASM(err) {
+		primeira, _, _ := strings.Cut(err.Error(), "\n")
+		return fmt.Errorf("%w: %s", domain.ErrMalformed, primeira)
+	}
+	if errors.Is(err, pdferr.ErrFormat) || errors.Is(err, pdferr.ErrPage) || errors.Is(err, pdferr.ErrSecurity) {
+		return fmt.Errorf("%w: %w", domain.ErrMalformed, err)
+	}
+	return err
+}
+
+// ehTrapWASM reconhece o trap do wazero ("wasm error: unreachable", "out of bounds" etc.).
+// WHY por texto: o tipo do erro (wasmruntime.Error) mora num pacote internal do wazero, que
+// não dá para importar; o prefixo "wasm error:" é o formato fixo desse tipo.
+func ehTrapWASM(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "wasm error:")
+}
+
+// traduzCarga classifica o erro de uma chamada ao motor (ver classificaCarga) e, se foi trap,
+// derruba a instância. WHY derrubar: o PDFium abortou no meio de uma operação, e o estado
+// dele (heap, caches) não é confiável; cancelar instCtx faz o próximo ensure subir uma
+// instância limpa e reabrir os bytes, o mesmo caminho do prazo de página (AC6.5).
+func (e *Engine) traduzCarga(err error) error {
+	if ehTrapWASM(err) && e.instCancel != nil {
+		e.instCancel()
+	}
+	return classificaCarga(err)
 }
 
 // pageRef recebe a página 1-based do contrato e entrega o índice 0-based do PDFium.
@@ -490,6 +537,10 @@ func readCapped(r io.Reader, max int64) ([]byte, error) {
 //   - CloseOnContextDone: cancelar o ctx derruba o módulo em vez de deixar o render
 //     rodando além do prazo (AC4.14, recarga e timeout de página).
 //   - WithMemoryLimitPages só quando o teto é > 0: o teto de produção sempre é > 0.
+//
+// compilationWorkers é o número de threads que compilam o PDFium no primeiro uso (ver newPool).
+const compilationWorkers = 4
+
 func newPool(ctx context.Context, cacheDir string) (gopdfium.Pool, error) {
 	rc := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
 	if cacheDir != "" {
@@ -503,6 +554,19 @@ func newPool(ctx context.Context, cacheDir string) (gopdfium.Pool, error) {
 		rc = rc.WithMemoryLimitPages(pages)
 	}
 	rc = rc.WithCloseOnContextDone(true)
+
+	// Compilação paralela do PDFium (AC1.3, primeira abertura a frio < 1,5 s).
+	// HOW: o go-pdfium passa este ctx para runtime.CompileModule, e o wazero lê dele o
+	// número de workers. WHY: sem isso o wazevo compila as funções do módulo numa thread
+	// só (~1,9 s no M5). Medido em T045: 4 workers dão ~0,62 s; 8 ou 15 ganham ~0,15 s a
+	// mais, mas cada worker segura memória própria de compilação ao mesmo tempo e o pico de
+	// RSS fica mais perto do teto de 600 MiB (AC1.4). O valor só afeta a compilação:
+	// instâncias e chamadas posteriores ignoram a chave.
+	ctx = experimental.WithCompilationWorkers(ctx, compilationWorkers)
+	// Memória linear do WASM em reserva mmap, sem cópia a cada grow (ver linearmem.go).
+	// HOW: o wazero lê o alocador deste ctx ao instanciar o módulo; o go-pdfium instancia
+	// com o ctx do pool, que é este.
+	ctx = experimental.WithMemoryAllocator(ctx, alocadorDoMotor())
 
 	return webassembly.Init(webassembly.Config{
 		Context:       ctx,

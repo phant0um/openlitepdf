@@ -14,8 +14,11 @@ type fixture struct {
 	build func() []byte
 }
 
-// bombaCopias: 65.536 cópias de 258 bytes dão ~16,9 MB descomprimidos a partir de ~104 KB.
-const bombaCopias = 65536
+// bombaCopias: cópias de 258 bytes zero na camada interna da bomba. 8.323.073 cópias dão
+// 2 GiB + 259 bytes descomprimidos, o dobro do teto de memória do motor (1 GiB). WHY o dobro:
+// a primeira versão expandia só ~16,9 MB, o motor renderizava sem esforço e o AC6.1 (exit 1)
+// nunca era exercitado; uma bomba que não passa do teto não testa o teto.
+const bombaCopias = (2<<30)/258 + 1
 
 // muitasPaginas: AC6.1 pede mais de 10.000. São 10.001, o mínimo que cruza o limite.
 const muitasPaginas = 10001
@@ -34,6 +37,7 @@ var fixtures = []fixture{
 	{"hostile-circular.pdf", buildCircular},
 	{"hostile-giant-page.pdf", buildGiantPage},
 	{"hostile-many-pages.pdf", buildManyPages},
+	{"perf-300p.pdf", buildPerf300P},
 }
 
 // chaveDe calcula a chave de duplicata do ADR 0005 (página|subtipo|geometria|texto). Aqui
@@ -192,12 +196,15 @@ func buildExternalRefs() []byte {
 	return d.finish([]int{p}, "", "")
 }
 
-// buildBomb: conteúdo FlateDecode que expande ~160x. O AC6.1 exige que o motor recuse ou corte,
-// sem travar. O arquivo fica pequeno (~104 KB) e a expansão fica em RAM.
+// buildBomb: bomba de compressão em duas camadas Flate. O AC6.1 exige que o motor recuse ou
+// corte, sem travar. HOW: a camada interna (flateZeros) expande para 2 GiB de zeros e ocupa
+// ~13,5 MB; a externa (flatePeriodico) comprime essa interna, que repete a cada 13 bytes, para
+// ~85 KB. /Filter [/FlateDecode /FlateDecode] manda o leitor decodificar a externa e depois a
+// interna, então o arquivo pequeno pede 2 GiB ao motor.
 func buildBomb() []byte {
 	d := newPDF()
 	c := d.alloc()
-	d.setStream(c, "/Filter /FlateDecode", flateZeros(bombaCopias))
+	d.setStream(c, "/Filter [/FlateDecode /FlateDecode]", flatePeriodico(flateZeros(bombaCopias), bombaPeriodo))
 	p := d.pageWith(595, 842, c, "")
 	return d.finish([]int{p}, "", "")
 }
@@ -219,6 +226,23 @@ func buildGiantPage() []byte {
 
 // buildManyPages: 10.001 páginas sem conteúdo. MediaBox fica na raiz da árvore e as páginas herdam
 // (1x1 pt). Assim cada objeto fica em ~50 bytes e o arquivo não cresce além do necessário.
+// paginasPerf: 300 páginas com texto, o fixture do AC1.3/AC1.4 (perf). Mesmo número de páginas
+// do PDF do spike F3, mas gerado aqui: o gerador é o dono dos fixtures, não o spike.
+const paginasPerf = 300
+
+// buildPerf300P: uma página por texto "pagina N". Pequeno em bytes de propósito: o custo medido
+// tem que vir do motor e da renderização, não de parsear um arquivo grande.
+// WHY texto por página: página vazia pode ser pulada pelo motor; com texto o render exercita
+// o caminho de fonte e de conteúdo que um PDF real usaria.
+func buildPerf300P() []byte {
+	d := newPDF()
+	kids := make([]int, 0, paginasPerf)
+	for i := 1; i <= paginasPerf; i++ {
+		kids = append(kids, d.addPage(595, 842, textContent(fmt.Sprintf("pagina %d", i), 72, 760), ""))
+	}
+	return d.finish(kids, "", "")
+}
+
 func buildManyPages() []byte {
 	d := newPDF()
 	kids := make([]int, 0, muitasPaginas)

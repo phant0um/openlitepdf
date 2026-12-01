@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"os"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -155,7 +157,7 @@ func TestDispatch(t *testing.T) {
 		// Subcomandos e uso.
 		{name: "subcomando desconhecido dá 2 com uso no stderr", args: []string{"bogus"}, wantCode: 2, noStdout: true, stderrHas: "subcomando desconhecido"},
 		{name: "--help global dá 0 com uso no stdout", args: []string{"--help"}, wantCode: 0, stdoutHas: "uso: openlitepdf"},
-		{name: "worker chamado direto sem handshake dá 2", args: []string{"__worker"}, wantCode: 2, noStdout: true},
+		// "__worker" chamado direto fica FORA desta tabela: ver TestWorkerDiretoSemHandshake.
 	}
 
 	for _, tc := range cases {
@@ -271,4 +273,30 @@ func TestRegistryRejectsWorkerName(t *testing.T) {
 		}
 	}()
 	newRegistry(Command{Name: "__worker", Run: func(context.Context, Env, []string) error { return nil }})
+}
+
+// envFilhoWorker liga o corpo do filho de TestWorkerDiretoSemHandshake.
+const envFilhoWorker = "OLP_DISPATCH_WORKER_FILHO"
+
+// TestWorkerDiretoSemHandshake: "__worker" chamado sem os fds do pai sai com 2 e stdout vazio.
+// WHY subprocesso: o caminho do worker embrulha os fds 3, 4 e 5 com os.NewFile. No processo do
+// go test esses números já são do próprio runtime (o fd 4 era o kqueue do netpoller); quando o
+// *os.File é fechado ou coletado, o fd do runtime fecha junto, e minutos depois outro teste
+// morria com "fatal error: signal_recv: inconsistent state" / "kevent on fd 4 failed with 9".
+// Rodando num filho que sai logo depois, o estrago fica contido no filho.
+func TestWorkerDiretoSemHandshake(t *testing.T) {
+	if os.Getenv(envFilhoWorker) == "1" {
+		var stdout, stderr bytes.Buffer
+		code := dispatch(context.Background(), fakeRegistry(&fakeState{}), []string{"__worker"}, &stdout, &stderr)
+		if stdout.Len() != 0 {
+			os.Exit(90) // stdout não vazio: código distinto para o pai reprovar
+		}
+		os.Exit(code)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerDiretoSemHandshake$", "-test.count=1")
+	cmd.Env = append(os.Environ(), envFilhoWorker+"=1")
+	out, _ := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 2 {
+		t.Fatalf("exit do filho = %d, quero 2 (saída=%q)", code, out)
+	}
 }

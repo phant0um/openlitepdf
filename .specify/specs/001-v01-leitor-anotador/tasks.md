@@ -69,9 +69,9 @@ Checkpoint: AC4.x verdes com fakes e sob `integration`.
 - [x] T040 [P] → T013, T017. Dispatcher, flags, exit codes (0, 1, 2, 3), `--`, JSON. internal/cli/. AC: AC2.3, AC7.4.
 - [x] T041 → T040, T023, T024, T025. Subcomandos render, info, search. AC: AC1.1, AC2.1, AC3.1.
 - [x] T042 → T040, T021, T032. doctor (inclui `sandbox-exec`). AC: AC7.1, AC7.2, AC7.3.
-- [ ] T043 → T041, T046. Higiene: sha256 inalterado, nenhum arquivo extra, fixtures hostis. AC: AC6.1, AC6.9, AC7.5.
+- [x] T043 → T041, T046. Higiene: sha256 inalterado, nenhum arquivo extra, fixtures hostis. AC: AC6.1, AC6.9, AC7.5.
 - [x] T044 → T046. Interop com `pdfcpu annotations list`. AC: AC4.8.
-- [ ] T045 → T041, T006. Perf e RSS. AC: AC1.3, AC1.4.
+- [x] T045 → T041, T006. Perf e RSS. AC: AC1.3, AC1.4.
 - [x] T046 → T040, T035, T036, T037, T032. Subcomando annotate. AC: AC4.1, AC4.2, AC4.15.
 
 Checkpoint: todos os AC headless verdes.
