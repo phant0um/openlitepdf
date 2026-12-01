@@ -75,6 +75,35 @@ func paraPt(info engine.PageInfo, u, v float64) domain.Point {
 	return domain.Point{X: box.X0 + x, Y: box.Y1 - y}
 }
 
+// paraTela é a inversa de paraPt: leva um ponto do PDF (origem embaixo à esquerda) para o quadro
+// já rotacionado da exibição, em dp a partir do canto superior esquerdo da página. Quem desenha
+// soma o deslocamento da página (esquerda, topo) a esse par.
+//
+// WHY a tabela de paraPt invertida e não outra conta: o desenho e o clique precisam concordar
+// sobre o mesmo ponto. Se o desenho usasse uma fórmula e o clique outra, a seleção apareceria
+// deslocada em relação ao que o usuário arrastou. O teste de ida e volta fixa essa concordância.
+// WHY multiplicar pelo zoom no fim: Localiza divide por zoom para ir de dp a pt, então esta
+// função faz o caminho inverso e devolve dp.
+func paraTela(info engine.PageInfo, p domain.Point, zoom float64) (u, v float64) {
+	box := info.MediaBox.Normalize()
+	w0 := box.X1 - box.X0
+	h0 := box.Y1 - box.Y0
+	// x e y: o mesmo referencial de paraPt, medido a partir do canto superior esquerdo do MediaBox.
+	x := p.X - box.X0
+	y := box.Y1 - p.Y
+	switch info.Rotation {
+	case 90:
+		u, v = h0-y, x
+	case 180:
+		u, v = w0-x, h0-y
+	case 270:
+		u, v = y, w0-x
+	default:
+		u, v = x, y
+	}
+	return u * zoom, v * zoom
+}
+
 // ClampPonto prende o ponto dentro do MediaBox. WHY: um arrasto que sai da página ainda gera um
 // ponto (com coordenada negativa ou maior que a página). O motor não tem texto fora da página,
 // e a anotação validada no domínio recusa quad fora do MediaBox; prender antes evita os dois.

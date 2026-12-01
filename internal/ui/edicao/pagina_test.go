@@ -2,6 +2,7 @@ package edicao
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"openlitepdf/internal/domain"
@@ -178,4 +179,44 @@ type errTexto struct{}
 
 func (errTexto) TextQuads(int, domain.Point, domain.Point) ([]domain.Quad, error) {
 	return nil, errors.New("falha do motor")
+}
+
+// TestParaTelaIdaEVolta prova que paraTela é a inversa exata de paraPt para os quatro ângulos e
+// dois zooms. WHY: se a ida e a volta não fecham, o desenho da seleção fica deslocado em relação
+// ao clique que a criou, e nenhum teste de clique pegaria isso.
+func TestParaTelaIdaEVolta(t *testing.T) {
+	pontos := []domain.Point{{X: 10, Y: 20}, {X: 150, Y: 40}, {X: 199, Y: 299}, {X: 0, Y: 0}}
+	for _, rot := range []int{0, 90, 180, 270} {
+		for _, zoom := range []float64{1, 2} {
+			info := paginaCarta(rot)
+			for _, p := range pontos {
+				u, v := paraTela(info, p, zoom)
+				got := paraPt(info, u/zoom, v/zoom)
+				if math.Abs(got.X-p.X) > 1e-9 || math.Abs(got.Y-p.Y) > 1e-9 {
+					t.Errorf("rot %d zoom %v: paraPt(paraTela(%v)) = %v", rot, zoom, p, got)
+				}
+			}
+		}
+	}
+}
+
+// TestParaTelaCasoFixoPorAngulo fixa um ponto conhecido por ângulo, com zoom 1, numa página de
+// 200 × 300. O ponto (50, 100) em pt do PDF cai em (50, 200) de dp no quadro sem rotação; as
+// outras três linhas saem da tabela de paraPt, e são o número que um sinal trocado não bateria.
+func TestParaTelaCasoFixoPorAngulo(t *testing.T) {
+	casos := []struct {
+		rot  int
+		u, v float64
+	}{
+		{0, 50, 200},
+		{90, 100, 50},
+		{180, 150, 100},
+		{270, 200, 150},
+	}
+	for _, c := range casos {
+		u, v := paraTela(paginaCarta(c.rot), domain.Point{X: 50, Y: 100}, 1)
+		if math.Abs(u-c.u) > 1e-9 || math.Abs(v-c.v) > 1e-9 {
+			t.Errorf("rot %d: paraTela = (%v, %v), quer (%v, %v)", c.rot, u, v, c.u, c.v)
+		}
+	}
 }

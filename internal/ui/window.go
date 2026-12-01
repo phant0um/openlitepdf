@@ -30,6 +30,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/pagecache"
+	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/macbridge"
 	"openlitepdf/internal/ui/render"
 	"openlitepdf/internal/ui/viewer"
@@ -64,6 +65,10 @@ type estado struct {
 	arrasto *arrasto
 	// larguraDp é a largura da área de leitura, em dp. Serve para centralizar a página no clique.
 	larguraDp float64
+	// selPagina e selecao são o texto que o último arrasto de Seleção pegou: a página e os quads em pt.
+	// Ficam até o próximo gesto ou a abertura de outro PDF; o desenho os pinta sobre a página.
+	selPagina int
+	selecao   []domain.Quad
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -138,6 +143,9 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	m := e.modelo
 	erro := e.erro
 	e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
+	// WHY copiar sob a trava: o desenho roda sem ela, e um arrasto ou um Cmd+S pode trocar a
+	// seleção no meio do quadro.
+	marcas := e.marcasLocked()
 	e.mu.Unlock()
 	if m == nil {
 		return e.telaSemDocumento(gtx, erro)
@@ -149,7 +157,7 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			return e.desenhaPaginas(gtx, m, ppd)
+			return e.desenhaPaginas(gtx, m, ppd, marcas)
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
@@ -163,7 +171,7 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 
 // desenhaPaginas põe cada página visível na posição que o modelo calculou. Páginas sem
 // imagem no cache recebem um retângulo cinza; o render chega depois e invalida a janela.
-func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float64) layout.Dimensions {
+func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela) layout.Dimensions {
 	visiveis := m.Visiveis()
 	vivas := make(map[render.Chave]bool, len(visiveis))
 	for _, n := range visiveis {
@@ -191,6 +199,10 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 			paint.ColorOp{Color: color.NRGBA{R: 0xd9, G: 0xd9, B: 0xd9, A: 0xff}}.Add(gtx.Ops)
 		}
 		paint.PaintOp{}.Add(gtx.Ops)
+		// WHY depois da imagem: seleção e marcas ficam por cima do render, sem entrar no cache.
+		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {
+			preencheForma(gtx, f)
+		}
 		pagina.Pop()
 		off.Pop()
 	}
@@ -326,6 +338,10 @@ func (e *estado) abrirPeloDialogo() {
 // abreCaminho abre o PDF no motor de produção e monta o modelo. Tudo que toca o motor roda
 // dentro de Faz, no dono, para a abertura não correr em paralelo com um render.
 func (e *estado) abreCaminho(caminho string) {
+	// WHY antes do motor: a pergunta é da pessoa, e se ela cancela não vale abrir o outro PDF.
+	if !e.confirmaTroca() {
+		return
+	}
 	err := e.rend.Abre(func() (engine.Engine, error) {
 		eng, err := cli.OpenDocument(context.Background(), caminho)
 		if err != nil {
@@ -347,6 +363,7 @@ func (e *estado) abreCaminho(caminho string) {
 		e.modelo = viewer.Novo(infos)
 		e.anota = a
 		e.erro = ""
+		e.selecao = nil
 		e.mu.Unlock()
 		return eng, nil
 	})
@@ -421,4 +438,26 @@ func modsDe(m key.Modifiers) domain.Mod {
 		out |= domain.ModAlt
 	}
 	return out
+}
+
+// corDaForma dá a cor de cada estilo. Realce e seleção são translúcidos para o texto aparecer por
+// baixo; o sublinhado é sólido, porque uma linha de 1.5 dp translúcida some sobre a página.
+func corDaForma(s edicao.Estilo) color.NRGBA {
+	switch s {
+	case edicao.EstiloRealce:
+		return color.NRGBA{R: 0xff, G: 0xe0, B: 0x3d, A: 0x80}
+	case edicao.EstiloSublinhado:
+		return color.NRGBA{R: 0x1f, G: 0x5f, B: 0xd6, A: 0xff}
+	}
+	return color.NRGBA{R: 0x3d, G: 0x8b, B: 0xff, A: 0x66}
+}
+
+// preencheForma pinta uma forma já em dp, convertida para px pelo gtx. WHY a conversão aqui e não
+// na função pura: a densidade de tela (px por dp) só existe no contexto do Gio.
+func preencheForma(gtx layout.Context, f edicao.Forma) {
+	r := image.Rect(gtx.Dp(unit.Dp(f.R.X0)), gtx.Dp(unit.Dp(f.R.Y0)), gtx.Dp(unit.Dp(f.R.X1)), gtx.Dp(unit.Dp(f.R.Y1)))
+	recorte := clip.Rect(r).Push(gtx.Ops)
+	paint.ColorOp{Color: corDaForma(f.Estilo)}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	recorte.Pop()
 }

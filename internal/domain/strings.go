@@ -32,6 +32,11 @@ var UITexts = []UIText{
 	{"duplicata_pergunta", Message, "Este trecho já tem uma anotação igual neste PDF. Anotar mesmo assim?"},
 	{"duplicata_anotar", Button, "Anotar mesmo assim"},
 	{"duplicata_cancelar", Button, "Cancelar"},
+	// Troca de documento com pendências: a pergunta diz o que acontece, e os botões dizem a ação.
+	{"troca_pergunta", Message, "Este PDF tem alterações não salvas. Salvar antes de abrir outro?"},
+	{"troca_salvar", Button, "Salvar"},
+	{"troca_descartar", Button, "Descartar"},
+	{"troca_cancelar", Button, "Cancelar"},
 	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
 	{"botao_cancelar", Button, "Cancelar"},
