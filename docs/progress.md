@@ -558,4 +558,34 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Os negativos (a) a (f) do AC4.15 são provados no store (T037), não pela CLI.
   - O desvio dos sinais no `__worker` é provado só por inspeção.
   - AC4.8 é da T044. AC4.11 e AC4.16 (a), (c) e (d) seguem provados nos níveis do writer e do store.
-- **Próximo passo:** T050 (shell Gio).
+
+## 2026-11-30 — T050
+
+- **Feito:** T050, o shell Gio (`internal/ui/`), com gioui.org v0.10.3 no go.mod e o NOTICE regenerado.
+  - Entrada: sem argumentos, ou com um único `-psn_...`, o binário abre a UI. Com argumentos, segue `cli.Run`.
+  - `viewer` é o modelo puro, sem Gio:
+    - zoom de 0,25 a 4,0, com passo 1,25;
+    - páginas visíveis por busca binária nos topos;
+    - página atual é a do topo, e o indicador mostra "n / total";
+    - a escala de render cabe nos 64 MP.
+  - `render`:
+    - uma goroutine é dona do motor e serializa abrir, PageCount, PageInfo, render e Close;
+    - as páginas vão para o pagecache LRU de 256 MB (AC1.6);
+    - os renders fora da tela são cancelados;
+    - reabrir fecha o motor anterior uma vez, antes de servir o novo.
+  - Janela: a tela vazia usa o texto do catálogo (AC9.5), Cmd+O abre `explorer.ChooseFile`, as teclas passam pelo keymap do domínio, e um erro de abertura mostra a causa e o próximo passo.
+  - Binário: 32,9 MB, abaixo do limite de 40 MB. Lançado sem argumentos, segue vivo depois de 3 s.
+- **Mutações (5):** todas reprovam.
+  - Quatro reprovam na asserção certa: zoom sem teto, cache sem despejo, indicador off-by-one e motor anterior sem Close.
+  - O render concorrente reprova por timeout do helper, não pela asserção do contador de chamadas simultâneas.
+- **Para o checklist manual:**
+  - AC8.2: rolar 300 páginas, zoom com Cmd+/Cmd-;
+  - a unidade do scroll do Gio, que foi assumida como pixels;
+  - abrir pelo Cmd+O;
+  - erro de PDF hostil na janela;
+  - RSS rolando, abaixo de 600 MB.
+- **Achados abertos:**
+  - A tela vazia diz "Arraste", mas o drop só entra na T051.
+  - Não há teste dedicado para trocar de documento com render pendente.
+  - O linker avisa "duplicate libraries -lobjc". O aviso é benigno.
+- **Próximo passo:** T051 (ponte Objective-C).

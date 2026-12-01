@@ -8,7 +8,12 @@ declarada nelas.
 
 ==== Dependências do binário (go-licenses report ./...) ====
 pacote,url,licença
+gioui.org,https://git.sr.ht/~eliasnaur/gio/tree/v0.10.3/LICENSE,MIT
+gioui.org/shader,https://git.sr.ht/~eliasnaur/gio-shader/tree/v1.0.9/LICENSE,MIT
+gioui.org/x/explorer,https://git.sr.ht/~whereswaldon/gio-x/tree/v0.10.3/LICENSE,MIT
 github.com/clipperhouse/uax29/v2/graphemes,https://github.com/clipperhouse/uax29/blob/v2.7.0/LICENSE,MIT
+github.com/go-text/typesetting,https://github.com/go-text/typesetting/blob/v0.3.5/LICENSE,BSD-3-Clause
+github.com/go-text/typesetting/harfbuzz,https://github.com/go-text/typesetting/blob/v0.3.5/harfbuzz/LICENSE,MIT
 github.com/google/uuid,https://github.com/google/uuid/blob/v1.6.0/LICENSE,BSD-3-Clause
 github.com/hhrutter/tiff,https://github.com/hhrutter/tiff/blob/v1.0.7/LICENSE,BSD-3-Clause
 github.com/hhrutter/tiff/internal/lzw,https://github.com/hhrutter/tiff/blob/v1.0.7/internal/lzw/LICENSE,BSD-3-Clause
@@ -22,7 +27,10 @@ github.com/tetratelabs/wazero,https://github.com/tetratelabs/wazero/blob/v1.12.0
 github.com/xdg-go/stringprep,https://github.com/xdg-go/stringprep/blob/v1.0.4/LICENSE,Apache-2.0
 go.yaml.in/yaml/v3,https://github.com/yaml/go-yaml/blob/v3.0.5/LICENSE,MIT
 golang.org/x/crypto/ocsp,https://cs.opensource.google/go/x/crypto/+/v0.58.0:LICENSE,BSD-3-Clause
+golang.org/x/exp/shiny/iconvg,https://cs.opensource.google/go/x/exp/+/7e4ce0ab:shiny/LICENSE,BSD-3-Clause
+golang.org/x/exp/shiny/materialdesign/icons,https://cs.opensource.google/go/x/exp/+/7e4ce0ab:shiny/materialdesign/icons/LICENSE,Apache-2.0
 golang.org/x/image,https://cs.opensource.google/go/x/image/+/v0.47.0:LICENSE,BSD-3-Clause
+golang.org/x/net/idna,https://cs.opensource.google/go/x/net/+/v0.60.0:LICENSE,BSD-3-Clause
 golang.org/x/sys,https://cs.opensource.google/go/x/sys/+/v0.49.0:LICENSE,BSD-3-Clause
 golang.org/x/text,https://cs.opensource.google/go/x/text/+/v0.43.0:LICENSE,BSD-3-Clause
 

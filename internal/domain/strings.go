@@ -34,6 +34,9 @@ var UITexts = []UIText{
 	// Reusa a constante do painel: o trecho ausente tem um texto só, e duas cópias
 	// divergiriam sem que nenhum teste reclamasse.
 	{"rotulo_trecho_indisponivel", Label, ExcerptUnavailable},
+	// Causa e próximo passo do erro de abrir: a tela mostra estes textos quando o erro não traz os seus.
+	{"erro_causa_padrao", Message, "Não foi possível abrir este PDF."},
+	{"erro_proximo_passo", Message, "Tente outro arquivo."},
 }
 
 // genericos são os rótulos que o AC9.5 proíbe em botão. WHY: rótulo genérico obriga a

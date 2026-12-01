@@ -1,0 +1,335 @@
+// Package ui é a janela Gio. Toda regra de tela (zoom, rolagem, páginas visíveis) está no
+// pacote viewer; aqui fica só o que depende de Gio: eventos, desenho e o diálogo de abrir.
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"log"
+	"os"
+	"sync"
+
+	"gioui.org/app"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
+
+	"openlitepdf/internal/cli"
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/engine"
+	"openlitepdf/internal/pagecache"
+	"openlitepdf/internal/ui/render"
+	"openlitepdf/internal/ui/viewer"
+)
+
+// ppdPadrao é quantos pixels cabem em um dp. O Gio informa o valor real pelo contexto a
+// cada frame; a constante só existe para o caso em que a medida ainda não chegou.
+const ppdPadrao = 2.0
+
+// estado guarda o que a janela mostra. A goroutine do Gio lê e desenha; o diálogo e a
+// abertura rodam em outras goroutines e mexem no modelo, por isso o mutex.
+type estado struct {
+	w    *app.Window
+	th   *material.Theme
+	exp  *explorer.Explorer
+	km   domain.Keymap
+	raiz int // tag do foco: teclas e rolagem chegam aqui
+
+	rend *render.Renderer
+
+	mu     sync.Mutex
+	modelo *viewer.Modelo // nil enquanto não há documento
+	erro   string         // causa e próximo passo do último erro de abertura; vazio se não há erro
+}
+
+// Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
+// macOS exige para a janela; o laço de eventos roda numa goroutine.
+func Main() int {
+	go func() {
+		if err := run(); err != nil {
+			log.Printf("janela: %v", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}()
+	app.Main()
+	return 0
+}
+
+func run() error {
+	w := new(app.Window)
+	w.Option(app.Title("OpenLitePDF"), app.Size(unit.Dp(1000), unit.Dp(800)))
+	km, err := domain.NewKeymap(domain.DefaultKeymap())
+	if err != nil {
+		return err
+	}
+	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km}
+	// WHY o aviso é Invalidate: o render acontece fora do frame; sem pedir novo frame a
+	// página pronta só apareceria no próximo movimento do mouse.
+	e.rend = render.Novo(pagecache.New[*image.RGBA](pagecache.DefaultBudget), w.Invalidate)
+
+	var ops op.Ops
+	for {
+		evt := w.Event()
+		// WHY ListenEvents: o diálogo do explorer casa a resposta do picker olhando cada
+		// evento da janela; sem repassar todos, a escolha do arquivo nunca chega.
+		e.exp.ListenEvents(evt)
+		switch ev := evt.(type) {
+		case app.DestroyEvent:
+			e.rend.Fecha()
+			return ev.Err
+		case app.FrameEvent:
+			gtx := app.NewContext(&ops, ev)
+			e.layout(gtx, ev.Source)
+			ev.Frame(gtx.Ops)
+		}
+	}
+}
+
+// layout desenha um frame. A ordem importa: a viewport vai antes da rolagem, para o limite
+// de rolagem já saber a altura real da janela.
+func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions {
+	ppd := float64(gtx.Dp(unit.Dp(1)))
+	if ppd <= 0 {
+		ppd = ppdPadrao
+	}
+	// FOCO: sem a tag registrada e pedida como foco, Cmd+ e setas não chegam à janela.
+	event.Op(gtx.Ops, &e.raiz)
+	src.Execute(key.FocusCmd{Tag: &e.raiz})
+
+	e.mu.Lock()
+	m := e.modelo
+	erro := e.erro
+	e.mu.Unlock()
+	if m == nil {
+		return e.telaSemDocumento(gtx, erro)
+	}
+	m.DefineViewport(float64(gtx.Constraints.Max.Y) / ppd)
+	e.tratarTeclas(src)
+	e.tratarRolagem(src, ppd)
+
+	return layout.Stack{}.Layout(gtx,
+		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+			return e.desenhaPaginas(gtx, m, ppd)
+		}),
+		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+			// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
+			// cobre o texto da página porque é pequeno e sem fundo.
+			return layout.SE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Label(e.th, unit.Sp(13), m.Indicador()).Layout)
+			})
+		}),
+	)
+}
+
+// desenhaPaginas põe cada página visível na posição que o modelo calculou. Páginas sem
+// imagem no cache recebem um retângulo cinza; o render chega depois e invalida a janela.
+func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float64) layout.Dimensions {
+	visiveis := m.Visiveis()
+	vivas := make(map[render.Chave]bool, len(visiveis))
+	for _, n := range visiveis {
+		vivas[render.Chave{Page: n, ScaleMilli: int(m.EscalaRender(n, ppd) * 1000)}] = true
+	}
+	// Cancela renders de páginas que saíram da tela, para o motor não gastar tempo com elas.
+	e.rend.Mantem(vivas)
+
+	for _, n := range visiveis {
+		escala := m.EscalaRender(n, ppd)
+		wPx := gtx.Dp(unit.Dp(m.Largura(n)))
+		hPx := gtx.Dp(unit.Dp(m.Altura(n)))
+		x := (gtx.Constraints.Max.X - wPx) / 2
+		if x < 0 {
+			x = 0
+		}
+		y := gtx.Dp(unit.Dp(m.Deslocamento(n)))
+
+		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		pagina := clip.Rect(image.Rect(0, 0, wPx, hPx)).Push(gtx.Ops)
+		if img, ok := e.rend.Imagem(n, escala); ok {
+			// IMAGEM: PaintOp preenche o clip com a imagem; a página ocupa o clip inteiro.
+			paint.NewImageOp(img).Add(gtx.Ops)
+		} else {
+			paint.ColorOp{Color: color.NRGBA{R: 0xd9, G: 0xd9, B: 0xd9, A: 0xff}}.Add(gtx.Ops)
+		}
+		paint.PaintOp{}.Add(gtx.Ops)
+		pagina.Pop()
+		off.Pop()
+	}
+	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+// tratarTeclas traduz cada tecla pelo keymap do domínio e aplica a ação. Ação de abrir
+// vai para o diálogo; o resto é da tela. A tecla que o keymap não conhece segue sem efeito.
+func (e *estado) tratarTeclas(src input.Source) {
+	for {
+		ev, ok := src.Event(key.Filter{Focus: &e.raiz})
+		if !ok {
+			return
+		}
+		ke, ok := ev.(key.Event)
+		if !ok || ke.State != key.Press {
+			continue
+		}
+		act, ok := e.km.Resolve(domain.Key{Mods: modsDe(ke.Modifiers), Name: string(ke.Name)}, domain.FocusDocument)
+		if !ok {
+			continue
+		}
+		if act == domain.ActOpen {
+			go e.abrirPeloDialogo()
+			continue
+		}
+		e.mu.Lock()
+		if e.modelo != nil {
+			e.modelo.Aplica(act)
+		}
+		e.mu.Unlock()
+		e.w.Invalidate()
+	}
+}
+
+// tratarRolagem converte a roda e o trackpad em deslocamento de dp. O filtro aceita
+// qualquer valor de rolagem vertical; sem a faixa explícita o Gio descarta o evento.
+func (e *estado) tratarRolagem(src input.Source, ppd float64) {
+	faixa := pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30}
+	for {
+		ev, ok := src.Event(pointer.Filter{Target: &e.raiz, Kinds: pointer.Scroll, ScrollY: faixa})
+		if !ok {
+			return
+		}
+		pe, ok := ev.(pointer.Event)
+		if !ok || pe.Kind != pointer.Scroll {
+			continue
+		}
+		e.mu.Lock()
+		if e.modelo != nil {
+			e.modelo.Rola(float64(pe.Scroll.Y) / ppd)
+		}
+		e.mu.Unlock()
+		e.w.Invalidate()
+	}
+}
+
+// telaSemDocumento mostra o convite do catálogo, ou o erro da última tentativa de abrir.
+func (e *estado) telaSemDocumento(gtx layout.Context, erro string) layout.Dimensions {
+	texto := Texto("tela_vazia")
+	if erro != "" {
+		texto = erro
+	}
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return material.Body1(e.th, texto).Layout(gtx)
+	})
+}
+
+// abrirPeloDialogo pede o arquivo ao picker nativo e entrega o caminho à abertura. Cancelar
+// o diálogo devolve erro do picker; não há nada a mostrar nesse caso, então só sai.
+func (e *estado) abrirPeloDialogo() {
+	rc, err := e.exp.ChooseFile("pdf")
+	if err != nil {
+		return
+	}
+	defer func() { _ = rc.Close() }()
+	f, ok := rc.(*os.File)
+	if !ok {
+		e.defineErro(fmt.Errorf("o diálogo não devolveu um arquivo do disco"))
+		return
+	}
+	e.abreCaminho(f.Name())
+}
+
+// abreCaminho abre o PDF no motor de produção e monta o modelo. Tudo que toca o motor roda
+// dentro de Faz, no dono, para a abertura não correr em paralelo com um render.
+func (e *estado) abreCaminho(caminho string) {
+	err := e.rend.Abre(func() (engine.Engine, error) {
+		eng, err := cli.OpenDocument(context.Background(), caminho)
+		if err != nil {
+			return nil, err
+		}
+		infos, err := lePaginas(eng)
+		if err != nil {
+			_ = eng.Close()
+			return nil, err
+		}
+		e.mu.Lock()
+		e.modelo = viewer.Novo(infos)
+		e.erro = ""
+		e.mu.Unlock()
+		return eng, nil
+	})
+	if err != nil {
+		e.defineErro(err)
+	}
+	e.w.Invalidate()
+}
+
+// lePaginas lê o PageInfo de todas as páginas. Roda dentro de Abre, no dono do motor.
+func lePaginas(eng engine.Engine) ([]engine.PageInfo, error) {
+	n, err := eng.PageCount()
+	if err != nil {
+		return nil, err
+	}
+	infos := make([]engine.PageInfo, n)
+	for i := 1; i <= n; i++ {
+		if infos[i-1], err = eng.PageInfo(i); err != nil {
+			return nil, err
+		}
+	}
+	return infos, nil
+}
+
+func (e *estado) defineErro(err error) {
+	e.mu.Lock()
+	e.erro = textoErro(err)
+	e.mu.Unlock()
+	e.w.Invalidate()
+}
+
+// textoErro monta o texto de erro com causa e próximo passo. Erro sem causa ou sem próximo
+// passo cai nos textos padrão do catálogo, para a pessoa nunca ver uma falha sem saída.
+func textoErro(err error) string {
+	var ue domain.UserError
+	if errors.As(err, &ue) && ue.Cause != "" && ue.Next != "" {
+		return ue.Cause + " " + ue.Next
+	}
+	return Texto("erro_causa_padrao") + " " + Texto("erro_proximo_passo")
+}
+
+// Texto devolve o texto do catálogo para o ID. ID desconhecido devolve o próprio ID: é
+// visível na tela, então um erro de catálogo aparece em vez de sumir.
+func Texto(id string) string {
+	for _, u := range domain.UITexts {
+		if u.ID == id {
+			return u.Text
+		}
+	}
+	return id
+}
+
+// modsDe converte os modificadores do Gio para o bitmask do domínio. Só os quatro que o
+// keymap usa; o resto do Gio não tem significado no app.
+func modsDe(m key.Modifiers) domain.Mod {
+	var out domain.Mod
+	if m.Contain(key.ModCommand) {
+		out |= domain.ModCmd
+	}
+	if m.Contain(key.ModShift) {
+		out |= domain.ModShift
+	}
+	if m.Contain(key.ModCtrl) {
+		out |= domain.ModCtrl
+	}
+	if m.Contain(key.ModAlt) {
+		out |= domain.ModAlt
+	}
+	return out
+}

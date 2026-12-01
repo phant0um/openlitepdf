@@ -85,3 +85,10 @@ func openRegular(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// OpenDocument deixa a UI abrir um PDF pelo mesmo caminho de produção da CLI: o PDFium com
+// o cache de compilação e a checagem de arquivo comum. WHY uma função exportada e não
+// duplicar openDocument: a regra de abertura (FIFO, pasta, cache) mora num lugar só.
+func OpenDocument(ctx context.Context, path string) (engine.Engine, error) {
+	return openDocument(ctx, path)
+}
