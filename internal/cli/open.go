@@ -50,7 +50,8 @@ func openDocument(ctx context.Context, path string) (engine.Engine, error) {
 // openRegular abre o caminho como arquivo comum. Segue o padrão de store.abreRegular
 // (save.go): O_NONBLOCK para um FIFO não travar o open esperando um escritor, e Fstat
 // para recusar pasta, FIFO ou dispositivo. Esse trabalho fica aqui e não no store porque
-// a CLI não pode depender do pacote de gravação.
+// a CLI não grava nada: o store só entra no doctor por store.DefaultRoot, que devolve o caminho
+// do backup e não toca disco.
 //
 // WHY O_NONBLOCK antes de Fstat: abrir um FIFO sem O_NONBLOCK bloqueia até alguém escrever.
 // Com a flag, o open volta na hora e o Fstat recusa o FIFO com erro, sem travar o processo.

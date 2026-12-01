@@ -130,6 +130,14 @@ func Reset(dir string) error {
 // de uma repetição evita laço: se o cache limpo ainda falha, o problema não é o cache.
 // Se a própria limpeza falhar, devolvemos os dois erros juntos para o usuário ver a causa.
 func WithRecovery(dir string, compile func(dir string) error) error {
+	return WithRecoveryNotify(dir, compile, nil)
+}
+
+// WithRecoveryNotify é WithRecovery com aviso: quando a recuperação acontece, chama onRecover
+// com a causa da primeira falha. WHY aviso e não só log: o doctor precisa dizer que o cache foi
+// recriado (AC7.3, "doctor aponta"), e o app segue com exit 0 porque se recuperou. onRecover nil
+// mantém o comportamento silencioso de antes.
+func WithRecoveryNotify(dir string, compile func(dir string) error, onRecover func(cause error)) error {
 	primeiraFalha := compile(dir)
 	if primeiraFalha == nil {
 		return nil
@@ -142,6 +150,9 @@ func WithRecovery(dir string, compile func(dir string) error) error {
 	}
 	if segundaFalha := compile(dir); segundaFalha != nil {
 		return fmt.Errorf("compilar wazero depois de limpar o cache (primeira falha: %v): %w", primeiraFalha, segundaFalha)
+	}
+	if onRecover != nil {
+		onRecover(primeiraFalha)
 	}
 	return nil
 }

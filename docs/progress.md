@@ -490,4 +490,40 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - `openRegular` duplica o `store.abreRegular`, que não é exportado.
   - "Arquivo não existe" e "não é arquivo comum" usam UserError locais com exit 2, fora do catálogo.
   - O helper de tolerância de pixel foi copiado do pacote pdfium.
-- **Próximo passo:** T042 (doctor).
+
+## 2026-11-30 — T042
+
+- **Feito:** T042, o subcomando `doctor` (`internal/cli/cmd_doctor.go`).
+  - O relatório traz:
+    - as versões do app, do go-pdfium e do pdfcpu, lidas do BuildInfo, com fallback "desconhecida";
+    - `wasm_loaded`;
+    - o cache: caminho, permissão, se existe, se está ok, o problema e se foi recuperado;
+    - o caminho do backup;
+    - os 5 limites: MaxFileBytes, MaxPages, MaxRenderPixels, PageTimeout e EngineMemoryBytes;
+    - o `sandbox-exec`: caminho e presença.
+  - Exit codes:
+    - Cache com permissão diferente de 0700 ou de outro dono dá exit 1. A mensagem cita a camada config e a correção: `chmod 700` ou `rm -rf`, conforme o caso (AC7.2).
+    - Motor falhando dá exit 1.
+    - `sandbox-exec` ausente dá exit 3 (ADR 0006, `ErrSandboxMissing`).
+  - O doctor não cria nada (AC7.5):
+    - `cache.Inspect` usa lstat;
+    - sem cache, o motor sobe com CacheDir vazio;
+    - com cache válido, usa o cache real pelo caminho de produção.
+  - AC7.3, cache corrompido:
+    - `cache.WithRecoveryNotify` e `pdfium.Options.OnRecover` avisam quando a recuperação acontece.
+    - Medido: o wazero detecta o cache corrompido na compilação. O doctor reporta `recovered:true` e sai com exit 0, porque o app se recuperou.
+  - `sandbox.Available()` é exportado. O doctor e o save decidem a presença do `sandbox-exec` do mesmo jeito.
+  - Integração:
+    - binário real com `go build`, com as versões exigidas iguais às do go.mod;
+    - HOME temporário, sem criar o cache;
+    - cache 0755 e cache de outro dono, este pela seam de lstat;
+    - cache corrompido recompilado.
+- **Correções do Nexus na revisão:**
+  - O gate de versão aceitava "desconhecida", então nunca reprovava. Agora usa o binário construído.
+  - O doctor compilava sem cache, então nunca via o checksum do AC7.3.
+- **Mutações (11):** todas reprovam.
+- **Achados abertos:**
+  - Uma versão fixa igual à do go.mod só é pega pelo teste unitário.
+  - O stderr mostra só o primeiro problema; o JSON mostra todos.
+  - A spec não nomeia "os 5 limites". A escolha foi pelos limites que aparecem nas mensagens ao usuário.
+- **Próximo passo:** a T043 depende da T046. A ordem viável é T046 (annotate), depois T043 e T044, e T045 a qualquer momento.

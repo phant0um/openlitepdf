@@ -36,6 +36,10 @@ type Options struct {
 	// CacheDir guarda o cache de compilação do wazero. Sem ele, cada processo compila o
 	// PDFium do zero e o init leva ~1,2 s; com ele o init cai para ~40 ms (spike A4).
 	CacheDir string
+	// OnRecover avisa quando o cache corrompido foi apagado e recompilado (AC7.3). Nil é silencioso.
+	// WHY no Options e não no retorno: New devolve só o motor, e o doctor precisa do aviso sem mudar
+	// a assinatura que o render usa.
+	OnRecover func(cause error)
 }
 
 // Engine é o adapter. Uma instância = um documento aberto (contrato de engine.Engine).
@@ -409,7 +413,7 @@ func (e *Engine) start(ctx context.Context) error {
 	if err := cache.Ensure(e.opt.CacheDir); err != nil {
 		return err
 	}
-	return cache.WithRecovery(e.opt.CacheDir, build)
+	return cache.WithRecoveryNotify(e.opt.CacheDir, build, e.opt.OnRecover)
 }
 
 // dropInstance solta a instância sem fechar o documento: se ela já morreu, FPDF_CloseDocument

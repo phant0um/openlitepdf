@@ -82,7 +82,7 @@ func defaultRegistry() *Registry {
 // commands devolve os subcomandos com o opener injetado. WHY função e não lista fixa: o
 // teste monta o registro com um motor fake e prova o despacho sem WASM.
 func commands(open openFunc) []Command {
-	return []Command{infoCommand(open), renderCommand(open), searchCommand(open)}
+	return []Command{infoCommand(open), renderCommand(open), searchCommand(open), doctorCommand(doctorProd())}
 }
 
 func (r *Registry) lookup(name string) (Command, bool) {

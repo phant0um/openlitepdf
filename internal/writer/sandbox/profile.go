@@ -64,6 +64,18 @@ func Profile() string {
 	return profileSBPL
 }
 
+// Available diz se o sandbox-exec existe e é executável, sem montar comando. WHY público: o
+// doctor precisa do mesmo teste que o save usa, senão o diagnóstico e o save podem discordar
+// sobre o que está instalado. O caminho é fixo (config_default.go): nada é procurado no PATH.
+func Available() (string, error) {
+	bin := sandboxExecPath()
+	fi, err := os.Stat(bin)
+	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+		return bin, fmt.Errorf("%s: %w", bin, domain.ErrSandboxMissing)
+	}
+	return bin, nil
+}
+
 // Command monta sandbox-exec -D SELF=<real> -p <perfil> <real> args... para rodar exe.
 // Devolve domain.ErrSandboxMissing sem montar nada se o sandbox-exec não existe ou não é
 // executável; o chamador então não cria processo nem toca no temporário.
@@ -72,10 +84,9 @@ func Profile() string {
 // com o caminho real do arquivo, não com um link. Sem o real, o próprio worker seria
 // negado na leitura do binário (A13: literal precisa de caminho real).
 func Command(exe string, args ...string) (*exec.Cmd, error) {
-	bin := sandboxExecPath()
-	fi, err := os.Stat(bin)
-	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
-		return nil, fmt.Errorf("%s: %w", bin, domain.ErrSandboxMissing)
+	bin, err := Available()
+	if err != nil {
+		return nil, err
 	}
 
 	abs, err := filepath.Abs(exe)
