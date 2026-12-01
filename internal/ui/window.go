@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"gioui.org/app"
 	"gioui.org/io/event"
@@ -53,6 +54,16 @@ type estado struct {
 	modelo *viewer.Modelo // nil enquanto não há documento
 	erro   string         // causa e próximo passo do último erro de abertura; vazio se não há erro
 	view   uintptr        // NSView do Gio no macOS; zero fora do macOS ou antes da primeira ViewEvent
+
+	// anota é a edição do documento aberto (pendências e gravador); nil antes da abertura.
+	anota *anotacao
+	// salvando fica true enquanto um Cmd+S roda (ver salvaPendentes). Atômico porque é lido fora
+	// de e.mu: a goroutine do save solta a trava enquanto o alerta espera o usuário.
+	salvando atomic.Bool
+	// arrasto é o gesto em curso; nil quando o botão não está pressionado sobre uma página.
+	arrasto *arrasto
+	// larguraDp é a largura da área de leitura, em dp. Serve para centralizar a página no clique.
+	larguraDp float64
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -126,6 +137,7 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	e.mu.Lock()
 	m := e.modelo
 	erro := e.erro
+	e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
 	e.mu.Unlock()
 	if m == nil {
 		return e.telaSemDocumento(gtx, erro)
@@ -133,6 +145,7 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	m.DefineViewport(float64(gtx.Constraints.Max.Y) / ppd)
 	e.tratarTeclas(src)
 	e.tratarRolagem(src, ppd)
+	e.tratarPonteiro(src, ppd)
 
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
@@ -212,8 +225,16 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		go e.abrirPeloDialogo()
 		return
 	}
+	if act == domain.ActSave {
+		go e.salvaPendentes()
+		return
+	}
 	e.mu.Lock()
-	if e.modelo != nil {
+	// WHY a edição vem antes da tela: H, U, N, Escape, Cmd+Z e Cmd+Shift+Z são de edição quando há
+	// documento; o zoom e a rolagem continuam com o modelo.
+	if e.anota != nil && e.anota.aplicaEdicao(act) {
+		e.sincronizaEditadoLocked()
+	} else if e.modelo != nil {
 		e.modelo.Aplica(act)
 	}
 	e.mu.Unlock()
@@ -315,8 +336,16 @@ func (e *estado) abreCaminho(caminho string) {
 			_ = eng.Close()
 			return nil, err
 		}
+		// WHY antes da trava: montaAnotacao lê o arquivo (SHA) e não toca o motor; se falhar, o
+		// documento não abre, para o usuário não editar um PDF sem poder gravar.
+		a, err := montaAnotacao(caminho, infos)
+		if err != nil {
+			_ = eng.Close()
+			return nil, err
+		}
 		e.mu.Lock()
 		e.modelo = viewer.Novo(infos)
+		e.anota = a
 		e.erro = ""
 		e.mu.Unlock()
 		return eng, nil

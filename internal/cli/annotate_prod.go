@@ -13,12 +13,12 @@ import (
 	"openlitepdf/internal/writer"
 )
 
-// productionSaver monta o Saver real: o writer é o Supervisor (worker como processo filho sob
+// ProductionSaver monta o Saver real: o writer é o Supervisor (worker como processo filho sob
 // sandbox) e a checagem de duplicata usa o pdfium. A raiz de backup é a pasta pessoal do usuário.
 //
 // WHY Exe é o próprio binário: o subcomando __worker existe só no binário, então o filho tem
 // de ser ele mesmo. O Supervisor com Exe vazio faria o mesmo, mas explícito fica mais fácil de testar.
-func productionSaver(allowDuplicate bool) (store.Saver, error) {
+func ProductionSaver(allowDuplicate bool) (store.Saver, error) {
 	root, err := store.DefaultRoot()
 	if err != nil {
 		return store.Saver{}, err

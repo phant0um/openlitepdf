@@ -28,6 +28,11 @@ type UIText struct {
 // cita: rótulos inventados viram fluxo que ninguém aprovou.
 var UITexts = []UIText{
 	{"tela_vazia", Empty, "Arraste um PDF para cá ou use Cmd+O"},
+	// Aviso de duplicata (AC4.15): a pergunta diz o que aconteceu, e os botões dizem a ação.
+	{"duplicata_pergunta", Message, "Este trecho já tem uma anotação igual neste PDF. Anotar mesmo assim?"},
+	{"duplicata_anotar", Button, "Anotar mesmo assim"},
+	{"duplicata_cancelar", Button, "Cancelar"},
+	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
 	{"botao_cancelar", Button, "Cancelar"},
 	{"botao_anotar_mesmo_assim", Button, "Anotar mesmo assim"},

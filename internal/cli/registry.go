@@ -85,7 +85,7 @@ func defaultRegistry() *Registry {
 func commands(open openFunc) []Command {
 	return []Command{
 		infoCommand(open), renderCommand(open), searchCommand(open), doctorCommand(doctorProd()),
-		annotateCommand(annotDeps{open: open, newSaver: productionSaver, now: time.Now}),
+		annotateCommand(annotDeps{open: open, newSaver: ProductionSaver, now: time.Now}),
 	}
 }
 

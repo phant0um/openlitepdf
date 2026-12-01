@@ -11,6 +11,7 @@ package macbridge
 // para _cgo_export.h, e definição neste arquivo duplicaria o símbolo na ligação.
 void ponte_drop_registra(uintptr_t view);
 void ponte_janela_edita(uintptr_t view, int editado);
+long ponte_pergunta(const char *texto, const char *b1, const char *b2, const char *b3);
 void ponte_menu_comeca(void);
 void ponte_menu_titulo(const char *titulo);
 void ponte_menu_item(const char *titulo, const char *atalho, int mods, int acao, const char *sel);
@@ -62,6 +63,27 @@ func SetEdited(view uintptr, editado bool) {
 		return
 	}
 	C.ponte_janela_edita(C.uintptr_t(view), boolC(editado))
+}
+
+// Pergunta mostra o alerta nativo com a mensagem e até três botões, e devolve o índice do botão
+// escolhido (0 é o primeiro), ou -1 se não houve resposta. O cgo recebe os botões como ponteiros
+// separados, porque a ponte não aceita slice; botão ausente vai como nil.
+// WHY máximo de três: o alerta de duplicata e o de fechar usam no máximo três botões; ampliar o
+// limite exigiria mudar a ponte, então o excesso é descartado para não estourar a chamada.
+func Pergunta(texto string, botoes ...string) int {
+	var b [3]*C.char
+	for i := 0; i < len(botoes) && i < len(b); i++ {
+		b[i] = C.CString(botoes[i])
+	}
+	t := C.CString(texto)
+	r := int(C.ponte_pergunta(t, b[0], b[1], b[2]))
+	C.free(unsafe.Pointer(t))
+	for _, p := range b {
+		if p != nil {
+			C.free(unsafe.Pointer(p))
+		}
+	}
+	return r
 }
 
 // TrataViewEvent reconhece a ViewEvent do macOS e anexa a ponte. Devolve o handle da view

@@ -134,6 +134,39 @@ void ponte_janela_edita(uintptr_t view, int editado) {
 	});
 }
 
+// ponte_pergunta mostra um NSAlert com a mensagem e até três botões, e devolve o índice do botão
+// escolhido (0 é o primeiro), ou -1 se o alerta não rodou. Chamada síncrona: quem chama espera a
+// escolha, então o Go pode decidir o próximo passo logo depois.
+// WHY runModal e não sheet: a pergunta bloqueia uma decisão de salvar ou fechar, e um sheet
+// exigiria a view e um retorno assíncrono que o fluxo de fechar não tem como esperar.
+// WHY dispatch_sync: o NSAlert só pode rodar na main thread; a chamada vem da goroutine do Go.
+long ponte_pergunta(const char *texto, const char *b1, const char *b2, const char *b3) {
+	NSString *t = [NSString stringWithUTF8String:texto];
+	NSString *s1 = b1 ? [NSString stringWithUTF8String:b1] : nil;
+	NSString *s2 = b2 ? [NSString stringWithUTF8String:b2] : nil;
+	NSString *s3 = b3 ? [NSString stringWithUTF8String:b3] : nil;
+	__block NSModalResponse resposta = -1;
+	void (^mostra)(void) = ^{
+		NSAlert *alerta = [[NSAlert alloc] init];
+		[alerta setMessageText:t];
+		if (s1) [alerta addButtonWithTitle:s1];
+		if (s2) [alerta addButtonWithTitle:s2];
+		if (s3) [alerta addButtonWithTitle:s3];
+		resposta = [alerta runModal];
+	};
+	if ([NSThread isMainThread]) {
+		mostra();
+	} else {
+		dispatch_sync(dispatch_get_main_queue(), mostra);
+	}
+	// WHY 1000: NSAlertFirstButtonReturn é 1000 e os seguintes sobem de um em um. Qualquer outro
+	// valor (alerta fechado por código) vira -1, para o Go tratar como "sem resposta".
+	if (resposta < NSAlertFirstButtonReturn || resposta > NSAlertFirstButtonReturn + 2) {
+		return -1;
+	}
+	return resposta - NSAlertFirstButtonReturn;
+}
+
 // Helpers de teste: criam a janela e leem o estado de volta. Ficam no .m porque o cgo não
 // filtra .m por tag de build; são inertes em produção (nada os chama fora do teste).
 uintptr_t ponte_teste_janela(void) {
