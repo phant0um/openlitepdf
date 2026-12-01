@@ -40,8 +40,10 @@ func (e Env) WriteOut(s string) { writeText(e.Stdout, s) }
 // WriteErr é o mesmo que WriteOut, para o stderr (progresso e erro).
 func (e Env) WriteErr(s string) { writeText(e.Stderr, s) }
 
-// WriteJSON escreve o valor como uma linha JSON no stdout. Não sanitiza: o encoder já
-// escapa C0 como \u00XX, então a saída JSON não carrega ESC para o terminal.
+// WriteJSON escreve o valor como uma linha JSON no stdout. Não sanitiza, e isso é decisão:
+// o encoder escapa C0 como \u00XX, mas deixa C1 (U+0080..U+009F) e bidi (U+202A..U+202E)
+// passarem cruos. O AC7.4 e a ADR 0002 exigem a limpeza só na saída sem --json, porque o
+// JSON é dado para programa e a string original precisa chegar intacta ao parser.
 func (e Env) WriteJSON(v any) error {
 	return json.NewEncoder(e.Stdout).Encode(v)
 }
@@ -72,10 +74,15 @@ func newRegistry(cmds ...Command) *Registry {
 	return r
 }
 
-// defaultRegistry é o registro do binário. Vazio de propósito: AC desta tarefa é só a
-// infraestrutura, e um subcomando real aqui seria escopo da T041 em diante.
+// defaultRegistry é o registro do binário: os subcomandos com o PDFium real como opener.
 func defaultRegistry() *Registry {
-	return newRegistry()
+	return newRegistry(commands(openDocument)...)
+}
+
+// commands devolve os subcomandos com o opener injetado. WHY função e não lista fixa: o
+// teste monta o registro com um motor fake e prova o despacho sem WASM.
+func commands(open openFunc) []Command {
+	return []Command{infoCommand(open), renderCommand(open), searchCommand(open)}
 }
 
 func (r *Registry) lookup(name string) (Command, bool) {

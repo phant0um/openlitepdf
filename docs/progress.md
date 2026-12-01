@@ -459,4 +459,35 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O JSON de sucesso não é sanitizado, porque o encoder só escapa C0. Quem garante é o comando.
   - O AC2.3 real (`render --page 0`) e o AC7.4 com `render` real ficam para a T041. Por ora só o fake prova.
   - A flag não booleana consome o token seguinte mesmo quando ele começa com `-`, por exemplo `--text -abc`.
-- **Próximo passo:** T041 (render, info e search).
+
+## 2026-11-30 — T041
+
+- **Feito:** T041, os subcomandos `render`, `info` e `search` (`internal/cli/`).
+  - Abertura:
+    - `openRegular` usa O_NONBLOCK e Fstat, então FIFO e diretório dão erro sem travar.
+    - Depois abre o PDFium com o cache de produção.
+    - O opener é injetável: os testes unitários usam o engine fake.
+  - `render`:
+    - Padrões `--page 1` e `--dpi 144`, a resolução do golden.
+    - A página é validada contra `PageCount` antes do render (AC2.3).
+    - O PNG é codificado num buffer e só então vai para o stdout, então um erro não deixa PNG truncado.
+  - `info`:
+    - `pages` e `outline` (AC2.1, AC2.2); `--annots` lista as anotações (AC5.1).
+    - Sem `--json`, o texto sai sanitizado (AC7.4).
+    - Truncamento vira aviso no stderr, e a lista parcial segue.
+  - `search`: mesmo formato do `search.json`. Sem resultado devolve `[]` (AC3.3).
+  - Integração com o PDFium real: AC1.1 com golden e tolerância, AC2.1, AC2.2, AC3.1, AC3.2, AC3.3 e AC7.4 (`-x.pdf` e `-- -x.pdf`).
+- **Correção do Nexus na revisão:** erro de tamanho do render.
+  - O forge tratava "dpi acima de 144" como culpa do usuário. Com isso, uma página hostil gigante a 200 dpi dava exit 2.
+  - Agora `culpaDoDPI` testa se a página cabe nos 64 MP no dpi padrão. Se cabe, o `--dpi` estourou: exit 2 (AC2.4). Se não cabe, a página é grande demais: exit 1 (AC6.1).
+  - Teste novo com negativo plantado: a regra antiga faz o teste dar 2.
+- **Mutações (8):** todas reprovam.
+  - Seis do forge: sem validar página; PNG escrito antes; `null` no search; sem sanitização; sem O_NONBLOCK; sem checar arquivo regular.
+  - Duas do Nexus: regra antiga do dpi; `culpaDoDPI` sempre falso.
+- **Achados abertos:**
+  - O AC3.1 fala em QuadPoints, mas o golden aprovado usa rects `[x0,y0,x1,y1]`. Segui o golden; a spec precisa ser alinhada.
+  - O JSON não sanitiza C1 nem bidi, porque o ADR 0002 só exige a limpeza sem `--json`. Um título hostil sai cru no JSON.
+  - `openRegular` duplica o `store.abreRegular`, que não é exportado.
+  - "Arquivo não existe" e "não é arquivo comum" usam UserError locais com exit 2, fora do catálogo.
+  - O helper de tolerância de pixel foi copiado do pacote pdfium.
+- **Próximo passo:** T042 (doctor).
