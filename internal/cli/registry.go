@@ -1,0 +1,95 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"io"
+	"sort"
+
+	"openlitepdf/internal/worker"
+)
+
+// Command é um subcomando do binário. O registro nasce vazio nesta tarefa: os
+// subcomandos reais entram nas tarefas seguintes (render, info, search, doctor, annotate).
+type Command struct {
+	Name string
+	// Usage é uma linha só: aparece na lista do --help global e no uso do próprio subcomando.
+	Usage string
+	// Flags registra as flags próprias. O FlagSet já traz --json antes desta chamada,
+	// então um subcomando não precisa declará-lo; redeclarar "json" dá panic do pacote flag.
+	Flags func(fs *flag.FlagSet)
+	// Run recebe só os posicionais. As flags já passaram pelo parser e o valor de cada
+	// uma se lê em env.Flags, que é o único lugar que conhece o tipo de cada flag.
+	Run func(ctx context.Context, env Env, args []string) error
+}
+
+// Env é o que o despacho entrega a um subcomando. Os writers chegam injetados para
+// que o teste leia a saída em memória, sem processo filho.
+type Env struct {
+	Stdout io.Writer
+	Stderr io.Writer
+	JSON   bool
+	Flags  *flag.FlagSet
+}
+
+// WriteOut é o caminho padrão de texto no stdout. Comando novo deve usar este método
+// e não fmt.Fprint: sem a sanitização, um título de bookmark com ESC reescreve o terminal.
+func (e Env) WriteOut(s string) { writeText(e.Stdout, s) }
+
+// WriteErr é o mesmo que WriteOut, para o stderr (progresso e erro).
+func (e Env) WriteErr(s string) { writeText(e.Stderr, s) }
+
+// WriteJSON escreve o valor como uma linha JSON no stdout. Não sanitiza: o encoder já
+// escapa C0 como \u00XX, então a saída JSON não carrega ESC para o terminal.
+func (e Env) WriteJSON(v any) error {
+	return json.NewEncoder(e.Stdout).Encode(v)
+}
+
+// Registry guarda os subcomandos por nome. Um mapa basta: a ordem de exibição sai
+// de sorted(), então o registro não precisa manter ordem própria.
+type Registry struct {
+	cmds map[string]Command
+}
+
+// newRegistry monta o registro e dá panic em erro de programação. WHY: um nome vazio,
+// um nome com "-", o nome interno do worker ou duplicado sombrearia outro subcomando
+// sem nenhum sinal na execução, então é melhor falhar no primeiro teste que montar o registro.
+func newRegistry(cmds ...Command) *Registry {
+	r := &Registry{cmds: make(map[string]Command, len(cmds))}
+	for _, c := range cmds {
+		if c.Name == "" || c.Name[0] == '-' || c.Name == worker.Subcommand {
+			panic("cli: nome de subcomando inválido: " + c.Name)
+		}
+		if c.Run == nil {
+			panic("cli: subcomando sem Run: " + c.Name)
+		}
+		if _, dup := r.cmds[c.Name]; dup {
+			panic("cli: subcomando duplicado: " + c.Name)
+		}
+		r.cmds[c.Name] = c
+	}
+	return r
+}
+
+// defaultRegistry é o registro do binário. Vazio de propósito: AC desta tarefa é só a
+// infraestrutura, e um subcomando real aqui seria escopo da T041 em diante.
+func defaultRegistry() *Registry {
+	return newRegistry()
+}
+
+func (r *Registry) lookup(name string) (Command, bool) {
+	c, ok := r.cmds[name]
+	return c, ok
+}
+
+// sorted devolve os comandos por nome. O mapa não tem ordem, e o --help precisa ser
+// estável entre execuções para o teste comparar a saída.
+func (r *Registry) sorted() []Command {
+	out := make([]Command, 0, len(r.cmds))
+	for _, c := range r.cmds {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}

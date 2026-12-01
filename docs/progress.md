@@ -439,4 +439,24 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O teto de 1000 sufixos só foi testado na função pura.
   - O aviso no stderr e a flag `--allow-duplicate` na CLI ficam para a T046.
   - A `/CreationDate` do pdfcpu usa o relógio do worker, então não é determinística.
-- **Próximo passo:** T038.
+- **Próximo passo:** T040. A T038 e a T039 não existem no tasks.md, e a Fase 4 termina na T037.
+
+## 2026-11-30 — T040
+
+- **Feito:** T040, a infraestrutura da CLI headless (`internal/cli/`). Ainda não há subcomando real registrado.
+  - Registro de subcomandos. `dispatch` recebe o `*Registry`, e os testes montam fakes sem código exposto só a teste. O `__worker` fica fora do registro e do uso.
+  - Parser de flags:
+    - Flags e posicionais podem vir em qualquer ordem (`render arquivo.pdf --page 1`, AC1.1).
+    - Depois de `--`, tudo é posicional. `-` sozinho é posicional.
+    - Token com `-` fora de `--` é erro de uso (AC7.4). Flag repetida também.
+    - Valor inválido passa por `fs.Set` e dá exit 2. Nesses erros o comando nunca roda e o stdout fica vazio.
+  - Exit codes vêm do catálogo do domínio (`Classify`, `UserError.Exit`). Erro desconhecido dá 1. `UserError` com exit 0 vira 1. O exit 3 só vem de `ErrSandboxMissing`.
+  - Saída: o erro vai para o stderr, inclusive com `--json`, porque a spec manda assim (linha 28). O JSON de erro é `{"error":{"code","message","hint"}}`. `writeText` sempre sanitiza C0, C1 e bidi.
+- **Mutações (8):** todas reprovam.
+  - Seis do parser: sem a checagem de `-`; sem `--`; flag repetida aceita; sem intercalar; valor consumindo `--`; erro `--json` no stdout.
+  - Duas de saída: erro desconhecido virando 0; sem sanitização.
+- **Achados abertos:**
+  - O JSON de sucesso não é sanitizado, porque o encoder só escapa C0. Quem garante é o comando.
+  - O AC2.3 real (`render --page 0`) e o AC7.4 com `render` real ficam para a T041. Por ora só o fake prova.
+  - A flag não booleana consome o token seguinte mesmo quando ele começa com `-`, por exemplo `--text -abc`.
+- **Próximo passo:** T041 (render, info e search).
