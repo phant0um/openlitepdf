@@ -74,6 +74,13 @@ func DecodeRequest(r io.Reader) (Request, error) {
 	return norm, nil
 }
 
+// Normalize é a porta pública de normalize. WHY existir: a CLI valida o pedido com a mesma
+// regra do worker, sem copiá-la. Uma cópia na CLI poderia aceitar um pedido que o worker recusa,
+// e o erro sairia só depois de o backup já estar gravado.
+func Normalize(req Request) (Request, domain.AnnotType, error) {
+	return req.normalize()
+}
+
 // normalize valida a forma do pedido: tudo que dá para checar sem abrir o PDF. Devolve o
 // pedido com o texto já sanitizado e o tipo do domínio. Idempotente: Annotate chama de novo
 // para quem constrói Request direto, sem passar pelo DecodeRequest.

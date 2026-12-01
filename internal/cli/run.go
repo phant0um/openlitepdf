@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"openlitepdf/internal/store"
 	"openlitepdf/internal/worker"
 )
 
@@ -22,9 +23,16 @@ const version = "0.1.0-dev"
 // Run despacha os argumentos e devolve o exit code. Não chama os.Exit: quem
 // decide o processo é o main, o que mantém a função testável em memória.
 func Run(args []string, stdout, stderr io.Writer) int {
-	// WHY Background: sinais ligados ao context são da T046. Até lá o contexto nunca
-	// cancela, e o comando recebe o mesmo tipo que receberá depois.
-	return dispatch(context.Background(), defaultRegistry(), args, stdout, stderr)
+	ctx := context.Background()
+	// WHY só fora do worker: signal.Notify troca a ação padrão de SIGINT e SIGTERM por um canal.
+	// Se o processo filho __worker instalasse o handler, ele deixaria de morrer com o sinal e
+	// o kill do pai não o derrubaria. O pai (que faz o save) instala; o filho não.
+	if len(args) == 0 || args[0] != worker.Subcommand {
+		var stop func()
+		ctx, stop = store.WithSignals(ctx)
+		defer stop()
+	}
+	return dispatch(ctx, defaultRegistry(), args, stdout, stderr)
 }
 
 // dispatch é o núcleo testável: recebe o registro como parâmetro, então o teste monta

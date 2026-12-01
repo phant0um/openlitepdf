@@ -72,7 +72,7 @@ Checkpoint: AC4.x verdes com fakes e sob `integration`.
 - [ ] T043 → T041, T046. Higiene: sha256 inalterado, nenhum arquivo extra, fixtures hostis. AC: AC6.1, AC6.9, AC7.5.
 - [ ] T044 → T046. Interop com `pdfcpu annotations list`. AC: AC4.8.
 - [ ] T045 → T041, T006. Perf e RSS. AC: AC1.3, AC1.4.
-- [ ] T046 → T040, T035, T036, T037, T032. Subcomando annotate. AC: AC4.1, AC4.2, AC4.15.
+- [x] T046 → T040, T035, T036, T037, T032. Subcomando annotate. AC: AC4.1, AC4.2, AC4.15.
 
 Checkpoint: todos os AC headless verdes.
 

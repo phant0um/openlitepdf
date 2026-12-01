@@ -526,4 +526,36 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Uma versão fixa igual à do go.mod só é pega pelo teste unitário.
   - O stderr mostra só o primeiro problema; o JSON mostra todos.
   - A spec não nomeia "os 5 limites". A escolha foi pelos limites que aparecem nas mensagens ao usuário.
-- **Próximo passo:** a T043 depende da T046. A ordem viável é T046 (annotate), depois T043 e T044, e T045 a qualquer momento.
+
+## 2026-11-30 — T046
+
+- **Decisão humana (2026-11-30):** rodar a sequência inteira sem parar, com aprovação prévia. A ordem é T046, depois T050, T051 e T080 (primeiro `.app`), depois T043 a T045, T052 a T060 e T090 a T092.
+- **Feito:** T046, o subcomando `annotate` (`internal/cli/cmd_annotate.go`, `annotate_prod.go`).
+  - Flags: `--page`, `--type`, `--quads`, `--text`, `--rewrite`, `--force`, `--allow-duplicate` e `--json`.
+  - `--force` sem `--rewrite` dá exit 2, o que fecha o achado da T036.
+  - Validação antes do save, sem gravar nada: `worker.Normalize`, que agora é exportado e reusa a regra do worker, e `domain.ParseQuads` com a MediaBox real. Erro de entrada dá exit 2 com a causa do catálogo (AC4.9).
+  - Produção: o writer é o Supervisor real (`os.Executable`), o backup vai para `store.DefaultRoot`, o Inspector é o PDFium com o cache do render, e a data é o relógio UTC injetável.
+  - Saída:
+    - a duplicata dá exit 0, aviso no stderr e `duplicate:true`;
+    - a reescrita avisa no stderr, e com `--force` avisa que a assinatura foi invalidada.
+  - O texto de `ErrSignatureWillBreak` mudou para o que o AC4.6 pede: "será invalidada" e "rode com --rewrite --force".
+  - `Run` instala `WithSignals` em todo subcomando, menos o `__worker`. WHY: `signal.Notify` tiraria do filho a ação padrão de SIGTERM.
+  - Integração com o binário real e HOME temporário:
+    - AC4.1 e AC4.2 com `info --annots`;
+    - AC4.3 e AC4.4: prefixo, um `%%EOF` a mais, backup 0700/0600;
+    - AC4.15 ponta a ponta, com `--allow-duplicate`;
+    - AC4.5 com `v13.pdf` e AC4.6 com `signed-v13-strict.pdf`;
+    - AC4.7 com symlink e modo preservado;
+    - AC4.10 só pelo prefixo;
+    - AC4.13: seis saves geram cinco backups;
+    - AC4.16 (b): arquivo 0444;
+    - AC4.12: SIGTERM com o gancho de pausa do worker. O teste exige que o processo ainda esteja vivo no sinal e saia diferente de 0.
+- **Mutações (9):** todas reprovam.
+  - Nos testes unitários: force sem rewrite aceito; sem validação de geometria; sem aviso de assinatura; causa de uso trocada (sobreviveu na rodada 1, até o teste passar a conferir a causa); data sem relógio injetado; sem aviso de duplicata; openSHA ignorado.
+  - Na integração: Inspect nil em produção.
+- **Achados abertos:**
+  - AC4.10 pela CLI não roda o verificador de ByteRange. A prova segue na integração do store (T036).
+  - Os negativos (a) a (f) do AC4.15 são provados no store (T037), não pela CLI.
+  - O desvio dos sinais no `__worker` é provado só por inspeção.
+  - AC4.8 é da T044. AC4.11 e AC4.16 (a), (c) e (d) seguem provados nos níveis do writer e do store.
+- **Próximo passo:** T050 (shell Gio).
