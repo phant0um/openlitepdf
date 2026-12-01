@@ -17,6 +17,11 @@ import (
 type Callbacks struct {
 	OnOpenFile func(caminho string)
 	OnAction   func(a domain.Action)
+	// OnFechar é chamado quando o botão vermelho da janela é clicado. Não fecha nada sozinho: quem
+	// decide (com ou sem pendência) é o Go, que pede a ponte para fechar quando puder.
+	OnFechar func()
+	// OnSair é o Cmd+Q. Mesmo contrato de OnFechar: o Go pergunta e chama Sai quando puder.
+	OnSair func()
 }
 
 // Item é uma entrada do menu. Titulo é o ID do catálogo e nunca o texto: o rótulo que a pessoa
@@ -124,6 +129,11 @@ func itemAcao(id string, a domain.Action, bs []domain.Binding) Item {
 	return it
 }
 
+// SelSair é o seletor do item Sair. WHY não "terminate:": terminate: sai sem perguntar, porque o
+// delegate do app (do Gio) não implementa applicationShouldTerminate:. pedeSair: passa pelo Go,
+// que pergunta sobre as pendências antes (AC8.4).
+const SelSair = "pedeSair:"
+
 // itemSistema monta um item que o AppKit resolve sozinho (sobre, ocultar, sair). Não passa
 // pelo keymap do app porque o domínio não tem essas ações: são do sistema.
 func itemSistema(id, sel string, tecla domain.Key) Item {
@@ -141,7 +151,7 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 		{Titulo: "menu_app", Itens: []Item{
 			itemSistema("menu_app_sobre", "orderFrontStandardAboutPanel:", domain.Key{}),
 			itemSistema("menu_app_ocultar", "hide:", domain.Key{Mods: domain.ModCmd, Name: "H"}),
-			itemSistema("menu_app_sair", "terminate:", domain.Key{Mods: domain.ModCmd, Name: "Q"}),
+			itemSistema("menu_app_sair", SelSair, domain.Key{Mods: domain.ModCmd, Name: "Q"}),
 		}},
 		{Titulo: "menu_arquivo", Itens: []Item{
 			itemAcao("menu_arquivo_abrir", domain.ActOpen, bs),

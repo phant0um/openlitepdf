@@ -17,5 +17,15 @@ func SetEdited(view uintptr, editado bool) {}
 // cancelamento: nada é gravado ou descartado sem o usuário escolher.
 func Pergunta(texto string, botoes ...string) int { return -1 }
 
+// PedeTexto não tem campo de texto fora do macOS. Devolve falso (cancelado): nenhuma nota é criada
+// sem o usuário digitar algo, o mesmo princípio de Pergunta.
+func PedeTexto(titulo, ok, cancelar string) (string, bool) { return "", false }
+
+// Fecha não tem janela nativa para fechar fora do macOS; o Gio segue com o próprio caminho.
+func Fecha(view uintptr) {}
+
+// Sai não tem o que fazer fora do macOS: lá o item Sair não é da ponte.
+func Sai() {}
+
 // TrataViewEvent devolve zero: não há NSView para guardar.
 func TrataViewEvent(ev app.ViewEvent, cb Callbacks) uintptr { return 0 }

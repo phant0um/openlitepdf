@@ -718,3 +718,48 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - **Teto do processo maior que o do motor.** RSS de ~1,4 GB na bomba: o motor tem teto de 1 GiB, mas o processo inteiro não.
   - **Detalhe técnico na mensagem.** Entre parênteses, `MediaBox: : wasm error: unreachable` vai para a mensagem do usuário.
   - **Unidade dos tetos.** Usei MiB (1<<20); o AC não diz.
+
+## 2026-12-01 — T052
+
+- **Feito:** T052, seleção, ferramentas, Cmd+S, pergunta ao fechar e aviso de duplicata (AC8.3, AC8.4, AC4.15). Em quatro commits: 992b0c0, 61ac570, 5a52846 e o desta entrada.
+  - Motor: `Engine.TextQuads(page, de, ate)` transforma o arrasto em quads por linha. O PDFium usa `FPDFText_GetCharIndexAtPos` e `CountRects/GetRect`. A tolerância horizontal é de 1000 pt, para o arrasto na margem pegar a linha inteira.
+  - Lógica sem Gio:
+    - `ui/edicao` converte tela em página e página em tela, com zoom e `/Rotate`;
+    - `Editor` cuida da ferramenta ativa, das pendências, do save anotação por anotação, da confirmação de duplicata e da decisão ao fechar;
+    - `desenho.go` calcula as formas de seleção, realce e sublinhado.
+  - Adaptador: `ui/gravacao` liga `store.Saver` à janela e encadeia o SHA entre saves. `cli.ProductionSaver` é o único lugar que monta o Saver.
+  - Janela:
+    - arrasto com a ferramenta ativa e atalhos H, U, N, Escape, Cmd+Z e Cmd+Shift+Z;
+    - nota pede o texto num NSAlert com campo;
+    - Cmd+S grava; o aviso de duplicata tem "Anotar mesmo assim" e Cancelar;
+    - bolinha de não salvo;
+    - Salvar/Descartar/Cancelar ao trocar de PDF, fechar a janela (botão vermelho, Cmd+W) e sair (Cmd+Q).
+  - Cmd+Q: o item Sair usa `pedeSair:` em vez de `terminate:`, porque o delegate do app é do Gio e não implementa `applicationShouldTerminate:`. Com `terminate:`, o app sairia sem perguntar e perderia as pendências.
+  - Threads: toda pergunta (NSAlert com `dispatch_sync` para a main thread) roda numa goroutine e fora de `e.mu`. Com a trava presa, a main thread, parada num frame do Gio que pede `e.mu`, nunca mostraria o alerta, e o app travaria. O forge tinha entregue o Cmd+S com esse deadlock; foi corrigido antes do commit.
+- **Testes:** rotação ida e volta nos 4 ângulos, editor, adaptador, troca, nota, fechar e o item Sair. Há testes de "pergunta fora da trava" para o Cmd+S, a troca e a nota.
+- **Mutações (todas reprovam):**
+  - permissão de duplicata vazando;
+  - fechar sem salvar tudo;
+  - Descartar sem limpar;
+  - Adiciona sem validar;
+  - tabela de rotação (3);
+  - SHA não encadeado;
+  - min/max dos índices de caractere;
+  - pergunta dentro da trava (Cmd+S, troca, nota);
+  - Cancelar na troca virando "troca";
+  - linha de base do sublinhado no topo;
+  - filtro de página da seleção;
+  - texto vazio criando nota;
+  - Sair com `terminate:`.
+- **Checklist manual** (não marcado; precisa de humano):
+  - arrastar com H e U sobre texto: o realce e o sublinhado aparecem no lugar certo, inclusive em página com rotação e zoom diferente de 1;
+  - a seleção some com outro clique ou ao trocar de ferramenta;
+  - Nota: o campo recebe foco sem clique; texto cria a nota; vazio ou Cancelar não cria;
+  - Cmd+S grava e apaga a bolinha; duplicata mostra "Anotar mesmo assim" e Cancelar;
+  - botão vermelho, Cmd+W e Cmd+Q com pendências: pergunta; Cancelar mantém; Descartar e Salvar fecham; sem pergunta duplicada;
+  - abrir outro PDF com pendências: pergunta antes de trocar.
+- **Achados abertos:**
+  - Duas colunas: a tolerância de 1000 pt pode pegar a coluna vizinha numa borda vazia. O PDFium escolhe o caractere mais próximo, mas isso não foi testado com fixture.
+  - Enquanto o worker grava, o laço de frames espera `e.mu`. Custo de UX conhecido.
+  - Fora do macOS, fechar não pergunta, porque a ponte é no-op ali.
+  - As cores do realce e do sublinhado foram escolhidas pelo forge, não vêm da spec.

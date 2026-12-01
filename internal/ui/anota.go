@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"log"
+	"strings"
 
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
@@ -121,6 +122,59 @@ func perguntaTroca() edicao.Escolha {
 	return escolheTroca(macbridge.Pergunta(Texto("troca_pergunta"), Texto("troca_salvar"), Texto("troca_descartar"), Texto("troca_cancelar")))
 }
 
+// perguntaFecha mostra a pergunta de Salvar, Descartar ou Cancelar antes de fechar a janela com
+// alterações não salvas. Usa os mesmos botões da troca; só o texto muda, porque "antes de abrir
+// outro" não faz sentido ao fechar. Roda fora da trava, pelo mesmo motivo de perguntaTroca.
+func perguntaFecha() edicao.Escolha {
+	return escolheTroca(macbridge.Pergunta(Texto("fecha_pergunta"), Texto("troca_salvar"), Texto("troca_descartar"), Texto("troca_cancelar")))
+}
+
+// tamanhoNotaPt é o lado do quadrado que marca a nota na página, em pt do PDF. WHY um tamanho fixo:
+// o Note do PDF precisa de uma caixa para ancorar o texto, e o clique não define largura. 16 pt é
+// o tamanho de um ícone de nota do Preview, pequeno o bastante para não cobrir o texto ao redor.
+const tamanhoNotaPt = 16
+
+// notaDe monta a anotação de nota no ponto clicado. Texto vazio ou só espaços não vira nota: uma nota
+// sem texto é recusada pelo domínio de qualquer jeito (ErrTextEmpty), e aqui a recusa vem antes, sem
+// o usuário ver um erro por um clique que ele cancelou na prática. A caixa do quadrado é
+// recortada para caber no MediaBox, senão o Validate recusaria a nota de um clique perto da borda.
+func notaDe(pagina int, p domain.Point, texto string, media domain.Rect) (domain.Annotation, bool) {
+	t := strings.TrimSpace(texto)
+	if t == "" {
+		return domain.Annotation{}, false
+	}
+	box := media.Normalize()
+	x0, y0 := p.X, p.Y
+	if x0+tamanhoNotaPt > box.X1 {
+		x0 = box.X1 - tamanhoNotaPt
+	}
+	if x0 < box.X0 {
+		x0 = box.X0
+	}
+	if y0+tamanhoNotaPt > box.Y1 {
+		y0 = box.Y1 - tamanhoNotaPt
+	}
+	if y0 < box.Y0 {
+		y0 = box.Y0
+	}
+	x1, y1 := x0+tamanhoNotaPt, y0+tamanhoNotaPt
+	// WHY a ordem x0,y1 / x1,y1 / x0,y0 / x1,y0: é a ordem de QuadPoints do PDF, a mesma que a
+	// marcação usa; o domínio valida a caixa pelos pares, então a ordem não pode trocar.
+	q := domain.Quad{x0, y1, x1, y1, x0, y0, x1, y0}
+	return domain.Annotation{Page: pagina, Type: domain.Note, Quads: []domain.Quad{q}, Text: t}, true
+}
+
+// pedeNotaCom roda a pergunta do texto FORA da trava e, se a pessoa confirmou, adiciona a nota
+// dentro da trava. WHY o mesmo desenho de salvaComConfirmacao: o NSAlert precisa da main thread,
+// e segurar e.mu enquanto ele espera deadlockaria o desenho do Gio. Cancelar não chama adiciona.
+func pedeNotaCom(pede func() (string, bool), travado func(func()), adiciona func(texto string)) {
+	texto, ok := pede()
+	if !ok {
+		return
+	}
+	travado(func() { adiciona(texto) })
+}
+
 // escolheTroca traduz o índice do botão da pergunta em Escolha. WHY sem resposta (-1) cai em
 // Cancelar: sem resposta não se grava nem se descarta nada, e o documento atual segue aberto.
 // Descartar sem a pessoa ter dito isso perderia trabalho.
@@ -237,7 +291,7 @@ func (e *estado) arrastaPonteiro(x, y float64) {
 }
 
 // solta fecha o gesto. Seleção guarda os quads para o desenho; marcação vira anotação pendente;
-// nota ainda não tem saída na tela.
+// nota pede o texto numa goroutine e só vira anotação se a pessoa digitar algo.
 func (e *estado) solta(x, y float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -251,6 +305,12 @@ func (e *estado) solta(x, y float64) {
 	if edicao.GestoDe(f) == edicao.GestoSelecao {
 		e.guardaSelecaoLocked(info, a)
 		e.w.Invalidate()
+		return
+	}
+	// WHY go aqui: o alerta do texto precisa da main thread e espera a pessoa; segurar e.mu neste
+	// trecho travaria o desenho. O ponto é o de pressionar, onde a pessoa começou o gesto.
+	if edicao.GestoDe(f) == edicao.GestoNota {
+		go e.pedeNota(a.pagina, a.de)
 		return
 	}
 	tipo, ok := edicao.TipoMarca(f)
@@ -327,6 +387,86 @@ func (e *estado) confirmaTroca() bool {
 		macbridge.Pergunta(textoErro(err), Texto("salvar_falhou_botao"))
 	}
 	return ok
+}
+
+// tentaFechar decide se a janela fecha, para o botão vermelho e o Cmd+W. Roda numa goroutine. HOW: a
+// pergunta (perguntaFecha) e a gravação de Salvar rodam fora de e.mu, pelo mesmo motivo de
+// confirmaTroca; fechando impede dois alertas empilhados. Sem documento, fecha direto.
+// WHY Fecha só no fim: a ponte fecha a janela de verdade depois que o Go decidiu, e o botão
+// vermelho já foi trocado para não passar por performClose.
+func (e *estado) tentaFechar() {
+	e.encerra(func() {
+		e.mu.Lock()
+		v := e.view
+		e.mu.Unlock()
+		macbridge.Fecha(v)
+	})
+}
+
+// tentaSair é o Cmd+Q: mesma pergunta do fechar, e no fim encerra o app em vez de fechar a janela.
+func (e *estado) tentaSair() { e.encerra(macbridge.Sai) }
+
+// encerra resolve as pendências (pergunta Salvar/Descartar/Cancelar fora da trava) e chama fim
+// só se pode encerrar. WHY uma função para fechar e sair: as duas perdem as pendências do mesmo
+// jeito, então a pergunta e a regra de duplicata precisam ser as mesmas.
+func (e *estado) encerra(fim func()) {
+	if !e.fechando.CompareAndSwap(false, true) {
+		return
+	}
+	defer e.fechando.Store(false)
+	e.mu.Lock()
+	a := e.anota
+	e.mu.Unlock()
+	if a == nil {
+		fim()
+		return
+	}
+	travado := func(f func()) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		f()
+	}
+	ok, err := podeTrocar(context.Background(), a.ed, a.grav, perguntaFecha, perguntaDuplicata, travado)
+	travado(e.sincronizaEditadoLocked)
+	if err != nil {
+		log.Printf("encerrar: %v", err)
+		macbridge.Pergunta(textoErro(err), Texto("salvar_falhou_botao"))
+		return
+	}
+	if ok {
+		fim()
+	}
+}
+
+// pedeNota pede o texto da nota e a adiciona na página no ponto clicado. Roda numa goroutine, com
+// a mesma regra de pedeNotaCom: o alerta fora da trava, a inclusão dentro dela. Cancelar ou texto
+// vazio não criam nada (notaDe recusa).
+func (e *estado) pedeNota(pagina int, p domain.Point) {
+	travado := func(f func()) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		f()
+	}
+	pede := func() (string, bool) {
+		return macbridge.PedeTexto(Texto("nota_pergunta"), Texto("nota_adicionar"), Texto("nota_cancelar"))
+	}
+	pedeNotaCom(pede, travado, func(texto string) {
+		a := e.anota
+		if a == nil || pagina < 1 || pagina > len(a.infos) {
+			return
+		}
+		media := a.infos[pagina-1].MediaBox.Normalize()
+		ann, ok := notaDe(pagina, p, texto, media)
+		if !ok {
+			return
+		}
+		if err := a.ed.Adiciona(ann, len(a.infos), media); err != nil {
+			log.Printf("nota recusada: %v", err)
+			return
+		}
+		e.sincronizaEditadoLocked()
+	})
+	e.w.Invalidate()
 }
 
 // marcasTela é o que o desenho precisa, copiado sob e.mu. Os slices são só lidos: a seleção nova

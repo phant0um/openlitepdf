@@ -61,6 +61,9 @@ type estado struct {
 	// salvando fica true enquanto um Cmd+S roda (ver salvaPendentes). Atômico porque é lido fora
 	// de e.mu: a goroutine do save solta a trava enquanto o alerta espera o usuário.
 	salvando atomic.Bool
+	// fechando fica true enquanto uma tentativa de fechar espera a resposta da pergunta (ver
+	// tentaFechar). Impede que dois cliques no vermelho empilhem dois alertas.
+	fechando atomic.Bool
 	// arrasto é o gesto em curso; nil quando o botão não está pressionado sobre uma página.
 	arrasto *arrasto
 	// larguraDp é a largura da área de leitura, em dp. Serve para centralizar a página no clique.
@@ -241,6 +244,12 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		go e.salvaPendentes()
 		return
 	}
+	// WHY Cmd+W cai no mesmo caminho do botão vermelho: fechar com pendência pergunta nos dois casos,
+	// e o alerta roda numa goroutine para não travar o laço de quadros.
+	if act == domain.ActClose {
+		go e.tentaFechar()
+		return
+	}
 	e.mu.Lock()
 	// WHY a edição vem antes da tela: H, U, N, Escape, Cmd+Z e Cmd+Shift+Z são de edição quando há
 	// documento; o zoom e a rolagem continuam com o modelo.
@@ -259,6 +268,9 @@ func (e *estado) callbacksMac() macbridge.Callbacks {
 	return macbridge.Callbacks{
 		OnOpenFile: func(caminho string) { go e.abreCaminho(caminho) },
 		OnAction:   e.aplicaAcao,
+		// WHY go: o clique do botão chega na main thread do AppKit, que não pode esperar a pergunta.
+		OnFechar: func() { go e.tentaFechar() },
+		OnSair:   func() { go e.tentaSair() },
 	}
 }
 

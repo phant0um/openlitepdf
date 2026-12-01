@@ -5,6 +5,7 @@
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
+#include <string.h>
 #include "_cgo_export.h"
 
 // WHY static: o menu é estado único do processo. Só é tocado na main queue, em série, então
@@ -28,11 +29,18 @@ static void gioNaMain(void (^bloco)(void)) {
 // representedObject, então não é preciso uma classe por item.
 @interface GioPonteAlvo : NSObject
 - (void)disparaAcao:(NSMenuItem *)item;
+- (void)pedeSair:(id)sender;
 @end
 
 @implementation GioPonteAlvo
 - (void)disparaAcao:(NSMenuItem *)item {
 	gioPonteAcao([[item representedObject] intValue]);
+}
+// pedeSair é o Cmd+Q. WHY não terminate: direto: o delegate do NSApplication é o do Gio e não
+// implementa applicationShouldTerminate:, então terminate: sairia sem perguntar e as anotações
+// pendentes se perderiam (AC8.4). O Go pergunta e, se puder sair, chama ponte_sai.
+- (void)pedeSair:(id)sender {
+	gioPonteSair();
 }
 @end
 
@@ -110,6 +118,10 @@ void ponte_menu_item(const char *titulo, const char *atalho, int mods, int acao,
 		SEL acaoSel = acao ? @selector(disparaAcao:) : NSSelectorFromString(s);
 		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:t action:acaoSel keyEquivalent:k];
 		[item setKeyEquivalentModifierMask:(NSEventModifierFlags)mods];
+		// pedeSair: só o nosso alvo responde; pela cadeia de respondedores o item ficaria cinza.
+		if (acaoSel == @selector(pedeSair:)) {
+			[item setTarget:gioAlvo];
+		}
 		if (acao) {
 			[item setTarget:gioAlvo];
 			[item setRepresentedObject:@(acao)];
@@ -165,6 +177,89 @@ long ponte_pergunta(const char *texto, const char *b1, const char *b2, const cha
 		return -1;
 	}
 	return resposta - NSAlertFirstButtonReturn;
+}
+
+// Alvo do botão vermelho depois da interceptação. WHY classe própria e não o GioAppDelegate: o
+// delegate da janela é do Gio e o Gio o usa para o ciclo de vida; trocá-lo quebraria o app. Um
+// alvo solto só recebe o clique do botão e repassa ao Go.
+@interface GioFechaAlvo : NSObject
+- (void)pedeFechar:(id)sender;
+@end
+
+@implementation GioFechaAlvo
+- (void)pedeFechar:(id)sender {
+	gioPonteFecha();
+}
+@end
+
+static GioFechaAlvo *gioFechaAlvoUnico;
+
+// ponte_fecha_intercepta troca o alvo do botão vermelho pelo nosso. WHY: sem isso o botão chama
+// performClose:, que o Gio trata pelo delegate dele, e o app fecharia sem perguntar. Com o alvo
+// nosso, o clique vira um pedido ao Go, que decide (pergunta ou fecha) e chama ponte_fecha_janela.
+// WHY alvo estático: há uma janela só, e o alvo precisa viver enquanto o botão existir.
+void ponte_fecha_intercepta(uintptr_t view) {
+	NSView *v = (NSView *)(void *)view;
+	gioNaMain(^{
+		NSButton *botao = [[v window] standardWindowButton:NSWindowCloseButton];
+		if (botao == nil) {
+			return;
+		}
+		if (gioFechaAlvoUnico == nil) {
+			gioFechaAlvoUnico = [[GioFechaAlvo alloc] init];
+		}
+		[botao setTarget:gioFechaAlvoUnico];
+		[botao setAction:@selector(pedeFechar:)];
+	});
+}
+
+// ponte_sai encerra o app depois que o Go decidiu que pode (sem pendência, salvo ou descartado).
+void ponte_sai(void) {
+	gioNaMain(^{
+		[NSApp terminate:nil];
+	});
+}
+
+// ponte_fecha_janela fecha a janela de verdade. WHY [window close] e não performClose: o botão
+// vermelho já foi trocado para nosso alvo, e performClose passaria pelo botão de novo, abrindo a
+// pergunta outra vez num laço. close fecha sem essa volta.
+void ponte_fecha_janela(uintptr_t view) {
+	NSView *v = (NSView *)(void *)view;
+	gioNaMain(^{
+		[[v window] close];
+	});
+}
+
+// ponte_pede_texto mostra um NSAlert com um campo de texto e devolve o texto digitado, em uma
+// cópia que o Go libera, ou NULL quando o usuário cancelou. Chamada síncrona, como ponte_pergunta.
+// WHY strdup dentro do bloco: o NSString do campo só vive enquanto o alerta existe; copiar dentro
+// do bloco evita que o ponteiro saia do escopo antes da leitura.
+char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar) {
+	NSString *t = [NSString stringWithUTF8String:titulo];
+	NSString *s1 = [NSString stringWithUTF8String:ok];
+	NSString *s2 = [NSString stringWithUTF8String:cancelar];
+	__block NSModalResponse resposta = -1;
+	__block char *texto = NULL;
+	void (^mostra)(void) = ^{
+		NSAlert *alerta = [[NSAlert alloc] init];
+		[alerta setMessageText:t];
+		[alerta addButtonWithTitle:s1];
+		[alerta addButtonWithTitle:s2];
+		NSTextField *campo = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
+		[alerta setAccessoryView:campo];
+		// WHY o foco no campo: sem isso o usuário teria de clicar antes de digitar.
+		[[alerta window] setInitialFirstResponder:campo];
+		resposta = [alerta runModal];
+		if (resposta == NSAlertFirstButtonReturn) {
+			texto = strdup([[campo stringValue] UTF8String]);
+		}
+	};
+	if ([NSThread isMainThread]) {
+		mostra();
+	} else {
+		dispatch_sync(dispatch_get_main_queue(), mostra);
+	}
+	return texto;
 }
 
 // Helpers de teste: criam a janela e leem o estado de volta. Ficam no .m porque o cgo não

@@ -37,6 +37,12 @@ var UITexts = []UIText{
 	{"troca_salvar", Button, "Salvar"},
 	{"troca_descartar", Button, "Descartar"},
 	{"troca_cancelar", Button, "Cancelar"},
+	// Fechar a janela com pendências (AC8.4): a pergunta diz o que acontece; os botões são os de troca.
+	{"fecha_pergunta", Message, "Este PDF tem alterações não salvas. Salvar antes de fechar?"},
+	// Nota de texto (ferramenta Nota): o alerta pede o texto, e os botões dizem a ação.
+	{"nota_pergunta", Message, "Digite o texto da nota."},
+	{"nota_adicionar", Button, "Adicionar nota"},
+	{"nota_cancelar", Button, "Cancelar"},
 	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
 	{"botao_cancelar", Button, "Cancelar"},

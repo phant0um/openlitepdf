@@ -16,6 +16,10 @@ void ponte_menu_comeca(void);
 void ponte_menu_titulo(const char *titulo);
 void ponte_menu_item(const char *titulo, const char *atalho, int mods, int acao, const char *sel);
 void ponte_menu_termina(void);
+char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar);
+void ponte_fecha_intercepta(uintptr_t view);
+void ponte_fecha_janela(uintptr_t view);
+void ponte_sai(void);
 */
 import "C"
 
@@ -54,8 +58,46 @@ func Attach(view uintptr, cb Callbacks) {
 	// guardado; senão a entrega cairia no nil e o arquivo se perderia de novo.
 	ProntaArquivo(cb.OnOpenFile)
 	C.ponte_drop_registra(C.uintptr_t(view))
+	C.ponte_fecha_intercepta(C.uintptr_t(view))
 	montaMenu(MenusDoApp(domain.DefaultKeymap()))
 }
+
+// PedeTexto mostra um NSAlert com campo de texto e devolve o que foi digitado, com ok verdadeiro
+// quando o usuário escolheu o botão de confirmar. Cancelar devolve ("", false). Texto vazio com
+// ok ainda é ok: a regra de nota vazia mora no Go, para ser testável sem AppKit.
+// WHY NSTextField no accessoryView e não um diálogo próprio: é o campo padrão do alerta, então o
+// usuário vê o mesmo visual de Pergunta, e a ponte não cresce com uma janela nova.
+// WHY a mesma regra de main thread de Pergunta: o NSAlert só roda na main queue.
+func PedeTexto(titulo, ok, cancelar string) (string, bool) {
+	ct := C.CString(titulo)
+	cok := C.CString(ok)
+	ccan := C.CString(cancelar)
+	r := C.ponte_pede_texto(ct, cok, ccan)
+	C.free(unsafe.Pointer(ct))
+	C.free(unsafe.Pointer(cok))
+	C.free(unsafe.Pointer(ccan))
+	if r == nil {
+		return "", false
+	}
+	// WHY strdup no C e free aqui: a string volta do lado C com dono próprio; copiar para o Go e
+	// liberar evita que o ponteiro sobreviva ao retorno, igual ao padrão de gioPonteArquivos.
+	s := C.GoString(r)
+	C.free(unsafe.Pointer(r))
+	return s, true
+}
+
+// Fecha pede à ponte que feche a janela da view. Usado depois que o Go decidiu fechar (sem
+// pendência, ou com a pessoa escolhendo Salvar ou Descartar). Não passa por performClose: o
+// botão vermelho foi interceptado, e performClose o acionaria de novo, num laço.
+func Fecha(view uintptr) {
+	if view == 0 {
+		return
+	}
+	C.ponte_fecha_janela(C.uintptr_t(view))
+}
+
+// Sai encerra o app. Só chame depois de resolver as pendências (ver estado.tentaSair).
+func Sai() { C.ponte_sai() }
 
 // SetEdited põe ou tira a marca de não salvo na janela da view.
 func SetEdited(view uintptr, editado bool) {
@@ -135,9 +177,28 @@ func gioPonteAcao(acao C.int) {
 	}
 }
 
+// gioPonteFecha recebe o clique no botão vermelho. Chamado na main thread do AppKit, então só
+// repassa: o callback do Go enfileira o trabalho (pergunta e gravação) numa goroutine.
+//
+//export gioPonteFecha
+func gioPonteFecha() {
+	if cb := atual.Load(); cb != nil && cb.OnFechar != nil {
+		cb.OnFechar()
+	}
+}
+
 // gioPonteArquivos recebe a lista de caminhos do drop. Copia cada string antes de voltar,
 // porque o ponteiro só vale durante esta chamada. A escolha do PDF é regra do Go.
 //
+// gioPonteSair recebe o Cmd+Q (ou Sair no menu). Mesma regra de gioPonteFecha: só repassa.
+//
+//export gioPonteSair
+func gioPonteSair() {
+	if cb := atual.Load(); cb != nil && cb.OnSair != nil {
+		cb.OnSair()
+	}
+}
+
 //export gioPonteArquivos
 func gioPonteArquivos(caminhos **C.char, n C.int) {
 	cs := unsafe.Slice(caminhos, int(n))
