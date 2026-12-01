@@ -651,3 +651,21 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - O `app-negative` usa offset fixo, 16384.
   - Segundo a doc do `URLEvent`, ele pode exigir esquema registrado. Não foi provado pelo Finder.
 - **Próximo passo:** T043, T044 e T045, para fechar a Fase 5.
+
+## 2026-12-01 — T044
+
+- **Feito:** T044, interop com `pdfcpu annotations list` (AC4.8).
+  - Teste `internal/worker/interop_integration_test.go` (tag integration). Fica em `internal/worker` porque o depguard só permite pdfcpu ali.
+  - Grava highlight, underline e note pelo binário real, com HOME temporário.
+  - Lê o resultado por dois caminhos:
+    - PDFium: `info --annots --json`;
+    - pdfcpu: `api.Annotations` + `pdfcpu.ListAnnotations`, o mesmo par que o comando `pdfcpu annotations list` usa.
+  - Exige nas duas leituras exatamente {1/highlight, 1/text, 1/underline}. A contagem "N annotations available" tem de bater com a lista. Cada /NM tem de casar `olp-<32 hex>(-N)?` (ADR 0005), sem repetição.
+  - Negativos plantados, todos reprovam:
+    - o `basic.pdf` original;
+    - a lista sem uma anotação;
+    - /NM fora do padrão.
+- **Mutação (rodada pelo Nexus):** `domain.NMLabel` com prefixo `xlp-` faz o teste reprovar com "/NM fora do padrão olp-<chave>".
+- **Achados abertos:**
+  - O PDFium não expõe /NM no `info --json`. A coerência de /NM é conferida só do lado pdfcpu; o lado PDFium compara página e subtipo.
+  - O lint com a tag integration acha 4 errcheck antigos em `internal/worker/worker_integration_test.go`. O `make lint` não usa a tag.
