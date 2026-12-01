@@ -263,6 +263,11 @@ func (e *estado) tratarPonteiro(src input.Source, ppd float64) {
 func (e *estado) pressiona(x, y float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// WHY a checagem de x: o painel fica à direita da área de páginas e recebe os mesmos
+	// eventos do ponteiro (a tag é a janela inteira). Clique no painel não começa gesto de página.
+	if x > e.larguraDp {
+		return
+	}
 	if e.anota == nil || e.modelo == nil || edicao.GestoDe(e.anota.ed.Ferramenta()) == edicao.GestoNenhum {
 		return
 	}
@@ -294,30 +299,53 @@ func (e *estado) arrastaPonteiro(x, y float64) {
 // nota pede o texto numa goroutine e só vira anotação se a pessoa digitar algo.
 func (e *estado) solta(x, y float64) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	a := e.arrasto
 	e.arrasto = nil
 	if a == nil || e.anota == nil {
+		e.mu.Unlock()
 		return
 	}
 	info := e.anota.infos[a.pagina-1]
 	f := e.anota.ed.Ferramenta()
-	if edicao.GestoDe(f) == edicao.GestoSelecao {
-		e.guardaSelecaoLocked(info, a)
-		e.w.Invalidate()
-		return
-	}
+	gen := e.geracao
+	e.mu.Unlock()
 	// WHY go aqui: o alerta do texto precisa da main thread e espera a pessoa; segurar e.mu neste
 	// trecho travaria o desenho. O ponto é o de pressionar, onde a pessoa começou o gesto.
 	if edicao.GestoDe(f) == edicao.GestoNota {
 		go e.pedeNota(a.pagina, a.de)
 		return
 	}
+	// WHY goroutine e sem e.mu: os quads saem do motor por rend.Faz, que espera a fila do render.
+	// Se a fila estiver rodando um Abre, o Abre pede e.mu (abreCaminho grava o modelo novo); com
+	// e.mu preso aqui, cada lado esperaria o outro para sempre. Fora do laço de quadros, a fila
+	// lenta também não congela a janela.
+	go e.concluiArrasto(a, info, f, gen)
+}
+
+// concluiArrasto pede os quads ao motor sem trava e só depois aplica o resultado sob e.mu. Se o
+// documento mudou no meio (geracao diferente: abertura ou recarga), descarta: os quads seriam de
+// outro arquivo, ou de páginas que podem ter mudado.
+func (e *estado) concluiArrasto(a *arrasto, info engine.PageInfo, f edicao.Ferramenta, gen uint64) {
+	var quads []domain.Quad
+	err := e.rend.Faz(func(eng engine.Engine) error {
+		var err error
+		quads, err = edicao.ArrastaTexto(eng, info, a.pagina, a.de, a.ate)
+		return err
+	})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	defer e.w.Invalidate()
+	if e.geracao != gen || e.anota == nil {
+		return
+	}
+	if edicao.GestoDe(f) == edicao.GestoSelecao {
+		e.aplicaSelecaoLocked(a.pagina, quads, err)
+		return
+	}
 	tipo, ok := edicao.TipoMarca(f)
 	if !ok {
 		return
 	}
-	quads, err := e.quadsDoArrastoLocked(info, a)
 	if err != nil {
 		log.Printf("seleção: %v", err)
 		return
@@ -331,7 +359,6 @@ func (e *estado) solta(x, y float64) {
 		return
 	}
 	e.sincronizaEditadoLocked()
-	e.w.Invalidate()
 }
 
 // salvaPendentes é o Cmd+S. Roda numa goroutine. HOW: e.mu só envolve as chamadas ao editor (ver
@@ -360,6 +387,10 @@ func (e *estado) salvaPendentes() {
 	if err != nil {
 		log.Printf("salvar: %v", err)
 		macbridge.Pergunta(textoErro(err), Texto("salvar_falhou_botao"))
+	} else {
+		// WHY só após save bem-sucedido: com erro o arquivo não mudou, e recarregar seria só custo.
+		// O recarregamento vem antes do painel para a leitura pegar os bytes gravados.
+		go e.recarregaEAtualiza()
 	}
 	e.w.Invalidate()
 }
@@ -488,29 +519,16 @@ func (e *estado) marcasLocked() marcasTela {
 	return m
 }
 
-// quadsDoArrastoLocked pede ao motor os quads do arrasto. Chamada com e.mu travado; o motor roda
-// no dono (rend.Faz), como antes da mudança.
-func (e *estado) quadsDoArrastoLocked(info engine.PageInfo, a *arrasto) ([]domain.Quad, error) {
-	var quads []domain.Quad
-	err := e.rend.Faz(func(eng engine.Engine) error {
-		var err error
-		quads, err = edicao.ArrastaTexto(eng, info, a.pagina, a.de, a.ate)
-		return err
-	})
-	return quads, err
-}
-
-// guardaSelecaoLocked grava o texto que o arrasto de Seleção pegou. Erro do motor só vai ao log e
+// aplicaSelecaoLocked grava os quads que o arrasto de Seleção pegou. Erro do motor só vai ao log e
 // limpa a seleção: um texto que não se pôde ler não pode ficar pintado como se fosse o certo.
 // Chamada com e.mu travado.
-func (e *estado) guardaSelecaoLocked(info engine.PageInfo, a *arrasto) {
-	quads, err := e.quadsDoArrastoLocked(info, a)
+func (e *estado) aplicaSelecaoLocked(pagina int, quads []domain.Quad, err error) {
 	if err != nil {
 		log.Printf("seleção: %v", err)
 		e.selPagina, e.selecao = 0, nil
 		return
 	}
-	e.selPagina, e.selecao = a.pagina, quads
+	e.selPagina, e.selecao = pagina, quads
 }
 
 // sincronizaEditadoLocked repassa ao macOS a marca de não salvo. Chamada com e.mu travado: lê a

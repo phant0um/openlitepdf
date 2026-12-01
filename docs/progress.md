@@ -763,3 +763,29 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Enquanto o worker grava, o laço de frames espera `e.mu`. Custo de UX conhecido.
   - Fora do macOS, fechar não pergunta, porque a ponte é no-op ali.
   - As cores do realce e do sublinhado foram escolhidas pelo forge, não vêm da spec.
+
+## 2026-12-01 — T053
+
+- **Feito:** T053, o painel de anotações (AC9.4).
+  - Coluna lateral de 280 dp, sempre visível com documento aberto. WHY: a spec não pede alternância, e o keymap de 25 ações é fixo (AC9.3).
+  - Cada linha mostra "Página N · tipo", o trecho e o comentário em campo separado. Clicar na linha rola até a página.
+  - `montaPainel` junta as anotações do arquivo e as pendentes, e reusa `domain.SortPanel` e `PanelExcerpt` (T016).
+  - Rotação: `FPDFAnnot_GetRect` devolve o Rect sem rotação, e o AC9.4 ordena em coordenadas rotacionadas. `paraVisual` converte com o MediaBox e o `/Rotate`.
+  - O painel lê pelo motor do render (`rend.Faz`), sem abrir um segundo motor.
+  - Um contador de geração descarta a leitura de um documento que já foi trocado.
+- **Bug da T052 corrigido aqui:** depois do Cmd+S, o motor do render ainda tinha os bytes antigos, e a anotação gravada sumia da tela. Agora, depois de um save bem-sucedido, o documento é recarregado no motor (`recarregaMotor`), com zoom e rolagem mantidos.
+- **Deadlock corrigido:** `solta` chamava `rend.Faz` com `e.mu` preso. Um `Abre` na fila do render pede `e.mu`, e cada lado esperava o outro. Os quads agora saem numa goroutine sem trava (`concluiArrasto`), e o resultado é descartado se a geração mudou.
+- **Gate novo:** `TestNadaBloqueanteComTravaPresa` (`internal/ui/trava_test.go`) lê o código do pacote com `go/ast`. Ele reprova chamada a `rend.Faz`, `rend.Abre`, `macbridge.Pergunta` ou `PedeTexto` num trecho com `e.mu` preso, direta ou por um método do estado. Negativos plantados (3, todos reprovam):
+  - `Faz` sob trava;
+  - `concluiArrasto` chamado sob trava, caso transitivo;
+  - `Pergunta` sob trava.
+- **Mutações do painel (todas reprovam):** sem `SortPanel`; sem a guarda de realce e sublinhado; sem a guarda de quads; sem `paraVisual`; geração sempre aplicada.
+- **Checklist manual** (não marcado):
+  - página girada a 90 e a 270 graus: a ordem do painel bate com a tela;
+  - salvar uma marcação: ela continua na tela e aparece no painel;
+  - clicar numa linha rola até a página;
+  - PDF sem anotações mostra "Nenhuma anotação neste PDF.";
+  - a roda do mouse sobre o painel também rola as páginas, porque o filtro de rolagem não foi restrito à área da página.
+- **Achados abertos:**
+  - Erro de `SelectionText` vira "Trecho indisponível" sem log por linha.
+  - A recarga recusa a troca se o número de páginas mudou, e mantém o motor antigo.

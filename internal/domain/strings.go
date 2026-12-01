@@ -50,6 +50,9 @@ var UITexts = []UIText{
 	// Reusa a constante do painel: o trecho ausente tem um texto só, e duas cópias
 	// divergiriam sem que nenhum teste reclamasse.
 	{"rotulo_trecho_indisponivel", Label, ExcerptUnavailable},
+	// Painel de anotações (AC9.4): o título da página na linha e o aviso quando o PDF não tem nenhuma.
+	{"painel_pagina", Label, "Página"},
+	{"painel_vazio", Message, "Nenhuma anotação neste PDF."},
 	// Causa e próximo passo do erro de abrir: a tela mostra estes textos quando o erro não traz os seus.
 	{"erro_causa_padrao", Message, "Não foi possível abrir este PDF."},
 	{"erro_proximo_passo", Message, "Tente outro arquivo."},

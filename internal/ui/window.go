@@ -23,6 +23,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"gioui.org/x/explorer"
 
@@ -72,6 +73,16 @@ type estado struct {
 	// Ficam até o próximo gesto ou a abertura de outro PDF; o desenho os pinta sobre a página.
 	selPagina int
 	selecao   []domain.Quad
+	// painel são as linhas do painel de anotações (AC9.4), na ordem do domínio. Relidas em goroutine
+	// após abrir e após cada save; lidas sob e.mu. Vazio enquanto não há documento.
+	painel []domain.PanelRow
+	// geracao sobe a cada abertura e a cada recarregamento do motor. Uma leitura do painel só entra
+	// se a geração ainda for a mesma de quando começou (deveAplicarPainel).
+	geracao uint64
+	// painelLista e painelBotoes são o estado de rolagem e de clique da coluna. Só o laço de quadros
+	// os toca; painelBotoes tem um Clickable por linha, na mesma ordem de e.painel.
+	painelLista  widget.List
+	painelBotoes []widget.Clickable
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -145,10 +156,11 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	e.mu.Lock()
 	m := e.modelo
 	erro := e.erro
-	e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
 	// WHY copiar sob a trava: o desenho roda sem ela, e um arrasto ou um Cmd+S pode trocar a
-	// seleção no meio do quadro.
+	// seleção no meio do quadro. e.painel é trocado inteiro a cada leitura, nunca alterado no lugar,
+	// então guardar o slice aqui basta.
 	marcas := e.marcasLocked()
+	linhas := e.painel
 	e.mu.Unlock()
 	if m == nil {
 		return e.telaSemDocumento(gtx, erro)
@@ -158,16 +170,28 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	e.tratarRolagem(src, ppd)
 	e.tratarPonteiro(src, ppd)
 
-	return layout.Stack{}.Layout(gtx,
-		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			return e.desenhaPaginas(gtx, m, ppd, marcas)
+	// WHY Flex: o painel é uma coluna lateral sempre visível; a página ocupa o resto. A largura
+	// que o clique usa para centralizar é a da coluna da página, não a da janela inteira.
+	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			e.mu.Lock()
+			e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
+			e.mu.Unlock()
+			return layout.Stack{}.Layout(gtx,
+				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+					return e.desenhaPaginas(gtx, m, ppd, marcas)
+				}),
+				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+					// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
+					// cobre o texto da página porque é pequeno e sem fundo.
+					return layout.SE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Label(e.th, unit.Sp(13), m.Indicador()).Layout)
+					})
+				}),
+			)
 		}),
-		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
-			// cobre o texto da página porque é pequeno e sem fundo.
-			return layout.SE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Label(e.th, unit.Sp(13), m.Indicador()).Layout)
-			})
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return e.desenhaPainel(gtx, linhas)
 		}),
 	)
 }
@@ -376,6 +400,9 @@ func (e *estado) abreCaminho(caminho string) {
 		e.anota = a
 		e.erro = ""
 		e.selecao = nil
+		// WHY sobe aqui e não fora: a geração é da abertura que trocou o documento; a leitura do
+		// painel de antes da troca não pode entrar depois dela.
+		e.geracao++
 		e.mu.Unlock()
 		return eng, nil
 	})
@@ -386,6 +413,8 @@ func (e *estado) abreCaminho(caminho string) {
 	// janela que já tinha outro PDF. Sem essa chamada o caminho de SetEdited nunca rodaria.
 	if err == nil {
 		e.defineEditado(false)
+		// WHY go: o painel relê o arquivo pelo motor, que é lento; o laço de quadros não pode esperar.
+		go e.atualizaPainel()
 	}
 	e.w.Invalidate()
 }

@@ -81,7 +81,7 @@ Checkpoint: todos os AC headless verdes.
 - [x] T050 [P] → T023, T018, T019. Shell Gio: janela, tela vazia, página, rolagem com cache LRU, zoom, indicador n/total. internal/ui/. AC: AC8.2, AC9.2, AC9.5, AC1.6.
 - [x] T051 → T050. Ponte Objective-C: drop, menu nativo, setDocumentEdited:. internal/ui/macbridge/. AC: AC8.1, AC9.2.
 - [x] T052 → T050, T034, T037. Seleção, ferramentas, Cmd+S, pergunta ao fechar, aviso de duplicata com botão "Anotar mesmo assim". AC: AC8.3, AC8.4, AC4.15.
-- [ ] T053 → T052, T016. Painel de anotações. AC: AC9.4.
+- [x] T053 → T052, T016. Painel de anotações. AC: AC9.4.
 - [ ] T054 → T050, T025. Busca na UI. AC: AC9.3.
 - [ ] T055 → T054, T012. Diálogo de link com URL escapada. AC: AC8.5.
 - [ ] T056 → T052, T014, T015. Desfazer/refazer e escopo de foco dos atalhos. AC: AC9.1, AC9.3.
