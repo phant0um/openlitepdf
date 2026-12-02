@@ -31,6 +31,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/pagecache"
+	"openlitepdf/internal/ui/busca"
 	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/macbridge"
 	"openlitepdf/internal/ui/render"
@@ -83,6 +84,16 @@ type estado struct {
 	// os toca; painelBotoes tem um Clickable por linha, na mesma ordem de e.painel.
 	painelLista  widget.List
 	painelBotoes []widget.Clickable
+	// busca é o termo e as ocorrências da busca corrente (AC3.x). Lido e escrito sob e.mu; o desenho
+	// copia o valor sob a trava e pinta sem ela.
+	busca busca.Estado
+	// buscaAberta diz se o campo de busca está na tela; pedeFocoBusca pede o foco do teclado para ele
+	// no próximo quadro (ver aplicaFocoJanela). Ambos sob e.mu.
+	buscaAberta   bool
+	pedeFocoBusca bool
+	// campoBusca é o campo de texto do topo. Só o laço de quadros o toca (Update e Layout), pelo mesmo
+	// motivo de painelLista: widget.Editor não é seguro fora da goroutine do Gio.
+	campoBusca widget.Editor
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -119,6 +130,10 @@ func run() error {
 		return err
 	}
 	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km}
+	// WHY SingleLine e Submit: a busca é uma linha só, e Enter tem de virar SubmitEvent para disparar
+	// a busca em vez de quebrar linha dentro do campo.
+	e.campoBusca.SingleLine = true
+	e.campoBusca.Submit = true
 	// WHY o aviso é Invalidate: o render acontece fora do frame; sem pedir novo frame a
 	// página pronta só apareceria no próximo movimento do mouse.
 	e.rend = render.Novo(pagecache.New[*image.RGBA](pagecache.DefaultBudget), w.Invalidate)
@@ -151,9 +166,13 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	}
 	// FOCO: sem a tag registrada e pedida como foco, Cmd+ e setas não chegam à janela.
 	event.Op(gtx.Ops, &e.raiz)
-	src.Execute(key.FocusCmd{Tag: &e.raiz})
 
 	e.mu.Lock()
+	// WHY ler o estado da busca antes da trava principal: o foco é decidido já, neste quadro, e o
+	// pedido de foco é consumido aqui para não se repetir a cada quadro.
+	campoAberto := e.buscaAberta
+	pedeFoco := e.pedeFocoBusca
+	e.pedeFocoBusca = false
 	m := e.modelo
 	erro := e.erro
 	// WHY copiar sob a trava: o desenho roda sem ela, e um arrasto ou um Cmd+S pode trocar a
@@ -162,11 +181,14 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	marcas := e.marcasLocked()
 	linhas := e.painel
 	e.mu.Unlock()
+	e.aplicaFocoJanela(src, campoAberto, pedeFoco)
 	if m == nil {
 		return e.telaSemDocumento(gtx, erro)
 	}
 	m.DefineViewport(float64(gtx.Constraints.Max.Y) / ppd)
-	e.tratarTeclas(src)
+	// WHY Foco pelo campo: com o campo aberto, H/U/N viram texto; se o foco voltar à janela por
+	// engano, o keymap ainda recusa as teclas de documento (AC9.3).
+	e.tratarTeclas(src, busca.Foco(campoAberto))
 	e.tratarRolagem(src, ppd)
 	e.tratarPonteiro(src, ppd)
 
@@ -180,6 +202,13 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 			return layout.Stack{}.Layout(gtx,
 				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 					return e.desenhaPaginas(gtx, m, ppd, marcas)
+				}),
+				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+					// WHY Stacked com N: a barra de busca fica no topo, sobre a página, e só existe com o campo aberto.
+					if !campoAberto {
+						return layout.Dimensions{}
+					}
+					return e.barraBusca(gtx, src)
 				}),
 				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 					// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
@@ -230,6 +259,11 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {
 			preencheForma(gtx, f)
 		}
+		// WHY depois da seleção: o realce da busca fica por cima do texto, mas a seleção que o usuário
+		// acabou de fazer continua visível dentro dele.
+		for _, f := range formasBuscaDaPagina(marcas, n, m.Zoom()) {
+			preencheForma(gtx, f)
+		}
 		pagina.Pop()
 		off.Pop()
 	}
@@ -238,7 +272,7 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 
 // tratarTeclas traduz cada tecla pelo keymap do domínio e aplica a ação. Ação de abrir
 // vai para o diálogo; o resto é da tela. A tecla que o keymap não conhece segue sem efeito.
-func (e *estado) tratarTeclas(src input.Source) {
+func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 	for {
 		ev, ok := src.Event(key.Filter{Focus: &e.raiz})
 		if !ok {
@@ -248,7 +282,7 @@ func (e *estado) tratarTeclas(src input.Source) {
 		if !ok || ke.State != key.Press {
 			continue
 		}
-		act, ok := e.km.Resolve(domain.Key{Mods: modsDe(ke.Modifiers), Name: string(ke.Name)}, domain.FocusDocument)
+		act, ok := e.km.Resolve(domain.Key{Mods: modsDe(ke.Modifiers), Name: string(ke.Name)}, foco)
 		if !ok {
 			continue
 		}
@@ -272,6 +306,19 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	// e o alerta roda numa goroutine para não travar o laço de quadros.
 	if act == domain.ActClose {
 		go e.tentaFechar()
+		return
+	}
+	// WHY a busca vem antes da edição: Cmd+F, Cmd+G, Cmd+Shift+G e Esc com a busca na tela são de
+	// navegação; a seleção só recebe o Esc quando a busca não está aberta.
+	if act == domain.ActFind {
+		e.abreBusca()
+		return
+	}
+	if act == domain.ActNextMatch || act == domain.ActPrevMatch {
+		e.navegaBusca(act == domain.ActNextMatch)
+		return
+	}
+	if act == domain.ActCancelSelection && e.fechaBuscaSeAberta() {
 		return
 	}
 	e.mu.Lock()
@@ -489,6 +536,11 @@ func corDaForma(s edicao.Estilo) color.NRGBA {
 		return color.NRGBA{R: 0xff, G: 0xe0, B: 0x3d, A: 0x80}
 	case edicao.EstiloSublinhado:
 		return color.NRGBA{R: 0x1f, G: 0x5f, B: 0xd6, A: 0xff}
+	// WHY verde e laranja: fogem do azul da seleção e do amarelo do highlight, para o olho não confundir.
+	case edicao.EstiloBusca:
+		return color.NRGBA{R: 0x4c, G: 0xc0, B: 0x5a, A: 0x66}
+	case edicao.EstiloBuscaAtual:
+		return color.NRGBA{R: 0xff, G: 0x8c, B: 0x00, A: 0x99}
 	}
 	return color.NRGBA{R: 0x3d, G: 0x8b, B: 0xff, A: 0x66}
 }

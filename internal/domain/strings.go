@@ -45,6 +45,10 @@ var UITexts = []UIText{
 	{"nota_cancelar", Button, "Cancelar"},
 	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
+	// "%d de %d" é modelo: a janela preenche posição e total com fmt.Sprintf. Fica no catálogo
+	// para o texto de busca ter um único dono, como os outros.
+	{"busca_contagem", Label, "%d de %d"},
+	{"busca_nenhuma", Message, "nenhuma ocorrência"},
 	{"botao_cancelar", Button, "Cancelar"},
 	{"botao_anotar_mesmo_assim", Button, "Anotar mesmo assim"},
 	// Reusa a constante do painel: o trecho ausente tem um texto só, e duas cópias

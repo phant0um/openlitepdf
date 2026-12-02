@@ -789,3 +789,35 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Achados abertos:**
   - Erro de `SelectionText` vira "Trecho indisponível" sem log por linha.
   - A recarga recusa a troca se o número de páginas mudou, e mantém o motor antigo.
+
+## 2026-12-01 — T054
+
+- **Feito:** T054, a busca na janela (AC3.x e a parte de foco do AC9.3).
+  - Estado da busca no pacote `internal/ui/busca`, sem Gio:
+    - termo e ocorrências;
+    - posição "n de m";
+    - próxima e anterior, com volta ao início e ao fim.
+  - `busca.Foco(campoAberto)`: com o campo focado, o keymap recebe `FocusTextField`, então H, U e N viram texto e não ferramenta.
+  - Janela:
+    - Cmd+F abre e foca o campo no topo;
+    - Enter busca pelo motor (`rend.Faz` numa goroutine, sem trava, com descarte por geração);
+    - Cmd+G e Cmd+Shift+G navegam, também com o campo focado;
+    - Esc fecha a busca e limpa o realce.
+  - Realce: verde nas ocorrências e laranja na atual. Os Rects do PDFium vêm sem rotação e passam por `QuadDeRect` e `RetanguloTela`, que aplicam zoom e `/Rotate`.
+  - Cmd+G com o campo focado foi acrescentado pelo coordenador: o Gio entrega as teclas ao campo, não ao raiz, e o forge tinha deixado como lacuna.
+- **Mutações (todas reprovam):**
+  - `Proxima` sem volta;
+  - `FormasDaBusca` sem rotação;
+  - `rend.Faz` sob `e.mu`, pego pelo gate de trava;
+  - geração sempre aplicada;
+  - Cmd+Shift+G avançando em vez de voltar;
+  - G sem Cmd navegando.
+- **Checklist manual** (não marcado):
+  - Cmd+F mostra e foca o campo;
+  - H, U e N digitam no campo;
+  - Enter mostra "n de m" ou "nenhuma ocorrência";
+  - Cmd+G e Cmd+Shift+G navegam e dão a volta, dentro e fora do campo, e a página da ocorrência atual entra na vista;
+  - cores distintas da seleção e do realce, inclusive em página girada a 90 graus;
+  - Esc fecha a busca; sem busca aberta, Esc cancela a seleção;
+  - trocar de PDF no meio de uma busca não mostra o resultado antigo.
+- **Achado aberto:** a vista rola até o topo da página da ocorrência, não até o retângulo. Numa página alta, a ocorrência pode ficar fora da vista.

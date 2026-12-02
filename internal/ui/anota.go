@@ -12,6 +12,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/store"
+	"openlitepdf/internal/ui/busca"
 	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/gravacao"
 	"openlitepdf/internal/ui/macbridge"
@@ -507,11 +508,14 @@ type marcasTela struct {
 	pendentes []domain.Annotation
 	selPagina int
 	selecao   []domain.Quad
+	// ocorrencias e atual são a busca corrente: a lista inteira e a posição da atual (base 0).
+	ocorrencias []busca.Ocorrencia
+	atual       int
 }
 
 // marcasLocked copia o que o desenho precisa. Chamada com e.mu travado.
 func (e *estado) marcasLocked() marcasTela {
-	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao}
+	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao, ocorrencias: e.busca.Todas(), atual: e.busca.Indice()}
 	if e.anota != nil {
 		m.infos = e.anota.infos
 		m.pendentes = e.anota.ed.Pendentes()
