@@ -31,6 +31,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/pagecache"
+	"openlitepdf/internal/readstate"
 	"openlitepdf/internal/ui/busca"
 	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/macbridge"
@@ -94,6 +95,12 @@ type estado struct {
 	// campoBusca é o campo de texto do topo. Só o laço de quadros o toca (Update e Layout), pelo mesmo
 	// motivo de painelLista: widget.Editor não é seguro fora da goroutine do Gio.
 	campoBusca widget.Editor
+	// nav é a pilha de voltar e avançar (Cmd+[ e Cmd+]). Sob e.mu; zerada ao abrir outro Documento,
+	// porque uma posição de outro arquivo não pode ser restaurada no atual.
+	nav domain.NavStack
+	// leitura guarda a posição de leitura por documento (AC9.7). Nil se o caminho de estado não
+	// resolveu; a janela então abre na Página 1 e não grava. Imutável depois de run.
+	leitura *readstate.Store
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -129,7 +136,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km}
+	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco()}
 	// WHY SingleLine e Submit: a busca é uma linha só, e Enter tem de virar SubmitEvent para disparar
 	// a busca em vez de quebrar linha dentro do campo.
 	e.campoBusca.SingleLine = true
@@ -321,6 +328,14 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	if act == domain.ActCancelSelection && e.fechaBuscaSeAberta() {
 		return
 	}
+	// WHY antes da edição: Cmd+[ e Cmd+] são de navegação e não passam pelo editor de anotações.
+	if act == domain.ActBack || act == domain.ActForward {
+		e.mu.Lock()
+		e.voltaOuAvancaLocked(act == domain.ActBack)
+		e.mu.Unlock()
+		e.w.Invalidate()
+		return
+	}
 	e.mu.Lock()
 	// WHY a edição vem antes da tela: H, U, N, Escape, Cmd+Z e Cmd+Shift+Z são de edição quando há
 	// documento; o zoom e a rolagem continuam com o modelo.
@@ -425,6 +440,10 @@ func (e *estado) abreCaminho(caminho string) {
 	if !e.confirmaTroca() {
 		return
 	}
+	// WHY antes do motor: o documento que sai ainda está aberto aqui, então a posição dele é a atual.
+	e.guardaPosicao()
+	// WHY fora do Abre: a leitura do disco não pode rodar dentro do dono do motor nem com e.mu preso.
+	pos, temPos := e.lePosicaoDoDocumento(caminho)
 	err := e.rend.Abre(func() (engine.Engine, error) {
 		eng, err := cli.OpenDocument(context.Background(), caminho)
 		if err != nil {
@@ -444,6 +463,12 @@ func (e *estado) abreCaminho(caminho string) {
 		}
 		e.mu.Lock()
 		e.modelo = viewer.Novo(infos)
+		// WHY antes de liberar a trava: a posição guardada entra junto com o modelo novo, para o
+		// primeiro quadro já mostrar a página certa e não a Página 1 seguida de um pulo.
+		if temPos {
+			e.modelo.AplicaPosicao(pos)
+		}
+		e.nav = domain.NavStack{}
 		e.anota = a
 		e.erro = ""
 		e.selecao = nil

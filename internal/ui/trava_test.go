@@ -23,11 +23,16 @@ import (
 // WHY análise estática: o deadlock só aparece com a janela real e o tempo certo; um teste de
 // comportamento ficaria verde quase sempre. A regra no código é determinística.
 
+// I/O de disco também bloqueia: a gravação do estado de leitura (AC9.7) e a resolução do caminho
+// canônico tocam o arquivo, e com e.mu preso travariam o laço de quadros enquanto o disco responde.
 var primitivasBloqueantes = map[string]bool{
 	"e.rend.Faz":          true,
 	"e.rend.Abre":         true,
 	"macbridge.Pergunta":  true,
 	"macbridge.PedeTexto": true,
+	"e.leitura.Put":       true,
+	"e.leitura.Get":       true,
+	"store.Canonical":     true,
 }
 
 func TestNadaBloqueanteComTravaPresa(t *testing.T) {
@@ -67,9 +72,18 @@ func TestNadaBloqueanteComTravaPresa(t *testing.T) {
 
 // violacoes devolve as chamadas bloqueantes feitas com e.mu preso dentro de fd.
 func violacoes(fd *ast.FuncDecl, metodos map[string]*ast.FuncDecl) []string {
+	return percorre(fd.Body.List, false, metodos, fd.Name.Name)
+}
+
+// percorre anda por uma lista de comandos marcando quando e.mu está preso. HOW: Lock e Unlock
+// no nível da lista mudam o estado; um comando composto (if, for, switch, bloco) é percorrido por
+// dentro com o estado de agora, e o estado de fora não muda depois dele. WHY descer nos blocos:
+// a primeira versão só olhava o corpo de cima da função, e um Lock dentro de um if (como em
+// aplicaAcao) passava sem checagem. WHY não herdar o estado de dentro: o padrão "Lock; if erro
+// { Unlock; return }" sai do if destravado, mas o resto da função continua travado.
+func percorre(lista []ast.Stmt, travado bool, metodos map[string]*ast.FuncDecl, dono string) []string {
 	var out []string
-	travado := false
-	for _, st := range fd.Body.List {
+	for _, st := range lista {
 		switch {
 		case ehChamada(st, "e.mu.Lock"):
 			travado = true
@@ -78,8 +92,76 @@ func violacoes(fd *ast.FuncDecl, metodos map[string]*ast.FuncDecl) []string {
 			travado = false
 			continue
 		}
+		if subs, exprs, ok := partes(st); ok {
+			if travado {
+				for _, x := range exprs {
+					out = append(out, bloqueantesEm(x, metodos, map[string]bool{dono: true})...)
+				}
+			}
+			for _, sub := range subs {
+				out = append(out, percorre(sub, travado, metodos, dono)...)
+			}
+			continue
+		}
 		if travado {
-			out = append(out, bloqueantesEm(st, metodos, map[string]bool{fd.Name.Name: true})...)
+			out = append(out, bloqueantesEm(st, metodos, map[string]bool{dono: true})...)
+		}
+	}
+	return out
+}
+
+// partes separa um comando composto nas listas de comandos de dentro e nas expressões do cabeçalho
+// (condição, init, valor do switch). ok = false para comando simples.
+func partes(st ast.Stmt) (subs [][]ast.Stmt, exprs []ast.Node, ok bool) {
+	add := func(n ast.Node) {
+		if n != nil {
+			exprs = append(exprs, n)
+		}
+	}
+	switch v := st.(type) {
+	case *ast.BlockStmt:
+		return [][]ast.Stmt{v.List}, nil, true
+	case *ast.LabeledStmt:
+		return [][]ast.Stmt{{v.Stmt}}, nil, true
+	case *ast.IfStmt:
+		add(v.Init)
+		add(v.Cond)
+		subs = append(subs, v.Body.List)
+		if v.Else != nil {
+			subs = append(subs, []ast.Stmt{v.Else})
+		}
+		return subs, exprs, true
+	case *ast.ForStmt:
+		add(v.Init)
+		add(v.Cond)
+		add(v.Post)
+		return [][]ast.Stmt{v.Body.List}, exprs, true
+	case *ast.RangeStmt:
+		add(v.X)
+		return [][]ast.Stmt{v.Body.List}, exprs, true
+	case *ast.SwitchStmt:
+		add(v.Init)
+		add(v.Tag)
+		return clausulas(v.Body), exprs, true
+	case *ast.TypeSwitchStmt:
+		add(v.Init)
+		add(v.Assign)
+		return clausulas(v.Body), exprs, true
+	case *ast.SelectStmt:
+		return clausulas(v.Body), nil, true
+	}
+	return nil, nil, false
+}
+
+// clausulas devolve o corpo de cada case/comm de um switch ou select.
+func clausulas(b *ast.BlockStmt) [][]ast.Stmt {
+	var out [][]ast.Stmt
+	for _, c := range b.List {
+		switch cc := c.(type) {
+		case *ast.CaseClause:
+			out = append(out, cc.Body)
+		case *ast.CommClause:
+			out = append(out, cc.Body)
 		}
 	}
 	return out

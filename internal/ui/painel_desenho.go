@@ -63,7 +63,7 @@ func (e *estado) linhaDoPainel(gtx layout.Context, r domain.PanelRow, b *widget.
 func (e *estado) vaiParaPagina(pagina int) {
 	e.mu.Lock()
 	if m := e.modelo; m != nil && pagina >= 1 && pagina <= m.Total() {
-		m.Rola(m.Topo(pagina) - m.Rolagem())
+		e.saltaParaLocked(domain.Position{Page: pagina, Zoom: m.Zoom()})
 	}
 	e.mu.Unlock()
 	e.w.Invalidate()

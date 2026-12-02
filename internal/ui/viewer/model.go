@@ -15,11 +15,11 @@ import (
 	"openlitepdf/internal/engine"
 )
 
-// Limites de zoom. WHY 25% a 400%: abaixo de 25% a página vira um borrão sem leitura;
-// acima de 400% um letter ultrapassa o teto de 64 MP do domínio já em páginas comuns.
+// Os limites vêm do domínio: a tela e a posição guardada precisam aceitar exatamente o mesmo
+// intervalo, senão uma posição salva com um zoom que a tela não alcança volta diferente.
 const (
-	MinZoom  = 0.25
-	MaxZoom  = 4.0
+	MinZoom  = domain.MinZoom
+	MaxZoom  = domain.MaxZoom
 	stepZoom = 1.25 // fator de cada Cmd+= e Cmd+-: passo geométrico, igual nos dois sentidos
 )
 

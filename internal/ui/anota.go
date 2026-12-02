@@ -472,6 +472,9 @@ func (e *estado) encerra(fim func()) {
 		return
 	}
 	if ok {
+		// WHY antes de fim: fechar ou sair encerra o processo logo depois; a posição precisa estar
+		// no disco antes disso.
+		e.guardaPosicao()
 		fim()
 	}
 }

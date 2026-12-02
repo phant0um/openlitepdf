@@ -14,6 +14,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/ui/busca"
 	"openlitepdf/internal/ui/edicao"
@@ -75,7 +76,9 @@ func (e *estado) rolaParaAtualLocked() {
 	if !ok {
 		return
 	}
-	e.modelo.Rola(e.modelo.Topo(a.Pagina) - e.modelo.Rolagem())
+	// WHY pelo salto e não pela rolagem direta: a busca também empilha a posição de origem, para o
+	// Cmd+[ desfazer o salto para a ocorrência.
+	e.saltaParaLocked(domain.Position{Page: a.Pagina, Zoom: e.modelo.Zoom()})
 }
 
 // buscaDoCampo dispara a busca com o texto do campo. Roda no laço de quadros, onde o campo vive;

@@ -2,11 +2,13 @@ package domain
 
 import "math"
 
-// Limites de zoom. O valor foi escolhido agora: a spec não fixa um número. A UI usa
-// os mesmos limites, para que nenhuma posição guardada seja um zoom que a tela não alcança.
+// Limites de zoom da leitura. WHY 25% a 400%: abaixo de 25% a página vira um borrão sem leitura;
+// acima de 400% um letter ultrapassa o teto de 64 MP já em páginas comuns. A tela usa estes
+// mesmos valores (viewer.MinZoom/MaxZoom), para que nenhuma posição guardada seja um zoom que a
+// tela não alcança.
 const (
-	MinZoom = 0.1
-	MaxZoom = 8.0
+	MinZoom = 0.25
+	MaxZoom = 4.0
 )
 
 // MaxNavDepth é o teto de voltas guardadas. Sem ele, uma sessão longa com muitos

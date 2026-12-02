@@ -73,6 +73,6 @@ func (e *estado) rolaParaPaginaDeLink(pagina int, gen uint64) {
 	if e.geracao != gen || e.modelo == nil {
 		return
 	}
-	e.modelo.Rola(e.modelo.Topo(pagina) - e.modelo.Rolagem())
+	e.saltaParaLocked(domain.Position{Page: pagina, Zoom: e.modelo.Zoom()})
 	e.w.Invalidate()
 }

@@ -860,3 +860,39 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - com o campo de busca focado, Cmd+Z edita o campo e não mexe nas anotações;
   - salvar tudo e depois Cmd+Shift+Z não traz nada de volta;
   - Cmd+Z com um arrasto em curso: conferir na tela, porque o AC não define esse caso.
+
+## 2026-12-01 — T058
+
+- **Feito:** T058, a posição de leitura e a pilha de navegação (AC9.7).
+  - `viewer.Posicao` e `AplicaPosicao`: página, rolagem em pt (independe do zoom) e zoom, com clamp da página.
+  - Abrir um documento:
+    - grava a posição do documento que sai;
+    - restaura a posição do que entra (estado corrompido ou ausente = página 1);
+    - zera a pilha.
+  - Fechar e sair (`encerra`) gravam a posição antes de fechar.
+  - I/O em goroutine, fora de `e.mu`. A recarga após o save não empilha nem reseta.
+  - Saltos por busca, link e painel passam por um ponto único, `saltaParaLocked`, que empilha a posição anterior. Um salto para a mesma posição não empilha.
+  - Cmd+[ volta para a posição exata e Cmd+] avança. Um salto novo apaga o ramo de avançar.
+  - `domain` navstack: o zoom aceito passou de 0,1–8 para 0,25–4, igual à tela. Antes, a posição guardada aceitava um zoom que a tela não alcança.
+- **Gate de trava ampliado** pelo coordenador. O forge achou o ponto cego: `TestNadaBloqueanteComTravaPresa` só olhava `e.mu.Lock()` no corpo de cima da função, e o Lock dentro de um `if` em `aplicaAcao` passava sem checagem.
+  - Agora o gate desce em if, for, switch, select e blocos.
+  - I/O de disco também conta como chamada bloqueante: `e.leitura.Put`, `e.leitura.Get` e `store.Canonical`.
+  - Negativos plantados, os dois reprovam: `Pergunta` sob o Lock dentro do `if`, que a versão antiga deixava passar; e `Faz` transitivo via `voltaOuAvancaLocked`.
+- **Mutações do forge (todas reprovam):**
+  - salto sem `Jump`;
+  - salto para a mesma posição empilhando;
+  - gravação desligada;
+  - rolagem em dp;
+  - página sem clamp;
+  - voltar sem aplicar a posição;
+  - zoom 0,1–8;
+  - estado com modo 0644.
+- **Nota:** o "fixtures-check: FALHA hostile-hidden-dup.pdf" que aparece no log do `make ci` é a saída do `fixtures-negative`, que roda o check contra uma cópia com 1 byte trocado. O check real logo acima diz "ok (14 fixtures)". Não é regressão.
+- **Checklist manual** (não marcado):
+  - fechar e reabrir o documento volta à mesma página e zoom;
+  - Cmd+[ e Cmd+] depois de um salto por busca, link e painel;
+  - trocar de documento e voltar ao primeiro restaura a posição.
+- **Achados abertos:**
+  - Não há sumário (bookmarks) na UI da v0.1. Quando existir, o salto deve passar por `saltaParaLocked`.
+  - A posição não é gravada durante a rolagem, só ao trocar de documento, fechar ou sair. Um crash perde a posição da sessão.
+  - O estado habilitado de Voltar e Avançar no menu nativo não acompanha a pilha.
