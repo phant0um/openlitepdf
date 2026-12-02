@@ -8,6 +8,10 @@ import (
 	"unicode/utf8"
 )
 
+// maxURIBytes é o teto de tamanho de uma URI aceita. WHY 2048: é o limite prático que os navegadores
+// usam para URL; acima disso a URI não é link de documento, é carga.
+const maxURIBytes = 2048
+
 // errPunycodeOverflow fica sem exportar de propósito: é um detalhe interno de
 // punycodeEncode. A borda nunca precisa distingui-lo, porque DisplayURL troca o
 // rótulo por escape e segue. Por isso também não entra no catálogo de errors.go.
@@ -21,6 +25,11 @@ var errPunycodeOverflow = errors.New("punycode: overflow")
 // " javascript:" são truques para o parser de um navegador ver outro esquema.
 // Esquema é RFC 3986: letra, depois letra, dígito, '+', '-' ou '.', antes do primeiro ':'.
 func URIAllowed(raw string) bool {
+	// WHY teto antes de tudo: uma URI enorme custa caro na varredura e no NSWorkspace, e nenhum link
+	// legítimo passa de 2 KB; o teto barato roda antes da varredura byte a byte.
+	if len(raw) > maxURIBytes {
+		return false
+	}
 	if !isCleanURI(raw) {
 		return false
 	}

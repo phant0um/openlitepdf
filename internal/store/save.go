@@ -239,14 +239,17 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 		return Result{}, fmt.Errorf("publicar gravação: %w", err)
 	}
 	published = true
-	if err = syncDir(filepath.Dir(canon)); err != nil {
-		// WHY erro e não silêncio: o rename já aconteceu, mas sem o fsync do diretório um
-		// crash pode desfazê-lo. O usuário precisa saber que a durabilidade não foi confirmada.
-		return Result{}, fmt.Errorf("gravado, mas fsync do diretório falhou: %w", err)
+	out := Result{Canonical: canon, SHA256: newSHA, Backup: backup, Rewritten: outcome.Rewritten}
+	if err = syncDirFn(filepath.Dir(canon)); err != nil {
+		// WHY devolver o Result junto com o erro: o rename já trocou o arquivo no disco. Se o
+		// chamador recebesse Result{} aqui, guardaria o SHA antigo e todo save seguinte reprovaria
+		// com ErrDiskChanged, mesmo sem nada ter mudado. O erro continua avisando que a durabilidade
+		// do rename não foi confirmada; quem grava o SHA novo decide se segue.
+		return out, fmt.Errorf("gravado, mas fsync do diretório falhou (%w): %w", ErrSyncDiretorio, err)
 	}
 
 	// Passo 12. Result carrega o sha do arquivo novo para o próximo save da mesma sessão.
-	return Result{Canonical: canon, SHA256: newSHA, Backup: backup, Rewritten: outcome.Rewritten}, nil
+	return out, nil
 }
 
 // porCausa troca o erro de cancelamento genérico ("context canceled") pela causa do contexto,
@@ -407,6 +410,15 @@ func copiaXattrs(src, dst *os.File) error {
 	}
 	return nil
 }
+
+// ErrSyncDiretorio marca a falha do fsync do diretório depois de um rename que já deu certo. WHY
+// sentinela: o chamador precisa distinguir "não gravou" de "gravou, durabilidade em dúvida", porque
+// só o segundo tem um Result com o SHA novo.
+var ErrSyncDiretorio = errors.New("fsync do diretório")
+
+// syncDirFn é a porta do fsync do diretório. Vira variável para o teste forçar a falha depois do
+// rename; sem isso, o caminho de erro só existiria em disco que falha de propósito.
+var syncDirFn = syncDir
 
 // syncDir força o rename a sair do cache do kernel. Abre o diretório só para leitura, que é
 // o que fsync exige.

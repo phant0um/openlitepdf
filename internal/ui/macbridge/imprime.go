@@ -66,6 +66,35 @@ func tamanhoValido(t Tamanho) bool {
 	return ok(t.W) && ok(t.H)
 }
 
+// Retangulo é o lugar de uma página dentro da folha da view de impressão, em pt. WHY um tipo com
+// origem e não só o Tamanho: a ponte precisa saber onde cada página fica, não só o seu lado.
+type Retangulo struct {
+	X, Y, W, H float64
+}
+
+// apilhaPaginas põe as páginas uma sobre a outra, na ordem, e devolve o retângulo de cada uma e o
+// tamanho da folha que as contém. WHY empilhar: o NSPrintOperation só pagina dentro do frame da view.
+// Com o frame zerado e todas as páginas no mesmo (0,0), o AppKit pode recortar o desenho e imprimir
+// em branco. Com a pilha, o frame cobre todas as páginas e cada uma tem o seu retângulo próprio.
+// WHY a origem em Y e não em X: a ponte usa coordenadas não invertidas (origem embaixo), então a
+// página 1 fica na base e as demais sobem; o índice do NSPrintOperation já diz qual pintar.
+func apilhaPaginas(paginas []Tamanho) ([]Retangulo, Tamanho) {
+	rets := make([]Retangulo, len(paginas))
+	var folha Tamanho
+	y := 0.0
+	for i, p := range paginas {
+		rets[i] = Retangulo{X: 0, Y: y, W: p.W, H: p.H}
+		y += p.H
+		// WHY o maior W: a folha tem que caber a página mais larga; as menores ficam encostadas à
+		// esquerda e não são esticadas.
+		if p.W > folha.W {
+			folha.W = p.W
+		}
+	}
+	folha.H = y
+	return rets, folha
+}
+
 // rasterValido confere o tamanho antes de copiar para C. WHY a divisão em vez de w*h: w e h vêm do
 // motor, mas um produto de inteiros grandes poderia dar a volta e parecer pequeno; dividir antes
 // compara sem estourar, como CheckRenderSize faz.

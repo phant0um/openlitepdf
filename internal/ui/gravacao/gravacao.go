@@ -8,7 +8,9 @@ package gravacao
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"openlitepdf/internal/domain"
@@ -45,6 +47,15 @@ func (a *Adaptador) Grava(ctx context.Context, p edicao.Pedido) (edicao.Resposta
 	// confirmação de uma anotação valer para as seguintes.
 	s.AllowDuplicate = p.AllowDuplicate
 	res, err := s.Save(ctx, a.Caminho, a.SHA, req)
+	// WHY o SHA entra antes de olhar o erro: quando só o fsync do diretório falhou, o rename já
+	// publicou o arquivo novo. Não gravar o SHA aqui faria o próximo save reprovar com ErrDiskChanged.
+	// A anotação foi gravada, então a pendência sai. A falha de durabilidade fica só no log: devolver
+	// erro aqui faria o editor manter a anotação pendente e regravá-la, duplicando-a no arquivo.
+	if err != nil && errors.Is(err, store.ErrSyncDiretorio) && res.SHA256 != "" {
+		a.SHA = res.SHA256
+		log.Printf("gravação de %s: %v", a.Caminho, err)
+		return edicao.Resposta{}, nil
+	}
 	if err != nil {
 		return edicao.Resposta{}, err
 	}

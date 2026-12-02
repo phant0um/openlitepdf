@@ -1023,3 +1023,20 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - FuzzURIAllowed e FuzzParseQuads mostraram "0/sec" por alguns segundos no fim do run. Não virou hang, mas vale observar se reaparece em run longo.
   - Flake de temporização novo em `make integration`: `TestSaveIntegracaoWorkerMortoNoMeio`, observado uma vez em duas rodadas. Os dois flakes ficam perto do limite sob carga; não afrouxei nenhum.
 - **Revisão do coordenador:** o achado "Localiza sem teste" foi fechado com `TestLocalizaRecusaCliqueNaoFinito` (NaN e Inf em x, y e esquerda). Negativo plantado: guarda de finitos desligada, o teste reprova com `Localiza([NaN 20 0]) = pág 1, {NaN 280}, ok true`.
+
+## 2026-12-02 — T091 (auditoria do shield, lote 1 de correções)
+
+- **Auditoria:** duas passadas do shield, só leitura. Nenhum BLOCKER (perda de dado, execução de código, esquema de URL proibido aberto, crash com PDF hostil). `go vet` limpo e `go test -race` verde em ui, domain e store, rodados pelo coordenador porque o hook do shield bloqueia o binário `go`.
+- **Corrigido neste lote:**
+  - F-02 impressão: a view nascia com frame zero e desenhava em `bounds`, o que pode dar páginas em branco. Agora `apilhaPaginas` (Go) empilha as páginas, a view tem frame com todas e `drawRect` desenha em `rectForPage:`. Teste `TestApilhaPaginas`; mutante Y fixo em 0 reprova. O efeito no AppKit real fica no checklist manual.
+  - F-03 link: `confirmaLink` confere a geração depois de ler os links e de novo depois da pergunta; documento trocado = clique descartado. Teste `TestConfirmaLinkDescartaTrocaDeDocumento`; mutante sem a segunda checagem reprova.
+  - F-05 save: falha do fsync do diretório depois do rename devolve o `Result` com o SHA novo junto com `ErrSyncDiretorio`; o adaptador da UI guarda o SHA e só loga. Antes, todo save seguinte reprovava com `ErrDiskChanged`. Teste `TestSaveFalhaDoSyncDoDiretorioDevolveSHANovo`; mutante `return Result{}` reprova.
+  - F-08 URI: `URIAllowed` recusa acima de 2048 bytes. Teste 2048 aceita, 2049 recusa; mutante sem teto reprova.
+  - F-06/F-07 parcial: `ponte_impressao.m` ganhou `@autoreleasepool`, release da view e do `NSPrintInfo` copiado (o projeto compila sem ARC) e título nulo vira `@""`.
+- **Gates:** `make lint` 0, `make ci` 0, `make integration` 0, `go test -race` ui e store verdes.
+- **Em aberto (próximo lote):**
+  - F-01 (MEDIUM): `e.mu` fica presa durante todo o save (`travado(func(){ ed.Salvar(...) })`), então a janela congela; o gate de trava não vê porque não analisa closures nem funções livres.
+  - F-04 (MEDIUM): `OpenDocument` e `PageInfo` rodam sem o prazo de 5 s.
+  - F-06/F-07 resto: `ponte_aparencia.m` e `ponte_darwin.m` sem `@autoreleasepool` e sem checagem de nil em `stringWithUTF8String`.
+  - Segunda passada: F-11 sandbox com `(allow default)` e mach-lookup e signal abertos; F-12 reescrita aceita qualquer saída não vazia do worker; F-14 sem teto de tamanho do temporário em produção; F-17 texto de erro chega ao NSAlert sem `Sanitize`; F-15 ambiente inteiro vai ao worker; F-18 a F-21 menores; F-22 pin do wasm só checado com `-tags integration`.
+  - Ramo novo de `gravacao.go` (ErrSyncDiretorio) sem teste unitário.

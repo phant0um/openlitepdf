@@ -7,7 +7,7 @@ package macbridge
 
 // Protótipo do ponte_impressao.m. Só protótipo: este preâmbulo também vai para _cgo_export.h
 // (ver ponte_darwin.go), e uma definição aqui duplicaria o símbolo na ligação.
-int ponte_imprime(const char *titulo, const double *tamanhos, int n);
+int ponte_imprime(const char *titulo, const double *retangulos, int n, double larg, double alt);
 */
 import "C"
 
@@ -53,24 +53,29 @@ func Imprime(titulo string, paginas []Tamanho, desenha Desenho) error {
 	sessaoAtual.Store(s)
 	defer sessaoAtual.Store(nil)
 
-	// WHY malloc e não &paginas[0]: a ponte copia os tamanhos para o NSArray antes de voltar, mas
+	// WHY apilhar aqui e não na ponte: a conta do lugar de cada página é pura e testável em Go; o C
+	// só recebe os retângulos prontos e a folha, sem refazer a aritmética.
+	rets, folha := apilhaPaginas(paginas)
+	// WHY malloc e não &paginas[0]: a ponte copia os retângulos para o NSArray antes de voltar, mas
 	// o contrato do cgo proíbe C de guardar ponteiro do Go. Um buffer C liberado logo após a
 	// chamada deixa isso explícito, sem depender de como a cópia foi escrita.
 	n := len(paginas)
-	cbuf := (*C.double)(C.malloc(C.size_t(n) * 2 * C.size_t(unsafe.Sizeof(C.double(0)))))
+	cbuf := (*C.double)(C.malloc(C.size_t(n) * 4 * C.size_t(unsafe.Sizeof(C.double(0)))))
 	if cbuf == nil {
 		return ErrSemMemoria
 	}
-	fatias := unsafe.Slice(cbuf, 2*n)
-	for i, p := range paginas {
-		fatias[2*i] = C.double(p.W)
-		fatias[2*i+1] = C.double(p.H)
+	fatias := unsafe.Slice(cbuf, 4*n)
+	for i, r := range rets {
+		fatias[4*i] = C.double(r.X)
+		fatias[4*i+1] = C.double(r.Y)
+		fatias[4*i+2] = C.double(r.W)
+		fatias[4*i+3] = C.double(r.H)
 	}
 	ctitulo := C.CString(titulo)
 	defer C.free(unsafe.Pointer(ctitulo))
 	defer C.free(unsafe.Pointer(cbuf))
 
-	C.ponte_imprime(ctitulo, cbuf, C.int(n))
+	C.ponte_imprime(ctitulo, cbuf, C.int(n), C.double(folha.W), C.double(folha.H))
 	if s.falhou.Load() {
 		return ErrPaginaFalhou
 	}

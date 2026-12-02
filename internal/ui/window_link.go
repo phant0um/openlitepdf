@@ -14,6 +14,18 @@ import (
 // a porta, a regra de defesa em profundidade só seria verificável com o NSWorkspace de verdade.
 var abreURLFn = macbridge.AbreURL
 
+// perguntaFn é a porta da pergunta de link. Vira variável para o teste simular a troca de documento
+// enquanto a pessoa lê o aviso, sem abrir NSAlert.
+var perguntaFn = macbridge.Pergunta
+
+// geracaoMudou diz se o documento trocou desde o clique (gen). WHY um método com a trava: as leituras
+// do link rodam fora de e.mu, e o documento pode trocar em qualquer ponto entre o clique e a abertura.
+func (e *estado) geracaoMudou(gen uint64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.geracao != gen
+}
+
 // abreLinkURI reconfere a allowlist imediatamente antes de abrir (defesa em profundidade). A decisão
 // de clique já passou por ela, mas a abertura não confia numa chamada anterior: se alguém futuro
 // puser outro caminho até aqui, a URI ruim ainda é barrada. Devolve falso quando recusou.
@@ -41,6 +53,11 @@ func (e *estado) cliqueSelecao(a *arrasto, info engine.PageInfo, f edicao.Ferram
 		log.Printf("links da página %d: %v", a.pagina, err)
 		links = nil
 	}
+	// WHY descartar se o documento trocou durante a leitura: os links lidos são do arquivo antigo, e
+	// decidir um clique com eles aplicaria a decisão a outro PDF.
+	if e.geracaoMudou(gen) {
+		return
+	}
 	e.mu.Lock()
 	total := 0
 	if e.anota != nil {
@@ -57,12 +74,27 @@ func (e *estado) cliqueSelecao(a *arrasto, info engine.PageInfo, f edicao.Ferram
 	case linkRecusa:
 		macbridge.Pergunta(Texto("link_recusado"), Texto("link_recusado_ok"))
 	case linkConfirma:
-		// WHY a pergunta fora de e.mu: o NSAlert espera a pessoa e usa a main thread; segurar a trava
-		// aqui travaria o desenho. Só o índice 0 (Abrir) abre; Cancelar e sem resposta não abrem.
-		if macbridge.Pergunta(Texto("link_pergunta")+"\n\n"+d.exibido, Texto("link_abrir"), Texto("link_cancelar")) == 0 {
-			abreLinkURI(d.uri)
-		}
+		e.confirmaLink(gen, d.uri, d.exibido)
 	}
+}
+
+// confirmaLink pergunta antes de abrir um link externo e só abre se o documento do clique ainda é o
+// aberto. WHY a pergunta fora de e.mu: o NSAlert espera a pessoa e usa a main thread; segurar a trava
+// aqui travaria o desenho. Só o índice 0 (Abrir) abre; Cancelar e sem resposta não abrem.
+// WHY reconferir depois da pergunta: a pessoa pode ficar um tempo no aviso, e o documento pode trocar
+// nesse intervalo. Abrir a URI de um clique feito no arquivo anterior seria aplicar a decisão ao novo.
+func (e *estado) confirmaLink(gen uint64, uri, exibido string) {
+	if e.geracaoMudou(gen) {
+		return
+	}
+	if perguntaFn(Texto("link_pergunta")+"\n\n"+exibido, Texto("link_abrir"), Texto("link_cancelar")) != 0 {
+		return
+	}
+	if e.geracaoMudou(gen) {
+		log.Printf("link descartado: o documento trocou enquanto o aviso estava aberto")
+		return
+	}
+	abreLinkURI(uri)
 }
 
 // rolaParaPaginaDeLink rola até o topo da página de destino de um link interno. A geração confere se o
