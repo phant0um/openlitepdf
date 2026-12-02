@@ -21,6 +21,13 @@ import (
 //   - deny file-write*, sem exceção de caminho: o worker grava só no fd 5 herdado. Medido:
 //     a escrita pelo fd herdado passa (TestSandbox_Limpo), e criar arquivo por caminho é
 //     negado (TestSandbox_Escrita).
+//   - deny mach-lookup: o worker não fala com serviços do launchd (F-11). Sem allow, o teste de
+//     integração mostra o que o runtime precisa; cada serviço aceito entra abaixo com a medida.
+//   - deny signal + allow signal (target self): o worker não manda sinal a outro processo, nem
+//     ao pai. Medido: (deny signal (target others)) sozinho NÃO barrava o kill ao pai neste
+//     macOS (TestSandbox_SinalAoPaiNegado vermelho); o deny geral com exceção de self barra, e
+//     o runtime Go segue podendo sinalizar a si mesmo (testes de sandbox e supervisor verdes).
+//   - deny iokit-open: o worker não abre driver de hardware pelo IOKit.
 //   - deny process-fork e deny process-exec*: o worker não cria processo. Mas o próprio
 //     sandbox-exec faz exec do worker depois de aplicar o perfil; medido: com deny puro o
 //     exec falha com EPERM (exit 71). Por isso a regra de allow para SELF vem depois: no
@@ -37,6 +44,10 @@ import (
 const profileSBPL = `(version 1)
 (allow default)
 (deny network*)
+(deny mach-lookup)
+(deny signal)
+(allow signal (target self))
+(deny iokit-open)
 (deny file-write*)
 (deny process-fork)
 (deny process-exec*)

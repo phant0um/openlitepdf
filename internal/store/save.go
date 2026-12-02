@@ -34,6 +34,11 @@ type Saver struct {
 	// o save grava sempre. WHY nil existe: o store roda sem pdfium nos testes unitários e no
 	// caminho de quem não tem o motor; o CLI sempre passa um Inspector.
 	Inspect Inspector
+	// Verify confere o temporário com o PDFium antes do rename (F-12/F-13): as mesmas páginas e
+	// uma anotação a mais na página do pedido. Nil desliga a conferência; a produção sempre passa
+	// o mesmo pdfiumInspector. WHY campo separado de Inspect: a duplicata e a conferência pedem
+	// contagens diferentes, e os testes da duplicata usam um Inspect que não conta páginas.
+	Verify Inspector
 }
 
 // Result é o que sobra de um save bem-sucedido. SHA256 vira o openSHA do próximo save:
@@ -234,6 +239,16 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	}
 	if err = tmp.Close(); err != nil {
 		return Result{}, fmt.Errorf("fechar temporário: %w", err)
+	}
+	// Passo 11a. Conferência com o PDFium antes do rename, nos dois ramos (incremento e reescrita).
+	// WHY aqui e não no worker: o worker reprovar a si mesmo não prova nada; o que vale é um leitor
+	// independente abrir o arquivo que vai substituir o original. Sem o Verify (testes unitários
+	// sem motor) a conferência fica desligada; a produção sempre passa um.
+	// Erro aqui deixa o original intacto: o temporário sai pelo defer, porque published segue false.
+	if s.Verify != nil {
+		if err = verificaTemporario(ctx, s.Verify, orig, tmpPath, req); err != nil {
+			return Result{}, err
+		}
 	}
 	if err = os.Rename(tmpPath, canon); err != nil {
 		return Result{}, fmt.Errorf("publicar gravação: %w", err)

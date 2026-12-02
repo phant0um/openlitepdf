@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 )
 
@@ -145,7 +146,9 @@ func infoTexto(n int, items []engine.OutlineItem, anots *[]annotJSON) string {
 	if anots != nil {
 		fmt.Fprintf(&b, "anotações: %d\n", len(*anots))
 		for _, a := range *anots {
-			fmt.Fprintf(&b, "  página %d: %s\n", a.Page, a.Subtype)
+			// WHY SingleLine: o subtipo vem do PDF hostil; sem sanitizar, quebra de linha forjada
+			// monta linhas falsas no relatório (F-18).
+			fmt.Fprintf(&b, "  página %d: %s\n", a.Page, domain.Sanitize(a.Subtype, domain.SingleLine))
 		}
 	}
 	return b.String()
@@ -155,7 +158,9 @@ func infoTexto(n int, items []engine.OutlineItem, anots *[]annotJSON) string {
 // para a leitura humana não precisar contar colchetes.
 func sumarioTexto(b *strings.Builder, items []engine.OutlineItem, nivel int) {
 	for _, it := range items {
-		fmt.Fprintf(b, "%s%s (página %d)\n", strings.Repeat("  ", nivel), it.Title, it.Page)
+		// WHY SingleLine: título de bookmark vem do PDF hostil; MultiLine deixaria um \n forjado
+		// virar uma linha de sumário falsa (F-18).
+		fmt.Fprintf(b, "%s%s (página %d)\n", strings.Repeat("  ", nivel), domain.Sanitize(it.Title, domain.SingleLine), it.Page)
 		sumarioTexto(b, it.Children, nivel+1)
 	}
 }

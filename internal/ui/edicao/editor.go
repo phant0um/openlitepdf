@@ -3,6 +3,7 @@ package edicao
 import (
 	"context"
 	"errors"
+	"reflect"
 
 	"openlitepdf/internal/domain"
 )
@@ -69,8 +70,20 @@ const (
 	EscolhaCancelar
 )
 
+// ErrSalvandoEmAndamento é o erro de salvar de novo, ou de responder à pergunta de fechar com
+// Descartar, enquanto um Grava está rodando fora da trava. WHY erro e não fila: o save em curso já
+// tem a anotação da frente nas mãos; um segundo save gravaria a mesma coisa duas vezes.
+var ErrSalvandoEmAndamento = errors.New("há um salvamento em andamento")
+
+// ErrPendenciaMudou é o erro de registrar a resposta de um Grava quando a frente da pendência não é
+// mais a anotação que foi gravada. Não deveria acontecer: enquanto gravando, Desfaz e Refaz são
+// recusados e Adiciona só põe no fim. Existe para o bug aparecer alto em vez de gravar a errada.
+var ErrPendenciaMudou = errors.New("a pendência mudou durante o salvamento")
+
 // Editor guarda as anotações pendentes e a ferramenta ativa. Não é seguro para uso concorrente:
-// a janela chama tudo da goroutine da UI, como o Modelo.
+// a janela chama tudo sob e.mu. O Grava, que é I/O lento, roda FORA de e.mu; por isso o save é
+// partido em IniciaSalvar (sob a trava) e RegistraSalvar (sob a trava de novo), e o Editor marca
+// o meio do caminho com gravando.
 type Editor struct {
 	pilha      domain.EditStack
 	ferramenta Ferramenta
@@ -79,6 +92,11 @@ type Editor struct {
 	// confirmada vale só para a anotação de aguarda: foi confirmada com "Anotar mesmo assim" e o
 	// próximo Grava dela sai com AllowDuplicate. Zera depois de gravar ou cancelar.
 	confirmada bool
+	// gravando fica true entre IniciaSalvar e RegistraSalvar: a anotação da frente está com o Grava,
+	// fora da trava. Enquanto isso, Desfaz, Refaz, Descarta e um novo save são recusados, porque
+	// mexeriam na frente da fila que está sendo gravada. Adiciona é permitido: a anotação nova entra
+	// no fim e o mesmo laço de save a grava depois.
+	gravando bool
 }
 
 // NovoEditor devolve um editor sem pendências, com a seleção como ferramenta inicial.
@@ -123,51 +141,114 @@ func (e *Editor) Adiciona(a domain.Annotation, paginas int, media domain.Rect) e
 	return e.pilha.Push(a)
 }
 
-// Desfaz e Refaz trocam a última mudança de pendência, como na pilha de edição.
-func (e *Editor) Desfaz() bool { return e.pilha.Undo() }
+// Desfaz e Refaz trocam a última mudança de pendência, como na pilha de edição. Recusados enquanto
+// um Grava roda: a anotação da frente já saiu para o disco, e desfazer agora mexeria nela.
+func (e *Editor) Desfaz() bool {
+	if e.gravando {
+		return false
+	}
+	return e.pilha.Undo()
+}
 
-// Refaz desfaz o último Desfaz.
-func (e *Editor) Refaz() bool { return e.pilha.Redo() }
+// Refaz desfaz o último Desfaz. Recusado enquanto gravando, pelo mesmo motivo de Desfaz.
+func (e *Editor) Refaz() bool {
+	if e.gravando {
+		return false
+	}
+	return e.pilha.Redo()
+}
 
-// Salvar grava as pendências uma a uma, na ordem de criação. Para no primeiro erro (a anotação
-// volta a ser pendente e nenhuma parte do que falta é gravada) e na primeira duplicata (a anotação
-// fica pendente, esperando confirmação). Sem confirmação, a duplicata nunca sai com
-// AllowDuplicate: o save repetido ainda pergunta, não grava em silêncio.
+// IniciaSalvar é a primeira metade de um save: devolve o pedido da anotação da frente e marca
+// gravando. Quem chama grava o pedido FORA da trava e devolve a resposta a RegistraSalvar.
+// Sem pendência, o save termina aqui (Saved zera o ramo de refazer, AC9.1) e ok = false.
+// Segundo save enquanto o primeiro grava é recusado com ErrSalvandoEmAndamento.
+// WHY o pedido sai com AllowDuplicate só se a duplicata foi confirmada: sem confirmação o save
+// repetido ainda pergunta, não grava em silêncio.
+func (e *Editor) IniciaSalvar() (Pedido, bool, error) {
+	if e.gravando {
+		return Pedido{}, false, ErrSalvandoEmAndamento
+	}
+	a, ok := e.primeira()
+	if !ok {
+		// WHY Saved aqui: sem pendência sobrando, o save terminou e o ramo de refazer não tem
+		// mais anotação a que valer (AC9.1: salvar zera a pilha). Parar no meio (duplicata ou
+		// erro) não chega a este ponto, então o refazer continua valendo enquanto há pendência.
+		e.pilha.Saved()
+		return Pedido{}, false, nil
+	}
+	e.gravando = true
+	return Pedido{Anotacao: a, AllowDuplicate: e.confirmada && e.aguarda != nil}, true, nil
+}
+
+// RegistraSalvar é a segunda metade: recebe a resposta do Grava de p e a aplica. Devolve
+// duplicata = true quando o save deve parar e perguntar; a anotação fica pendente. Erro de Grava
+// também deixa a anotação pendente e nada mais muda. WHY conferir a frente: a anotação gravada tem
+// de ser a que ainda está na frente, senão Consumir tiraria a errada da pendência.
+func (e *Editor) RegistraSalvar(p Pedido, r Resposta, errGrava error) (duplicata bool, err error) {
+	e.gravando = false
+	if errGrava != nil {
+		return false, errGrava
+	}
+	a, ok := e.primeira()
+	if !ok || !reflect.DeepEqual(a, p.Anotacao) {
+		return false, ErrPendenciaMudou
+	}
+	if r.Duplicata {
+		e.aguarda = &a
+		return true, nil
+	}
+	e.pilha.Consumir()
+	e.aguarda = nil
+	e.confirmada = false
+	return false, nil
+}
+
+// Salvar grava as pendências uma a uma, na ordem de criação, sem soltar o Editor: é o caminho
+// inteiro de IniciaSalvar, Grava e RegistraSalvar seguido, para quem não tem trava. Para no primeiro
+// erro (a anotação volta a ser pendente e nenhuma parte do que falta é gravada) e na primeira
+// duplicata (a anotação fica pendente, esperando confirmação).
 func (e *Editor) Salvar(ctx context.Context, g Gravador) (Resultado, error) {
 	var res Resultado
 	for {
-		a, ok := e.primeira()
-		if !ok {
-			// WHY Saved aqui: sem pendência sobrando, o save terminou e o ramo de refazer não tem
-			// mais anotação a que valer (AC9.1: salvar zera a pilha). Parar no meio (duplicata ou
-			// erro) não chega a este ponto, então o refazer continua valendo enquanto há pendência.
-			e.pilha.Saved()
-			return res, nil
-		}
-		permitir := e.confirmada && e.aguarda != nil
-		r, err := g.Grava(ctx, Pedido{Anotacao: a, AllowDuplicate: permitir})
+		p, ok, err := e.IniciaSalvar()
 		if err != nil {
 			return res, err
 		}
-		if r.Duplicata {
-			e.aguarda = &a
+		if !ok {
+			return res, nil
+		}
+		r, errGrava := g.Grava(ctx, p)
+		dup, err := e.RegistraSalvar(p, r, errGrava)
+		if err != nil {
+			return res, err
+		}
+		if dup {
 			res.AguardaDuplicata = true
 			return res, nil
 		}
-		e.pilha.Consumir()
-		e.aguarda = nil
-		e.confirmada = false
 		res.Gravadas++
 	}
+}
+
+// Confirma responde "Anotar mesmo assim" sem gravar: marca a duplicata parada para sair com
+// AllowDuplicate no próximo IniciaSalvar. WHY separado: a janela confirma na trava e grava fora dela.
+func (e *Editor) Confirma() error {
+	if e.gravando {
+		return ErrSalvandoEmAndamento
+	}
+	if e.aguarda == nil {
+		return ErrSemDuplicataPendente
+	}
+	e.confirmada = true
+	return nil
 }
 
 // ConfirmaDuplicata responde "Anotar mesmo assim": a anotação parada grava com AllowDuplicate,
 // e o save segue com as próximas sem essa permissão. Sem duplicata pendente, é erro e nada é gravado.
 func (e *Editor) ConfirmaDuplicata(ctx context.Context, g Gravador) (Resultado, error) {
-	if e.aguarda == nil {
-		return Resultado{}, ErrSemDuplicataPendente
+	if err := e.Confirma(); err != nil {
+		return Resultado{}, err
 	}
-	e.confirmada = true
 	return e.Salvar(ctx, g)
 }
 
@@ -200,6 +281,11 @@ func (e *Editor) AoFechar() Decisao {
 // se tudo foi gravado: uma duplicata ou um erro mantém a janela aberta, para o usuário ver o aviso.
 // Descartar joga as pendências fora sem gravar. Cancelar não muda nada.
 func (e *Editor) Responde(ctx context.Context, g Gravador, esc Escolha) (fecha bool, err error) {
+	// WHY recusa Descartar durante um save: descartar zeraria a pendência que o Grava em curso ainda
+	// não registrou, e o RegistraSalvar falharia. Cancelar não mexe em nada, então passa.
+	if e.gravando && esc != EscolhaCancelar {
+		return false, ErrSalvandoEmAndamento
+	}
 	switch esc {
 	case EscolhaSalvar:
 		res, err := e.Salvar(ctx, g)

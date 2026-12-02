@@ -118,14 +118,24 @@ func (e *Engine) PageCount() (int, error) {
 	if err := e.ensure(context.Background()); err != nil {
 		return 0, err
 	}
-	res, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: e.doc})
+	// WHY o prazo aqui: contar páginas também chama o PDFium; sem prazo, um PDF hostil
+	// travaria a UI nesta chamada sem nenhum limite.
+	var n int
+	err := e.prazoCarga("contagem de páginas", func() error {
+		res, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: e.doc})
+		if err != nil {
+			return fmt.Errorf("contar páginas: %w", err)
+		}
+		n = res.PageCount
+		return nil
+	})
 	if err != nil {
-		return 0, fmt.Errorf("contar páginas: %w", err)
-	}
-	if err := domain.CheckPageCount(res.PageCount); err != nil {
 		return 0, err
 	}
-	return res.PageCount, nil
+	if err := domain.CheckPageCount(n); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // PageInfo devolve o MediaBox e a rotação da página, já normalizados pelo PDFium.
@@ -141,18 +151,59 @@ func (e *Engine) PageInfo(page int) (engine.PageInfo, error) {
 		return engine.PageInfo{}, fmt.Errorf("%w: página %d, documento tem %d", domain.ErrPageRange, page, n)
 	}
 	p := e.pageRef(page)
-	box, err := e.inst.FPDFPage_GetMediaBox(&requests.FPDFPage_GetMediaBox{Page: p})
+	// MediaBox e rotação numa só janela de prazo: as duas chamadas leem a mesma página e,
+	// separadas, cada uma ganharia um prazo novo e o total poderia passar do limite.
+	var info engine.PageInfo
+	err = e.prazoCarga("leitura da página", func() error {
+		box, err := e.inst.FPDFPage_GetMediaBox(&requests.FPDFPage_GetMediaBox{Page: p})
+		if err != nil {
+			return fmt.Errorf("MediaBox: %w", e.traduzCarga(err))
+		}
+		rot, err := e.inst.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: p})
+		if err != nil {
+			return fmt.Errorf("rotação: %w", e.traduzCarga(err))
+		}
+		info = engine.PageInfo{
+			MediaBox: domain.Rect{X0: float64(box.Left), Y0: float64(box.Bottom), X1: float64(box.Right), Y1: float64(box.Top)},
+			Rotation: rotationDegrees(rot.PageRotation),
+		}
+		return nil
+	})
 	if err != nil {
-		return engine.PageInfo{}, fmt.Errorf("MediaBox: %w", e.traduzCarga(err))
+		return engine.PageInfo{}, err
 	}
-	rot, err := e.inst.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: p})
-	if err != nil {
-		return engine.PageInfo{}, fmt.Errorf("rotação: %w", e.traduzCarga(err))
+	return info, nil
+}
+
+// prazoCarga roda fn sob o prazo de pageTimeout(), o mesmo de RenderPage. WHY: abrir o
+// documento, contar páginas e ler MediaBox também entram no PDFium; sem prazo, um PDF
+// hostil travaria a chamada. O estouro derruba a instância (instCancel) e vira
+// ErrRenderTimeout, o mesmo erro do render: para o chamador a falha é a mesma.
+func (e *Engine) prazoCarga(oque string, fn func() error) error {
+	d := pageTimeout()
+	estourou, err := rodaComPrazo(d, e.instCancel, fn)
+	if estourou {
+		return fmt.Errorf("%w: %s passou de %s", domain.ErrRenderTimeout, oque, d)
 	}
-	return engine.PageInfo{
-		MediaBox: domain.Rect{X0: float64(box.Left), Y0: float64(box.Bottom), X1: float64(box.Right), Y1: float64(box.Top)},
-		Rotation: rotationDegrees(rot.PageRotation),
-	}, nil
+	return err
+}
+
+// rodaComPrazo separa o cálculo do prazo do Engine para o teste unitário provar o
+// mecanismo sem subir o motor. HOW: AfterFunc chama cancelInst quando o prazo vence; o
+// estouro só conta se fn também falhou, porque um sucesso que chegou no fim do prazo
+// não pode ser recusado. cancelInst nil vira no-op para o AfterFunc não entrar em pânico.
+func rodaComPrazo(d time.Duration, cancelInst context.CancelFunc, fn func() error) (bool, error) {
+	if cancelInst == nil {
+		cancelInst = func() {}
+	}
+	rctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	stop := context.AfterFunc(rctx, cancelInst)
+	err := fn()
+	// stop antes de ler rctx.Err, pela mesma ordem do RenderPage: o Err reflete o que
+	// aconteceu durante fn e não o cancel(), que roda logo abaixo pelo defer.
+	stop()
+	return err != nil && rctx.Err() != nil, err
 }
 
 // RenderPage renderiza a página 1-based em pixels exatos. Ordem das checagens: ctx,
@@ -452,12 +503,14 @@ func (e *Engine) closeDoc() {
 // openDoc abre a partir dos bytes em memória. WHY File e não FileReader: o FileReader
 // depende do leitor original, e é exatamente o que AC4.14 proíbe.
 func (e *Engine) openDoc() error {
-	res, err := e.inst.OpenDocument(&requests.OpenDocument{File: &e.data})
-	if err != nil {
-		return fmt.Errorf("abrir documento: %w", e.traduzCarga(err))
-	}
-	e.doc = res.Document
-	return nil
+	return e.prazoCarga("abertura do documento", func() error {
+		res, err := e.inst.OpenDocument(&requests.OpenDocument{File: &e.data})
+		if err != nil {
+			return fmt.Errorf("abrir documento: %w", e.traduzCarga(err))
+		}
+		e.doc = res.Document
+		return nil
+	})
 }
 
 // classificaCarga põe domain.ErrMalformed sobre os erros de formato que o PDFium devolve ao carregar

@@ -26,3 +26,7 @@ func rssCap() int64                { return rssCapHook() }
 func workerTimeout() time.Duration { return workerTimeoutHook() }
 func killAfterBytes() int64        { return killAfterBytesHook() }
 func onSpawn(pgid int)             { onSpawnHook(pgid) }
+
+// prefixoEnvDeTeste deixa passar as variáveis OLP_TEST_* dos ganchos do worker
+// (internal/worker/testhook_integration.go). Só existe sob a tag integration.
+func prefixoEnvDeTeste() string { return "OLP_TEST_" }

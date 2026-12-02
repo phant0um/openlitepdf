@@ -603,9 +603,27 @@ func (e *estado) defineErro(err error) {
 func textoErro(err error) string {
 	var ue domain.UserError
 	if errors.As(err, &ue) && ue.Cause != "" && ue.Next != "" {
-		return ue.Cause + " " + ue.Next
+		// WHY sanitizar aqui: a causa leva caminho de arquivo, e um nome com U+202E ou quebra
+		// de linha mudaria a ordem visual ou criaria linhas extras no NSAlert (F-17). Cada
+		// parte passa pelo SingleLine antes de juntar, para o espaço do meio não se perder.
+		return limitaErro(domain.Sanitize(ue.Cause, domain.SingleLine) + " " + domain.Sanitize(ue.Next, domain.SingleLine))
 	}
-	return Texto("erro_causa_padrao") + " " + Texto("erro_proximo_passo")
+	return limitaErro(Texto("erro_causa_padrao") + " " + Texto("erro_proximo_passo"))
+}
+
+// limiteTextoErro é o teto de runes da mensagem de erro. WHY teto: caminho de arquivo longo
+// empurra o próximo passo para fora da janela do alerta; 300 cabe no NSAlert sem cortar a
+// frase de ação.
+const limiteTextoErro = 300
+
+// limitaErro corta a mensagem em limiteTextoErro runes, terminando em reticências. WHY
+// runes e não bytes: cortar no meio de um caractere UTF-8 deixaria byte inválido na tela.
+func limitaErro(s string) string {
+	rs := []rune(s)
+	if len(rs) <= limiteTextoErro {
+		return s
+	}
+	return string(rs[:limiteTextoErro-1]) + "…"
 }
 
 // Texto devolve o texto do catálogo para o ID. ID desconhecido devolve o próprio ID: é

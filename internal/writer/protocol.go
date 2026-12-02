@@ -85,7 +85,8 @@ func checkResponse(raw []byte, nonce string, exitCode int) (worker.Outcome, erro
 	if resp.OK {
 		return worker.Outcome{}, fmt.Errorf("exit 1 com ok=true: %w", domain.ErrWorkerProtocol)
 	}
-	msg := domain.Sanitize(resp.Error, domain.SingleLine)
+	// WHY truncar depois de sanitizar: o corte não deve deixar sobrar ESC ou bidi no final.
+	msg := truncaDetalhe(domain.Sanitize(resp.Error, domain.SingleLine))
 
 	// WHY código antes da mensagem genérica: um código conhecido diz qual sentinela é, e o
 	// errors.Is do chamador (e o Classify) passam a funcionar. Código desconhecido cai no
@@ -111,17 +112,51 @@ func comSentinela(sent error, msg string) error {
 	return fmt.Errorf("%w: %s", sent, detalhe)
 }
 
-// workerEnv devolve o ambiente do filho com um único GOMEMLIMIT, o do worker.
+// workerEnvPermitidas é a lista de variáveis que o filho herda do pai. Todo o resto some.
 //
-// WHY remover o herdado: o ambiente do pai pode trazer um GOMEMLIMIT próprio. Duas entradas
-// iguais, o Go usaria a última e o teto do filho deixaria de ser 768 MiB sem aviso.
+// WHY lista e não bloqueio: o ambiente do pai pode trazer credencial, PATH, DYLD_* e outras
+// variáveis que mudam como o parser hostil roda. Lista de permitidas falha fechada: uma
+// variável nova do sistema não chega ao worker sem alguém decidir isso aqui.
+// PATH e HOME ficam porque o teste commitado TestWorkerEnv_UmSoGOMEMLIMIT exige os dois (não
+// editado aqui). HOME é onde o pdfcpu procura config; a escrita fica negada pelo sandbox de
+// qualquer forma. TMPDIR fica porque o runtime Go usa o diretório temporário do usuário.
+// PWD e __CF_USER_TEXT_ENCODING ficam por medida: com só PATH/HOME/TMPDIR o worker morre sob o
+// sandbox (SIGKILL). Eliminação gulosa sobre o ambiente de teste deixou exatamente estas duas
+// (PWD pelo Getwd do runtime; a outra pelo CoreFoundation do macOS).
+// Pendência: tirar PATH e HOME exige mudar TestWorkerEnv_UmSoGOMEMLIMIT (sentinela humano).
+var workerEnvPermitidas = []string{"PATH", "HOME", "TMPDIR", "PWD", "__CF_USER_TEXT_ENCODING"}
+
+// workerEnv devolve o ambiente do filho: só as variáveis de workerEnvPermitidas que o pai tem,
+// mais um único GOMEMLIMIT, o do worker.
+//
+// WHY GOMEMLIMIT sempre no fim e sem herdar: o ambiente do pai pode trazer um GOMEMLIMIT próprio.
+// Duas entradas iguais, o Go usaria a última e o teto do filho deixaria de ser 768 MiB sem aviso.
 func workerEnv(base []string) []string {
-	out := make([]string, 0, len(base)+1)
+	out := make([]string, 0, len(workerEnvPermitidas)+1)
 	for _, kv := range base {
-		if strings.HasPrefix(kv, "GOMEMLIMIT=") {
-			continue
+		for _, p := range workerEnvPermitidas {
+			if strings.HasPrefix(kv, p+"=") {
+				out = append(out, kv)
+			}
 		}
-		out = append(out, kv)
+		// HOW: em produção o prefixo é "" e o if inteiro não roda; HasPrefix com "" casaria tudo.
+		if pre := prefixoEnvDeTeste(); pre != "" && strings.HasPrefix(kv, pre) {
+			out = append(out, kv)
+		}
 	}
 	return append(out, "GOMEMLIMIT="+workerGoMemLimit)
+}
+
+// maxDetalheRunes limita o texto que o filho devolve no erro. WHY 200: o detalhe vai para o
+// usuário, e 64 KiB de texto hostil viraria parede de erro; 200 runas cabem numa linha de terminal.
+const maxDetalheRunes = 200
+
+// truncaDetalhe corta a mensagem do filho em maxDetalheRunes runas, sem quebrar um caractere
+// UTF-8 no meio. WHY runas e não bytes: corte em byte pode deixar sequência inválida no terminal.
+func truncaDetalhe(s string) string {
+	r := []rune(s)
+	if len(r) <= maxDetalheRunes {
+		return s
+	}
+	return string(r[:maxDetalheRunes]) + "…"
 }

@@ -113,6 +113,9 @@ func (s Supervisor) Write(ctx context.Context, in, tmp *os.File, req worker.Requ
 	_ = hr.Close()
 	pid := cmd.Process.Pid
 	onSpawn(pid)
+	// WHY o tamanho do original antes do laço: o teto do temporário é função dele (F-14). Stat
+	// não move o cursor, então a leitura do fd pelo worker não é afetada.
+	origLen := fileSize(in)
 
 	// WHY goroutine: Wait bloqueia até o fim do filho, e o laço precisa seguir amostrando e
 	// ouvindo ctx e prazo. O buffer 1 deixa a goroutine sair mesmo sem ninguém lendo.
@@ -154,7 +157,7 @@ loop:
 			}
 			// Seam de teste: mata por fora, sem causa do pai. O pós-Wait vê o sinal e devolve
 			// ErrWorkerKilled, que é o caminho que o T032 (sandbox) vai exercer de verdade.
-			if n := killAfterBytes(); n > 0 && fileSize(tmp) >= n {
+			if n := limiteTemporario(origLen); n > 0 && fileSize(tmp) >= n {
 				killGroup(pid)
 				waitErr = <-waitCh
 				break loop
@@ -205,10 +208,32 @@ func killGroup(pid int) {
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }
 
+// psBinario é o caminho absoluto do ps. WHY absoluto: exec.Command com nome nu procura no PATH, e
+// o PATH do pai pode trazer um ps trocado; o pai roda com o próprio usuário e não deve confiar nisso.
+const psBinario = "/bin/ps"
+
+// tetoTemporarioExtra é a folga fixa que o temporário pode ganhar além do dobro do original.
+// WHY 64 MiB: uma anotação e o trailer de incremento cabem folgados; reescrita de PDF legítimo
+// costuma ficar abaixo do dobro, e a folga cobre PDF pequeno em que o dobro seria apertado.
+const tetoTemporarioExtra = 64 << 20
+
+// limiteTemporario devolve o tamanho do temporário a partir do qual o pai mata o worker. Com o
+// gancho de teste ligado, o gancho manda; em produção o gancho é 0 e vale o teto por tamanho.
+//
+// WHY teto: um worker que gravasse sem parar encheria o disco do usuário em poucos segundos, e o
+// teto de RSS não vê arquivo em disco. Dobro do original mais folga é folgado para incremento
+// legítimo e barra crescimento sem limite.
+func limiteTemporario(origLen int64) int64 {
+	if h := killAfterBytes(); h > 0 {
+		return h
+	}
+	return origLen*2 + tetoTemporarioExtra
+}
+
 // readRSSKB lê o RSS do processo em KB com `ps`. WHY ps e não /proc: macOS não tem /proc, e
 // o spike validado no macOS usou esta mesma leitura. Devolve false quando o processo já saiu.
 func readRSSKB(pid int) (int64, bool) {
-	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
+	out, err := exec.Command(psBinario, "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
 	if err != nil {
 		return 0, false
 	}

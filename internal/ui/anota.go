@@ -95,21 +95,39 @@ func (a *anotacao) aplicaEdicao(act domain.Action) bool {
 // WHY o loop aqui e não no editor: o editor só decide duplicata; quem pergunta é a tela.
 //
 // travado roda um trecho com a trava da janela (e.mu). HOW: só as chamadas ao editor ficam dentro
-// da trava; escolhe roda FORA dela. WHY: a pergunta é um NSAlert com dispatch_sync para a main
-// thread. Se a trava ficasse presa durante a pergunta, a main thread, parada num frame do Gio que
-// pede e.mu no layout, nunca rodaria o alerta, e o alerta nunca soltaria a trava: deadlock.
+// da trava; escolhe e o Grava rodam FORA dela. WHY: a pergunta é um NSAlert com dispatch_sync para
+// a main thread. Se a trava ficasse presa durante a pergunta, a main thread, parada num frame do Gio
+// que pede e.mu no layout, nunca rodaria o alerta, e o alerta nunca soltaria a trava: deadlock.
+// WHY o Grava fora também: cada anotação é um round-trip ao worker (até 30 s). Com a trava presa, o
+// laço de quadros e o menu esperariam o disco inteiro. O save é partido em IniciaSalvar (trava),
+// Grava (sem trava) e RegistraSalvar (trava de novo), uma anotação por vez.
 func salvaComConfirmacao(ctx context.Context, ed *edicao.Editor, g edicao.Gravador, escolhe func() int, travado func(func())) error {
-	var res edicao.Resultado
 	var err error
-	travado(func() { res, err = ed.Salvar(ctx, g) })
-	for err == nil && res.AguardaDuplicata {
+	for {
+		var p edicao.Pedido
+		var ok bool
+		travado(func() { p, ok, err = ed.IniciaSalvar() })
+		if err != nil || !ok {
+			return err
+		}
+		r, errGrava := g.Grava(ctx, p)
+		var dup bool
+		travado(func() { dup, err = ed.RegistraSalvar(p, r, errGrava) })
+		if err != nil {
+			return err
+		}
+		if !dup {
+			continue
+		}
 		if escolhe() != 0 {
 			travado(ed.CancelaDuplicata)
 			return nil
 		}
-		travado(func() { res, err = ed.ConfirmaDuplicata(ctx, g) })
+		travado(func() { err = ed.Confirma() })
+		if err != nil {
+			return err
+		}
 	}
-	return err
 }
 
 // perguntaDuplicata mostra o aviso de duplicata (AC4.15) e devolve a escolha do usuário.
@@ -400,17 +418,33 @@ func (e *estado) salvaPendentes() {
 // segundo valor além do erro: com a duplicata cancelada o save volta sem erro, mas a anotação parada
 // segue pendente. Quem imprime precisa saber se o arquivo ficou igual à tela, não só se houve erro.
 // Roda sem e.mu: as perguntas e o save não podem estar sob a trava (ver salvaComConfirmacao).
+// WHY checar geração no fim: o Grava pode demorar, e a pessoa pode abrir outro PDF nesse meio-tempo
+// (abertura sobe geracao e troca e.anota). O save continua gravando no arquivo de a, mas o estado
+// da janela é do documento novo: não se sincroniza a marca de não salvo nem se conta como limpo.
 func (e *estado) gravaPendentes(a *anotacao) (bool, error) {
+	return e.gravaPendentesCom(a, a.grav)
+}
+
+// gravaPendentesCom é gravaPendentes com o gravador por parâmetro. WHY: o teste injeta um stub que
+// troca o documento no meio do Grava; em produção o gravador é sempre a.grav.
+func (e *estado) gravaPendentesCom(a *anotacao, g edicao.Gravador) (bool, error) {
 	travado := func(f func()) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		f()
 	}
-	err := salvaComConfirmacao(context.Background(), a.ed, a.grav, perguntaDuplicata, travado)
-	travado(e.sincronizaEditadoLocked)
-	var limpo bool
-	travado(func() { limpo = !a.ed.Editado() })
-	return err == nil && limpo, err
+	var gen uint64
+	travado(func() { gen = e.geracao })
+	err := salvaComConfirmacao(context.Background(), a.ed, g, perguntaDuplicata, travado)
+	var atual, limpo bool
+	travado(func() {
+		atual = e.geracao == gen && e.anota == a
+		if atual {
+			e.sincronizaEditadoLocked()
+			limpo = !a.ed.Editado()
+		}
+	})
+	return atual && err == nil && limpo, err
 }
 
 // confirmaTroca roda antes de abrir outro PDF. Devolve falso quando a pessoa cancelou, ou quando o

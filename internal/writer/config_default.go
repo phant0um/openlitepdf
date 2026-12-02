@@ -24,10 +24,16 @@ func workerTimeout() time.Duration {
 	return domain.WorkerTimeout
 }
 
-// killAfterBytes devolve 0: o kill por tamanho do temporário fica desligado em produção.
+// killAfterBytes devolve 0: o gancho de teste fica desligado em produção. O teto real do
+// temporário vem de limiteTemporario (writer.go), que usa o tamanho do original.
 func killAfterBytes() int64 {
 	return 0
 }
+
+// prefixoEnvDeTeste devolve "": em produção nenhuma variável além de workerEnvPermitidas chega
+// ao worker. WHY seam: os ganchos de integração do worker leem OLP_TEST_*, e sem este seam a
+// allowlist de env (F-15) os apagaria e os testes de sandbox ficariam verdes sem testar nada.
+func prefixoEnvDeTeste() string { return "" }
 
 // onSpawn é no-op em produção. Existe para o teste de cancelamento ler o pgid do filho.
 func onSpawn(pgid int) {}

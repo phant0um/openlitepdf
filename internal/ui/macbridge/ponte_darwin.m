@@ -1,6 +1,9 @@
 // Implementação AppKit da ponte. O cgo compila este arquivo junto com ponte_darwin.go.
 // WHY um .m separado: o AppKit é Objective-C; o Go só enxerga C, então as funções abaixo são
 // a fronteira. Tudo que mexe na janela ou no menu roda na main thread.
+// WHY MRC: o projeto compila sem ARC (cgo, sem -fobjc-arc). Por isso cada alloc tem um release
+// explícito ou um motivo escrito para não ter, e cada função chamada pelo Go abre o próprio
+// @autoreleasepool: a goroutine do Go não tem pool, e o autorelease cairia num pool nunca drenado.
 
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
@@ -23,6 +26,17 @@ static void gioNaMain(void (^bloco)(void)) {
 		return;
 	}
 	dispatch_async(dispatch_get_main_queue(), bloco);
+}
+
+// gioTexto converte C em NSString sem devolver nil. WHY: stringWithUTF8String devolve nil para
+// NULL e para UTF-8 inválido, e um nil passado a setTitle:/addItem: derruba a chamada no meio do
+// menu. Texto vazio é o fallback: o item aparece sem nome em vez de sumir a janela inteira.
+static NSString *gioTexto(const char *c) {
+	if (c == NULL) {
+		return @"";
+	}
+	NSString *s = [NSString stringWithUTF8String:c];
+	return s != nil ? s : @"";
 }
 
 // Alvo único dos itens de ação. WHY um alvo só: o NSMenuItem guarda o Action do domínio em
@@ -77,73 +91,93 @@ static BOOL gioDragSolta(id self, SEL _cmd, id<NSDraggingInfo> info) {
 // implementação que o Gio usa, e a janela quebraria em silêncio se o Gio mudasse.
 // WHY no nível da classe: há uma janela só; registrar por instância daria o mesmo resultado.
 void ponte_drop_registra(uintptr_t view) {
-	NSView *v = (NSView *)(void *)view;
-	gioNaMain(^{
-		Class cls = object_getClass(v);
-		class_addMethod(cls, @selector(draggingEntered:), (IMP)gioDragEntra, "Q@:@");
-		class_addMethod(cls, @selector(draggingUpdated:), (IMP)gioDragEntra, "Q@:@");
-		class_addMethod(cls, @selector(performDragOperation:), (IMP)gioDragSolta, "B@:@");
-		[v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
-	});
+	@autoreleasepool {
+		NSView *v = (NSView *)(void *)view;
+		gioNaMain(^{
+			Class cls = object_getClass(v);
+			class_addMethod(cls, @selector(draggingEntered:), (IMP)gioDragEntra, "Q@:@");
+			class_addMethod(cls, @selector(draggingUpdated:), (IMP)gioDragEntra, "Q@:@");
+			class_addMethod(cls, @selector(performDragOperation:), (IMP)gioDragSolta, "B@:@");
+			[v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+		});
+	}
 }
 
 // ponte_menu_comeca cria a raiz nova. WHY raiz nova: o Gio já põe um menu mínimo no launch
 // (os_macos.m:444-458); a nossa substitui por inteiro, e o Go repõe Ocultar e Sair.
+// WHY sem release em gioMenuRaiz e gioAlvo: são singletons do processo. A barra do app e os
+// itens de ação os retêm pelo tempo de vida do app, e o ponteiro estático precisa continuar
+// válido para ponte_menu_item e ponte_menu_termina.
 void ponte_menu_comeca(void) {
-	gioNaMain(^{
-		gioMenuRaiz = [[NSMenu alloc] init];
-		gioAlvo = [[GioPonteAlvo alloc] init];
-	});
+	@autoreleasepool {
+		gioNaMain(^{
+			gioMenuRaiz = [[NSMenu alloc] init];
+			gioAlvo = [[GioPonteAlvo alloc] init];
+		});
+	}
 }
 
-// ponte_menu_titulo abre um menu da barra. WHY sem release: a barra mantém o menu vivo pelo
-// tempo do app; liberar aqui deixaria um menu sem dono.
+// ponte_menu_titulo abre um menu da barra. WHY os releases: addItem e setSubmenu retêm o que
+// recebem, então o +1 do alloc é nosso e sai aqui. Sem o release, o topo e o submenu vazariam
+// a cada título. gioMenuAtual continua válido porque o topo o retém, e o topo fica na raiz.
 void ponte_menu_titulo(const char *titulo) {
-	NSString *t = [NSString stringWithUTF8String:titulo];
-	gioNaMain(^{
-		NSMenuItem *topo = [[NSMenuItem alloc] initWithTitle:t action:nil keyEquivalent:@""];
-		gioMenuAtual = [[NSMenu alloc] initWithTitle:t];
-		[topo setSubmenu:gioMenuAtual];
-		[gioMenuRaiz addItem:topo];
-	});
+	@autoreleasepool {
+		NSString *t = gioTexto(titulo);
+		gioNaMain(^{
+			NSMenuItem *topo = [[NSMenuItem alloc] initWithTitle:t action:nil keyEquivalent:@""];
+			gioMenuAtual = [[NSMenu alloc] initWithTitle:t];
+			[topo setSubmenu:gioMenuAtual];
+			[gioMenuRaiz addItem:topo];
+			[gioMenuAtual release];
+			[topo release];
+		});
+	}
 }
 
 // ponte_menu_item adiciona um item ao menu aberto. Ação do domínio (acao > 0) vai para o
 // alvo do Go; item do sistema (acao == 0) usa o seletor do AppKit pela cadeia de respondedores.
+// WHY release do item: addItem retém o item; o +1 do alloc é nosso e sai depois do addItem.
 void ponte_menu_item(const char *titulo, const char *atalho, int mods, int acao, const char *sel) {
-	NSString *t = [NSString stringWithUTF8String:titulo];
-	NSString *k = [NSString stringWithUTF8String:atalho];
-	NSString *s = [NSString stringWithUTF8String:sel];
-	gioNaMain(^{
-		SEL acaoSel = acao ? @selector(disparaAcao:) : NSSelectorFromString(s);
-		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:t action:acaoSel keyEquivalent:k];
-		[item setKeyEquivalentModifierMask:(NSEventModifierFlags)mods];
-		// pedeSair: só o nosso alvo responde; pela cadeia de respondedores o item ficaria cinza.
-		if (acaoSel == @selector(pedeSair:)) {
-			[item setTarget:gioAlvo];
-		}
-		if (acao) {
-			[item setTarget:gioAlvo];
-			[item setRepresentedObject:@(acao)];
-		}
-		[gioMenuAtual addItem:item];
-	});
+	@autoreleasepool {
+		NSString *t = gioTexto(titulo);
+		NSString *k = gioTexto(atalho);
+		NSString *s = gioTexto(sel);
+		gioNaMain(^{
+			SEL acaoSel = acao ? @selector(disparaAcao:) : NSSelectorFromString(s);
+			NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:t action:acaoSel keyEquivalent:k];
+			[item setKeyEquivalentModifierMask:(NSEventModifierFlags)mods];
+			// pedeSair: só o nosso alvo responde; pela cadeia de respondedores o item ficaria cinza.
+			if (acaoSel == @selector(pedeSair:)) {
+				[item setTarget:gioAlvo];
+			}
+			if (acao) {
+				[item setTarget:gioAlvo];
+				[item setRepresentedObject:@(acao)];
+			}
+			[gioMenuAtual addItem:item];
+			[item release];
+		});
+	}
 }
 
 // ponte_menu_termina instala a raiz como barra do app. Só aqui o menu aparece na tela.
 void ponte_menu_termina(void) {
-	gioNaMain(^{
-		[NSApp setMainMenu:gioMenuRaiz];
-	});
+	@autoreleasepool {
+		gioNaMain(^{
+			[NSApp setMainMenu:gioMenuRaiz];
+		});
+	}
 }
 
 // ponte_janela_edita põe ou tira a bolinha de não salvo no título da janela da view.
 // WHY o setDocumentEdited: é o indicador nativo do macOS; o app não desenha um próprio.
 void ponte_janela_edita(uintptr_t view, int editado) {
-	NSView *v = (NSView *)(void *)view;
-	gioNaMain(^{
-		[[v window] setDocumentEdited:(editado != 0)];
-	});
+	@autoreleasepool {
+		NSView *v = (NSView *)(void *)view;
+		gioNaMain(^{
+			[[v window] setDocumentEdited:(editado != 0)];
+		});
+	}
 }
 
 // ponte_pergunta mostra um NSAlert com a mensagem e até três botões, e devolve o índice do botão
@@ -152,31 +186,37 @@ void ponte_janela_edita(uintptr_t view, int editado) {
 // WHY runModal e não sheet: a pergunta bloqueia uma decisão de salvar ou fechar, e um sheet
 // exigiria a view e um retorno assíncrono que o fluxo de fechar não tem como esperar.
 // WHY dispatch_sync: o NSAlert só pode rodar na main thread; a chamada vem da goroutine do Go.
+// WHY release do alerta: alloc sem release vazava um NSAlert a cada pergunta; o runModal não
+// devolve posse, então o alerta é nosso do alloc ao fim do bloco.
 long ponte_pergunta(const char *texto, const char *b1, const char *b2, const char *b3) {
-	NSString *t = [NSString stringWithUTF8String:texto];
-	NSString *s1 = b1 ? [NSString stringWithUTF8String:b1] : nil;
-	NSString *s2 = b2 ? [NSString stringWithUTF8String:b2] : nil;
-	NSString *s3 = b3 ? [NSString stringWithUTF8String:b3] : nil;
-	__block NSModalResponse resposta = -1;
-	void (^mostra)(void) = ^{
-		NSAlert *alerta = [[NSAlert alloc] init];
-		[alerta setMessageText:t];
-		if (s1) [alerta addButtonWithTitle:s1];
-		if (s2) [alerta addButtonWithTitle:s2];
-		if (s3) [alerta addButtonWithTitle:s3];
-		resposta = [alerta runModal];
-	};
-	if ([NSThread isMainThread]) {
-		mostra();
-	} else {
-		dispatch_sync(dispatch_get_main_queue(), mostra);
+	long saida = -1;
+	@autoreleasepool {
+		NSString *t = gioTexto(texto);
+		NSString *s1 = b1 ? gioTexto(b1) : nil;
+		NSString *s2 = b2 ? gioTexto(b2) : nil;
+		NSString *s3 = b3 ? gioTexto(b3) : nil;
+		__block NSModalResponse resposta = -1;
+		void (^mostra)(void) = ^{
+			NSAlert *alerta = [[NSAlert alloc] init];
+			[alerta setMessageText:t];
+			if (s1) [alerta addButtonWithTitle:s1];
+			if (s2) [alerta addButtonWithTitle:s2];
+			if (s3) [alerta addButtonWithTitle:s3];
+			resposta = [alerta runModal];
+			[alerta release];
+		};
+		if ([NSThread isMainThread]) {
+			mostra();
+		} else {
+			dispatch_sync(dispatch_get_main_queue(), mostra);
+		}
+		// WHY 1000: NSAlertFirstButtonReturn é 1000 e os seguintes sobem de um em um. Qualquer outro
+		// valor (alerta fechado por código) vira -1, para o Go tratar como "sem resposta".
+		if (resposta >= NSAlertFirstButtonReturn && resposta <= NSAlertFirstButtonReturn + 2) {
+			saida = resposta - NSAlertFirstButtonReturn;
+		}
 	}
-	// WHY 1000: NSAlertFirstButtonReturn é 1000 e os seguintes sobem de um em um. Qualquer outro
-	// valor (alerta fechado por código) vira -1, para o Go tratar como "sem resposta".
-	if (resposta < NSAlertFirstButtonReturn || resposta > NSAlertFirstButtonReturn + 2) {
-		return -1;
-	}
-	return resposta - NSAlertFirstButtonReturn;
+	return saida;
 }
 
 // Alvo do botão vermelho depois da interceptação. WHY classe própria e não o GioAppDelegate: o
@@ -199,96 +239,131 @@ static GioFechaAlvo *gioFechaAlvoUnico;
 // nosso, o clique vira um pedido ao Go, que decide (pergunta ou fecha) e chama ponte_fecha_janela.
 // WHY alvo estático: há uma janela só, e o alvo precisa viver enquanto o botão existir.
 void ponte_fecha_intercepta(uintptr_t view) {
-	NSView *v = (NSView *)(void *)view;
-	gioNaMain(^{
-		NSButton *botao = [[v window] standardWindowButton:NSWindowCloseButton];
-		if (botao == nil) {
-			return;
-		}
-		if (gioFechaAlvoUnico == nil) {
-			gioFechaAlvoUnico = [[GioFechaAlvo alloc] init];
-		}
-		[botao setTarget:gioFechaAlvoUnico];
-		[botao setAction:@selector(pedeFechar:)];
-	});
+	@autoreleasepool {
+		NSView *v = (NSView *)(void *)view;
+		gioNaMain(^{
+			NSButton *botao = [[v window] standardWindowButton:NSWindowCloseButton];
+			if (botao == nil) {
+				return;
+			}
+			if (gioFechaAlvoUnico == nil) {
+				gioFechaAlvoUnico = [[GioFechaAlvo alloc] init];
+			}
+			[botao setTarget:gioFechaAlvoUnico];
+			[botao setAction:@selector(pedeFechar:)];
+		});
+	}
 }
 
 // ponte_sai encerra o app depois que o Go decidiu que pode (sem pendência, salvo ou descartado).
 void ponte_sai(void) {
-	gioNaMain(^{
-		[NSApp terminate:nil];
-	});
+	@autoreleasepool {
+		gioNaMain(^{
+			[NSApp terminate:nil];
+		});
+	}
 }
 
 // ponte_abre_url abre a URL no app padrão do esquema. WHY NSWorkspace e não NSTask/open: o
 // NSWorkspace é a API do próprio AppKit para isso, respeita o navegador escolhido pela pessoa e
-// não passa a URL por um shell. WHY gioNaMain: o NSWorkspace é chamado na main thread, como o resto
-// da ponte. A string é copiada para NSString aqui, antes do bloco, para não depender do ponteiro C.
-void ponte_abre_url(const char *url) {
-	NSString *s = [NSString stringWithUTF8String:url];
-	gioNaMain(^{
+// não passa a URL por um shell. WHY o NSURL é montado aqui, na thread do Go, e não no bloco: a
+// validação precisa devolver falha ao chamador, e o bloco roda depois, de forma assíncrona.
+// URLWithString não exige a main thread, então montar antes é seguro. Devolve 1 se abriu o
+// caminho, 0 se a string não é uma URL válida (nil), para o Go não contar sucesso à toa.
+int ponte_abre_url(const char *url) {
+	int ok = 0;
+	@autoreleasepool {
+		NSString *s = gioTexto(url);
 		NSURL *u = [NSURL URLWithString:s];
 		if (u != nil) {
-			[[NSWorkspace sharedWorkspace] openURL:u];
+			ok = 1;
+			gioNaMain(^{
+				[[NSWorkspace sharedWorkspace] openURL:u];
+			});
 		}
-	});
+	}
+	return ok;
 }
 
 // ponte_fecha_janela fecha a janela de verdade. WHY [window close] e não performClose: o botão
 // vermelho já foi trocado para nosso alvo, e performClose passaria pelo botão de novo, abrindo a
 // pergunta outra vez num laço. close fecha sem essa volta.
 void ponte_fecha_janela(uintptr_t view) {
-	NSView *v = (NSView *)(void *)view;
-	gioNaMain(^{
-		[[v window] close];
-	});
+	@autoreleasepool {
+		NSView *v = (NSView *)(void *)view;
+		gioNaMain(^{
+			[[v window] close];
+		});
+	}
 }
 
 // ponte_pede_texto mostra um NSAlert com um campo de texto e devolve o texto digitado, em uma
 // cópia que o Go libera, ou NULL quando o usuário cancelou. Chamada síncrona, como ponte_pergunta.
 // WHY strdup dentro do bloco: o NSString do campo só vive enquanto o alerta existe; copiar dentro
 // do bloco evita que o ponteiro saia do escopo antes da leitura.
+// WHY releases: alerta e campo têm +1 do alloc; o alerta retém o campo como accessory view, então
+// soltamos o campo e depois o alerta, que o libera junto.
 char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar) {
-	NSString *t = [NSString stringWithUTF8String:titulo];
-	NSString *s1 = [NSString stringWithUTF8String:ok];
-	NSString *s2 = [NSString stringWithUTF8String:cancelar];
-	__block NSModalResponse resposta = -1;
-	__block char *texto = NULL;
-	void (^mostra)(void) = ^{
-		NSAlert *alerta = [[NSAlert alloc] init];
-		[alerta setMessageText:t];
-		[alerta addButtonWithTitle:s1];
-		[alerta addButtonWithTitle:s2];
-		NSTextField *campo = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
-		[alerta setAccessoryView:campo];
-		// WHY o foco no campo: sem isso o usuário teria de clicar antes de digitar.
-		[[alerta window] setInitialFirstResponder:campo];
-		resposta = [alerta runModal];
-		if (resposta == NSAlertFirstButtonReturn) {
-			texto = strdup([[campo stringValue] UTF8String]);
+	char *saida = NULL;
+	@autoreleasepool {
+		NSString *t = gioTexto(titulo);
+		NSString *s1 = gioTexto(ok);
+		NSString *s2 = gioTexto(cancelar);
+		__block NSModalResponse resposta = -1;
+		__block char *texto = NULL;
+		void (^mostra)(void) = ^{
+			NSAlert *alerta = [[NSAlert alloc] init];
+			[alerta setMessageText:t];
+			[alerta addButtonWithTitle:s1];
+			[alerta addButtonWithTitle:s2];
+			NSTextField *campo = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
+			[alerta setAccessoryView:campo];
+			// WHY o foco no campo: sem isso o usuário teria de clicar antes de digitar.
+			[[alerta window] setInitialFirstResponder:campo];
+			resposta = [alerta runModal];
+			if (resposta == NSAlertFirstButtonReturn) {
+				// WHY o nil check: UTF8String pode devolver NULL e o strdup(NULL) derrubaria o processo.
+				const char *u = [[campo stringValue] UTF8String];
+				texto = u ? strdup(u) : NULL;
+			}
+			[campo release];
+			[alerta release];
+		};
+		if ([NSThread isMainThread]) {
+			mostra();
+		} else {
+			dispatch_sync(dispatch_get_main_queue(), mostra);
 		}
-	};
-	if ([NSThread isMainThread]) {
-		mostra();
-	} else {
-		dispatch_sync(dispatch_get_main_queue(), mostra);
+		saida = texto;
 	}
-	return texto;
+	return saida;
 }
 
 // Helpers de teste: criam a janela e leem o estado de volta. Ficam no .m porque o cgo não
 // filtra .m por tag de build; são inertes em produção (nada os chama fora do teste).
+// WHY a janela não é liberada: devolvemos a view e ela só vive enquanto a janela a retém; soltar
+// a janela aqui derrubaria a view que o teste ainda usa. A janela de teste fica até o fim do processo.
 uintptr_t ponte_teste_janela(void) {
-	[NSApplication sharedApplication];
-	NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
-	                                          styleMask:NSWindowStyleMaskTitled
-	                                            backing:NSBackingStoreBuffered
-	                                              defer:NO];
-	NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
-	[w setContentView:v];
-	return (uintptr_t)v;
+	uintptr_t saida = 0;
+	@autoreleasepool {
+		[NSApplication sharedApplication];
+		NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100)
+		                                          styleMask:NSWindowStyleMaskTitled
+		                                            backing:NSBackingStoreBuffered
+		                                              defer:NO];
+		NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+		[w setContentView:v];
+		// WHY release da view: setContentView já a retém; o nosso +1 do alloc sai aqui.
+		[v release];
+		saida = (uintptr_t)v;
+	}
+	return saida;
 }
 
 int ponte_teste_editado(uintptr_t view) {
-	return [[(NSView *)(void *)view window] isDocumentEdited] ? 1 : 0;
+	int saida = 0;
+	@autoreleasepool {
+		saida = [[(NSView *)(void *)view window] isDocumentEdited] ? 1 : 0;
+	}
+	return saida;
 }

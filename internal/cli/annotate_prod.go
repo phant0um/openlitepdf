@@ -32,6 +32,7 @@ func ProductionSaver(allowDuplicate bool) (store.Saver, error) {
 		Root:           root,
 		Now:            time.Now,
 		Inspect:        pdfiumInspector,
+		Verify:         pdfiumInspector,
 		AllowDuplicate: allowDuplicate,
 	}, nil
 }

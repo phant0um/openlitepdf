@@ -1040,3 +1040,30 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - F-06/F-07 resto: `ponte_aparencia.m` e `ponte_darwin.m` sem `@autoreleasepool` e sem checagem de nil em `stringWithUTF8String`.
   - Segunda passada: F-11 sandbox com `(allow default)` e mach-lookup e signal abertos; F-12 reescrita aceita qualquer saída não vazia do worker; F-14 sem teto de tamanho do temporário em produção; F-17 texto de erro chega ao NSAlert sem `Sanitize`; F-15 ambiente inteiro vai ao worker; F-18 a F-21 menores; F-22 pin do wasm só checado com `-tags integration`.
   - Ramo novo de `gravacao.go` (ErrSyncDiretorio) sem teste unitário.
+
+## 2026-12-02 — T091 (lote 2 de correções; fecha a T091)
+
+- **Corrigido neste lote** (cada item com negativo plantado ou mutante, restaurado por cópia):
+  - F-01 (MEDIUM): o save sai de baixo de `e.mu`. `edicao.Editor` ganhou `IniciaSalvar` / `RegistraSalvar` / `Confirma`; `salvaComConfirmacao` trava só para ler e registrar, e `g.Grava` roda solto. Durante a gravação, Desfaz/Refaz/Descartar recusam com `ErrSalvandoEmAndamento`; pendência que mudou no meio dá `ErrPendenciaMudou`. O gate `trava_test.go` passou a seguir closures e funções livres e ganhou `g.Grava`, `store.Save`, `ed.Salvar`, `ed.ConfirmaDuplicata` e `ChooseFile`. Três mutantes reprovaram.
+  - F-04 (MEDIUM): `OpenDocument`, `PageCount` e `PageInfo` rodam sob `prazoCarga` (5 s, derruba a instância, `ErrRenderTimeout`). Mutante "AfterFunc sem cancel" reprova `TestRodaComPrazoDerrubaInstancia`.
+  - F-06/F-07: `@autoreleasepool` em todas as funções `ponte_*`, `gioTexto` (NULL ou UTF-8 inválido vira `@""`), releases MRC de NSAlert, NSTextField, NSMenuItem e view. Só compilado; sem teste em execução.
+  - F-11: perfil do sandbox ganhou `(deny mach-lookup)`, `(deny iokit-open)` e `(deny signal)` + `(allow signal (target self))`. Medido: `(deny signal (target others))` sozinho NÃO barrava o kill ao pai neste macOS; a forma geral com exceção de self barra. `TestSandbox_SinalAoPaiNegado` exige exit 0 da sonda; o negativo plantado (perfil sem as regras de sinal) dá breach 97.
+  - F-12/F-13: `store.Saver.Verify` reabre original e temporário com o PDFium antes do rename: mesmas páginas e exatamente +1 anotação na página do pedido, nos dois ramos. Mutante `+1` para `+0` reprova 4 testes. `TestProductionSaverLigaVerificacao` (novo, do coordenador) prova que o Saver de produção liga o Verify; apagar a linha reprova.
+  - F-14: em produção o temporário tem teto `2 × original + 64 MiB` (`limiteTemporario`); o gancho de teste continua mandando quando ligado.
+  - F-15: o worker herda só `PATH`, `HOME`, `TMPDIR`, `PWD`, `__CF_USER_TEXT_ENCODING` e um `GOMEMLIMIT`. PWD e a variável do CoreFoundation entraram por medida (sem elas o worker morre sob o sandbox). Sob a tag integration o seam `prefixoEnvDeTeste` deixa passar `OLP_TEST_*`: a primeira versão da allowlist apagava os ganchos dos testes de sandbox e derrubou 7 testes de writer e 4 de store/cli; o coordenador achou e corrigiu.
+  - F-17: `textoErro` passa causa e próximo passo por `Sanitize(SingleLine)` e corta em 300 runes.
+  - F-18: `info` do CLI sanitiza título de sumário e subtipo de anotação.
+  - F-19: `Sanitize` trata U+2028/2029 como quebra e remove U+200B, U+200C, U+2060, U+FEFF, U+FFF9–FFFB e as tags E0000–E007F. U+200D (ZWJ) fica, porque o teste commitado de emoji exige.
+  - F-20: detalhe de erro do worker cortado em 200 runes depois do Sanitize.
+  - F-21: `ps` por caminho absoluto (`/bin/ps`).
+  - F-22: `TestWasmPinSemTag` confere o hash do `pdfium.wasm` sem a tag integration (pula se o módulo não estiver no cache), com negativo.
+- **Gates:** `make lint` 0 (0 issues); `make ci` 0 (os FALHA são dos negativos; o bidi-check pegou um U+202E cru num comentário de teste, trocado pelo escape); `make integration` 0 na primeira rodada; `go test -race` em ui, store e writer verde.
+- **Checklist manual (humano):** impressão real (F-02), alerta com caminho hostil e menus da ponte ObjC (F-06/F-07) rodando no app.
+- **Em aberto (não bloqueante):**
+  - `PageInfo` ainda chama `PageCount` a cada página para checar limite; guardar a contagem ao abrir muda o contrato do Engine. Decisão pendente.
+  - `AbreURL` segue sem devolver sucesso ao Go; exige mudar `ponte_outros.go`.
+  - `PATH` e `HOME` na allowlist porque `TestWorkerEnv_UmSoGOMEMLIMIT` (commitado) exige; tirar pede sentinela humano.
+  - `iokit-open` negado sem medida isolada (os testes de sandbox e supervisor passam com ele).
+  - Mutante de F-14 não rodado. Gate de trava não lista `ed.Responde`; hoje é seguro porque `podeTrocar` manda Salvar por `salvaComConfirmacao` e só Descartar/Cancelar chegam a `Responde`.
+  - Itens de lotes anteriores seguem: M9 vivo, ramo `ErrSyncDiretorio` de `gravacao.go` sem teste unitário.
+- **T091:** marcada `[x]`. As duas passadas do shield não acharam BLOCKER, e todos os MEDIUM foram corrigidos; o que sobra acima é LOW ou decisão de contrato.

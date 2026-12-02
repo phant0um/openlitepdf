@@ -16,15 +16,24 @@ import (
 //   - macbridge.Pergunta / PedeTexto fazem dispatch_sync para a main thread, que pode estar num
 //     frame do Gio esperando e.mu.
 //
-// HOW: lê o código-fonte do pacote (go/ast) e, em cada função, percorre os comandos na ordem,
-// marcando "travado" entre e.mu.Lock() e e.mu.Unlock() (ou até o fim, com defer Unlock). Dentro
-// do trecho travado, procura chamadas bloqueantes, diretas ou por um método do estado que as faça.
-// Corpos de func literal e de go não contam: rodam em outro momento ou em outra goroutine.
+// HOW: lê o código-fonte do pacote (go/ast) e analisa três tipos de raiz:
+//   - cada função declarada, do início do corpo, com e.mu solto;
+//   - cada func literal, como raiz própria. Dentro dela, Lock e Unlock valem como nas funções.
+//     Uma literal passada como argumento de travado(...) roda com a trava presa, porque travado é o
+//     que segura e.mu; por isso ela começa travada;
+//   - marcando "travado" entre e.mu.Lock() e e.mu.Unlock() (ou até o fim, com defer Unlock). Dentro
+//     do trecho travado, procura chamadas bloqueantes, diretas ou por algo que as faça: método do
+//     estado (e.x()) ou função livre do pacote (salvaComConfirmacao(...)), de forma transitiva.
+//
+// Limite conhecido: a análise não segue a chamada de um objeto de outro pacote (ed.Responde, por
+// exemplo, que chama Grava dentro de edicao). Por isso o que cruza um pacote entra na lista de
+// primitivas pelo nome do seletor, e não pelo corpo do método.
 // WHY análise estática: o deadlock só aparece com a janela real e o tempo certo; um teste de
 // comportamento ficaria verde quase sempre. A regra no código é determinística.
 
-// I/O de disco também bloqueia: a gravação do estado de leitura (AC9.7) e a resolução do caminho
-// canônico tocam o arquivo, e com e.mu preso travariam o laço de quadros enquanto o disco responde.
+// I/O de disco ou de worker também bloqueia: a gravação do estado de leitura (AC9.7), a resolução do
+// caminho canônico e o save do PDF tocam o arquivo ou o subprocesso, e com e.mu preso travariam o
+// laço de quadros enquanto o disco ou o worker respondem (até 30 s por anotação).
 var primitivasBloqueantes = map[string]bool{
 	"e.rend.Faz":          true,
 	"e.rend.Abre":         true,
@@ -38,6 +47,24 @@ var primitivasBloqueantes = map[string]bool{
 	// e.impressora é o campo que chama a ponte; macbridge.Imprime é a chamada direta.
 	"macbridge.Imprime": true,
 	"e.impressora":      true,
+	// Gravação (ETAPA 2): cada Grava vai ao worker, que é um subprocesso com até 30 s por anotação.
+	// g.Grava é a porta do editor; a.grav.Grava é o adaptador do documento; store.Save é o save direto.
+	// WHY ed.Salvar e ed.ConfirmaDuplicata entram pelo nome: chamam Grava dentro do pacote edicao,
+	// e a análise não entra lá.
+	"g.Grava":              true,
+	"a.grav.Grava":         true,
+	"store.Save":           true,
+	"ed.Salvar":            true,
+	"ed.ConfirmaDuplicata": true,
+	// Seletor de arquivo (AC9.x): o NSOpenPanel é modal na main thread, igual ao NSAlert.
+	"e.exp.ChooseFile": true,
+}
+
+// raizLiteral é uma func literal do pacote com o estado de trava com que começa. travado = true
+// quando ela é argumento de travado(...), o que quer dizer que roda com e.mu presa.
+type raizLiteral struct {
+	fl      *ast.FuncLit
+	travado bool
 }
 
 func TestNadaBloqueanteComTravaPresa(t *testing.T) {
@@ -47,6 +74,8 @@ func TestNadaBloqueanteComTravaPresa(t *testing.T) {
 		t.Fatal(err)
 	}
 	metodos := map[string]*ast.FuncDecl{}
+	var literais []raizLiteral
+	argTravado := map[*ast.FuncLit]bool{}
 	for _, nome := range arquivos {
 		if strings.HasSuffix(nome, "_test.go") {
 			continue
@@ -64,6 +93,23 @@ func TestNadaBloqueanteComTravaPresa(t *testing.T) {
 				metodos[fd.Name.Name] = fd
 			}
 		}
+		// WHY uma passada só para as literais: a travado(func(){...}) só se identifica olhando a
+		// chamada que contém a literal, e a literal em si não diz quem a recebe.
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch c := n.(type) {
+			case *ast.CallExpr:
+				if nomeDe(c.Fun) == "travado" {
+					for _, arg := range c.Args {
+						if fl, ok := arg.(*ast.FuncLit); ok {
+							argTravado[fl] = true
+						}
+					}
+				}
+			case *ast.FuncLit:
+				literais = append(literais, raizLiteral{fl: c})
+			}
+			return true
+		})
 	}
 	if len(metodos) == 0 {
 		t.Fatal("nenhuma função lida: o teste não estaria olhando nada")
@@ -71,6 +117,15 @@ func TestNadaBloqueanteComTravaPresa(t *testing.T) {
 	for _, fd := range metodos {
 		for _, v := range violacoes(fd, metodos) {
 			t.Errorf("%s: %s com e.mu preso", fset.Position(fd.Pos()), v)
+		}
+	}
+	for _, r := range literais {
+		// WHY ler a literal como raiz: uma goroutine ou um closure que faz e.mu.Lock(); Pergunta(); ...
+		// roda sem nenhum outro trecho na frente, e só a análise da própria literal a pega.
+		r.travado = argTravado[r.fl]
+		dono := "func literal em " + fset.Position(r.fl.Pos()).String()
+		for _, v := range percorre(r.fl.Body.List, r.travado, metodos, dono) {
+			t.Errorf("%s: %s com e.mu preso", fset.Position(r.fl.Pos()), v)
 		}
 	}
 }
@@ -172,8 +227,12 @@ func clausulas(b *ast.BlockStmt) [][]ast.Stmt {
 	return out
 }
 
-// bloqueantesEm acha chamadas bloqueantes em n, seguindo métodos do estado (e.x()) de forma
-// transitiva. visitados evita laço infinito em recursão.
+// bloqueantesEm acha chamadas bloqueantes em n, seguindo o que a chamada executa de forma
+// transitiva: método do estado (e.x()) e função livre do pacote (x()). visitados evita laço
+// infinito em recursão. WHY seguir função livre: salvaComConfirmacao é uma função do pacote, não
+// método; a versão antiga só seguia e.<método>, e a função passou por baixo da regra.
+// WHY não entrar em func literal nem em go: a literal é raiz própria (ver TestNadaBloqueante...),
+// e a goroutine roda em outro momento; o corpo de um go não está sob a trava de quem o criou.
 func bloqueantesEm(n ast.Node, metodos map[string]*ast.FuncDecl, visitados map[string]bool) []string {
 	var out []string
 	ast.Inspect(n, func(x ast.Node) bool {
@@ -185,7 +244,7 @@ func bloqueantesEm(n ast.Node, metodos map[string]*ast.FuncDecl, visitados map[s
 			if primitivasBloqueantes[nome] {
 				out = append(out, nome)
 			}
-			if m, ok := strings.CutPrefix(nome, "e."); ok && !strings.Contains(m, ".") && !visitados[m] {
+			if m, ok := alvoSeguivel(nome); ok && !visitados[m] {
 				if fd, ok := metodos[m]; ok {
 					visitados[m] = true
 					for _, v := range bloqueantesEm(fd.Body, metodos, visitados) {
@@ -197,6 +256,23 @@ func bloqueantesEm(n ast.Node, metodos map[string]*ast.FuncDecl, visitados map[s
 		return true
 	})
 	return out
+}
+
+// alvoSeguivel diz qual função declarada no pacote uma chamada executa: "e.x" vira "x" (método do
+// estado) e "x" vira "x" (função livre). Seletor de outro objeto ("ed.Salvar") não segue: o corpo
+// dele está em outro pacote ou em outro tipo, e a regra fica na lista de primitivas.
+func alvoSeguivel(nome string) (string, bool) {
+	if nome == "" {
+		return "", false
+	}
+	m, ok := strings.CutPrefix(nome, "e.")
+	if !ok {
+		m = nome
+	}
+	if strings.Contains(m, ".") {
+		return "", false
+	}
+	return m, true
 }
 
 func ehChamada(st ast.Stmt, nome string) bool {

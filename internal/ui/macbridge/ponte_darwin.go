@@ -20,7 +20,7 @@ char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar)
 void ponte_fecha_intercepta(uintptr_t view);
 void ponte_fecha_janela(uintptr_t view);
 void ponte_sai(void);
-void ponte_abre_url(const char *url);
+int ponte_abre_url(const char *url);
 */
 import "C"
 
