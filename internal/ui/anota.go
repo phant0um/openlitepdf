@@ -320,6 +320,12 @@ func (e *estado) solta(x, y float64) {
 	// Se a fila estiver rodando um Abre, o Abre pede e.mu (abreCaminho grava o modelo novo); com
 	// e.mu preso aqui, cada lado esperaria o outro para sempre. Fora do laço de quadros, a fila
 	// lenta também não congela a janela.
+	// WHY toque com Seleção vai ao caminho de link antes da seleção: um clique sobre um link abre o
+	// link; um clique fora de link cai em concluiArrasto, igual a antes. Arrasto nunca entra aqui.
+	if edicao.GestoDe(f) == edicao.GestoSelecao && ehClique(a.de, a.ate) {
+		go e.cliqueSelecao(a, info, f, gen)
+		return
+	}
 	go e.concluiArrasto(a, info, f, gen)
 }
 

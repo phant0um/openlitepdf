@@ -39,6 +39,13 @@ var UITexts = []UIText{
 	{"troca_cancelar", Button, "Cancelar"},
 	// Fechar a janela com pendências (AC8.4): a pergunta diz o que acontece; os botões são os de troca.
 	{"fecha_pergunta", Message, "Este PDF tem alterações não salvas. Salvar antes de fechar?"},
+	// Link de URI (AC8.5): a pergunta vem seguida da URL escapada; os botões dizem a ação. Recusa de
+	// esquema fora da allowlist tem um aviso só, com um botão que diz que foi lido (o catálogo proíbe "OK" como rótulo).
+	{"link_pergunta", Message, "Abrir link?"},
+	{"link_abrir", Button, "Abrir"},
+	{"link_cancelar", Button, "Cancelar"},
+	{"link_recusado", Message, "Este link usa um endereço que o OpenLitePDF não abre."},
+	{"link_recusado_ok", Button, "Entendi"},
 	// Nota de texto (ferramenta Nota): o alerta pede o texto, e os botões dizem a ação.
 	{"nota_pergunta", Message, "Digite o texto da nota."},
 	{"nota_adicionar", Button, "Adicionar nota"},

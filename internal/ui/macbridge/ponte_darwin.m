@@ -220,6 +220,20 @@ void ponte_sai(void) {
 	});
 }
 
+// ponte_abre_url abre a URL no app padrão do esquema. WHY NSWorkspace e não NSTask/open: o
+// NSWorkspace é a API do próprio AppKit para isso, respeita o navegador escolhido pela pessoa e
+// não passa a URL por um shell. WHY gioNaMain: o NSWorkspace é chamado na main thread, como o resto
+// da ponte. A string é copiada para NSString aqui, antes do bloco, para não depender do ponteiro C.
+void ponte_abre_url(const char *url) {
+	NSString *s = [NSString stringWithUTF8String:url];
+	gioNaMain(^{
+		NSURL *u = [NSURL URLWithString:s];
+		if (u != nil) {
+			[[NSWorkspace sharedWorkspace] openURL:u];
+		}
+	});
+}
+
 // ponte_fecha_janela fecha a janela de verdade. WHY [window close] e não performClose: o botão
 // vermelho já foi trocado para nosso alvo, e performClose passaria pelo botão de novo, abrindo a
 // pergunta outra vez num laço. close fecha sem essa volta.

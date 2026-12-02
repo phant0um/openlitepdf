@@ -27,5 +27,9 @@ func Fecha(view uintptr) {}
 // Sai não tem o que fazer fora do macOS: lá o item Sair não é da ponte.
 func Sai() {}
 
+// AbreURL não abre nada fora do macOS: sem NSWorkspace, o link fica sem efeito, como a pergunta
+// de Pergunta, que também devolve sem resposta fora do macOS.
+func AbreURL(url string) {}
+
 // TrataViewEvent devolve zero: não há NSView para guardar.
 func TrataViewEvent(ev app.ViewEvent, cb Callbacks) uintptr { return 0 }

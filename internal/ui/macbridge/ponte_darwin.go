@@ -20,6 +20,7 @@ char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar)
 void ponte_fecha_intercepta(uintptr_t view);
 void ponte_fecha_janela(uintptr_t view);
 void ponte_sai(void);
+void ponte_abre_url(const char *url);
 */
 import "C"
 
@@ -98,6 +99,17 @@ func Fecha(view uintptr) {
 
 // Sai encerra o app. Só chame depois de resolver as pendências (ver estado.tentaSair).
 func Sai() { C.ponte_sai() }
+
+// AbreURL pede ao sistema que abra a URL no app padrão do esquema (navegador, cliente de e-mail).
+// WHY a URL é passada crua e não a exibida: quem chama já validou esta string pela allowlist do
+// domínio; a versão escapada para leitura não é um endereço que o sistema entenda com segurança.
+// WHY C.CString liberado logo após a chamada: a ponte cria o NSString antes de enfileirar o bloco,
+// então o ponteiro do Go não precisa sobreviver ao retorno.
+func AbreURL(url string) {
+	c := C.CString(url)
+	C.ponte_abre_url(c)
+	C.free(unsafe.Pointer(c))
+}
 
 // SetEdited põe ou tira a marca de não salvo na janela da view.
 func SetEdited(view uintptr, editado bool) {

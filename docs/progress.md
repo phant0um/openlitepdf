@@ -821,3 +821,24 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Esc fecha a busca; sem busca aberta, Esc cancela a seleção;
   - trocar de PDF no meio de uma busca não mostra o resultado antigo.
 - **Achado aberto:** a vista rola até o topo da página da ocorrência, não até o retângulo. Numa página alta, a ocorrência pode ficar fora da vista.
+
+## 2026-12-01 — T055
+
+- **Feito:** T055, o diálogo de link (AC8.5).
+  - Com a ferramenta Seleção, um clique sem arrasto (até 2 pt) sobre um link decide em `decideClique`, que é pura e reusa `domain.DecideAction` e `DisplayURL` da T012:
+    - link interno rola até a página, sem pergunta;
+    - URI fora da allowlist mostra o aviso "Este link usa um endereço que o OpenLitePDF não abre." e não abre nada;
+    - URI permitida pergunta "Abrir link?" com a URL inteira escapada e o host em punycode.
+  - `abreLinkURI` revalida `URIAllowed` imediatamente antes de `macbridge.AbreURL` (`NSWorkspace openURL:`) e passa a URL original, nunca a exibida.
+  - Coordenadas: o ponto vindo de `paraPt` e o Rect do PDFium estão no mesmo espaço da página sem rotação, então a comparação é direta.
+  - A leitura dos links (`rend.Faz`) e as perguntas rodam numa goroutine, sem `e.mu`. A rolagem só acontece se a geração não mudou.
+  - Conferido pelo coordenador: um `\n` cru na URL é recusado pela allowlist e aparece escapado como `\u000A`; `%0A` aparece literal. Uma URL não consegue forjar linhas no texto do alerta.
+- **Mutações (todas reprovam):** `achaLink` sem `Normalize`; `abreLinkURI` sem revalidar; exibir a URI crua em vez da escapada.
+- **Checklist manual** (não marcado):
+  - link https mostra o alerta com a URL escapada; Abrir abre o navegador; Cancelar não abre nada;
+  - link interno rola sem alerta;
+  - `javascript:` ou esquema desconhecido mostra o aviso e não abre;
+  - arrastar continua sendo seleção;
+  - link em página com `/Rotate` 90 ou 270 reage ao clique no lugar certo;
+  - trocar de documento com o alerta aberto não rola o documento novo.
+- **Achado aberto:** se o documento for trocado enquanto o alerta de URI está aberto, a confirmação ainda abre a URL do documento antigo. A URL continua validada, então o risco é baixo.
