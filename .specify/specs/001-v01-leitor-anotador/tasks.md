@@ -100,7 +100,7 @@ Checkpoint: checklist manual de US8 e US9 preenchível.
 
 - [ ] T090 → T004, T005, T008, T009, T026, T027, T042, T043, T044, T045, T053, T055, T056, T057, T058, T059, T060, T080. Integração real e fuzz das bordas (Quad, flags, caminho, URL). Parcial em 2026-12-01: 8 alvos `Fuzz*` com seeds hostis e invariantes (edicao: PaginaIdaEVolta, ClampPonto; domain: URIAllowed, Sanitize, ParseQuads; engine: AnnotVisible; store: Canonical; cli: OpenRegular), alvo `make fuzz` fora do ci (~90 s), 2 bugs achados e corrigidos (NaN em ClampPonto/Localiza e em AnnotInfo.Visible), 8 mutantes reprovados. Falta a parte dependente de T008: o caso annots-preview.pdf da integração real, que espera a fixture humana; T090 segue `[ ]` até lá.
 - [x] T091 → T090. Auditoria de segurança (shield) e code-review 2 eixos; corrigir bloqueantes.
-- [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md. Inclui comparação com o Foxit nos mesmos PDFs: abrir a frio e a quente, primeira Página visível, percorrer o Documento, RSS após fechar.
+- [ ] T092 → T091. verify-report.md por AC, com checklist de US8, US9 e RSS rolando na UI. docs/verify-report.md. Inclui comparação com o Foxit nos mesmos PDFs: abrir a frio e a quente, primeira Página visível, percorrer o Documento, RSS após fechar. Parcial em 2026-12-02: docs/verify-report.md escrito com os 63 AC (41 automático PASS, 20 parcial, 2 manual pendente), números de `make perf` medidos no dia e checklists humanos abertos (US8, US9, RSS rolando na UI, impressão e ponte ObjC, Foxit). T092 segue `[ ]` até o humano preencher os checklists e a tabela do Foxit.
 
 ## Cobertura
 

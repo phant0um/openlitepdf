@@ -1067,3 +1067,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Mutante de F-14 não rodado. Gate de trava não lista `ed.Responde`; hoje é seguro porque `podeTrocar` manda Salvar por `salvaComConfirmacao` e só Descartar/Cancelar chegam a `Responde`.
   - Itens de lotes anteriores seguem: M9 vivo, ramo `ErrSyncDiretorio` de `gravacao.go` sem teste unitário.
 - **T091:** marcada `[x]`. As duas passadas do shield não acharam BLOCKER, e todos os MEDIUM foram corrigidos; o que sobra acima é LOW ou decisão de contrato.
+
+## 2026-12-02 — T092 (verify-report, parte automática)
+
+- **Entregue:** `docs/verify-report.md`. Tabela dos 63 AC do spec, cada um com teste ou gate citado e status: 41 automático PASS, 20 parcial, 2 manual pendente (AC8.1, AC8.2), 0 não coberto.
+- **Conferência do coordenador:** os 160 nomes de função de teste citados existem (`^func Nome(` em internal, cmd, tools, testdata/gen); os 63 AC aparecem; nenhum item humano marcado `[x]`. Caminhos de log da sessão foram tirados do documento.
+- **Medido hoje** (`go test -v -tags integration -run Perf ./internal/cli/`, exit 0): quente mediana 94 ms, frio mediana 606 ms, RSS pág. 1 79,5 MiB, pico 300 pág. 465,9 MiB (no filho do teste, não no binário). `make size` 33.553.026 bytes; `make app` e negativos exit 0. Lote de 347 subtestes nomeados com `-tags integration`: 0 FAIL, 0 SKIP.
+- **Checklist manual (humano), no verify-report seção 3:** US8, US9, RSS rolando documento grande na UI (AC1.6), impressão real e ponte ObjC (T091 F-02, F-06/F-07), tabela openlitepdf × Foxit (frio, quente, primeira página, percorrer, RSS após fechar).
+- **Em aberto:** AC1.4 com PDF real (`OLP_REAL_PDF`) não medido hoje; T008 bloqueia AC5.1/AC5.2 e o golden de T027; alguns casos finos (AC6.7 espaço/tab em URI, AC9.4 desempate do painel, exit codes de AC6.4/AC6.10/AC7.4) passaram mas o relatório não afirma o caso exato; AC1.3-frio e AC4.11 têm histórico de flake.
+- **T092:** segue `[ ]` com nota de parcial até o humano preencher os checklists.
