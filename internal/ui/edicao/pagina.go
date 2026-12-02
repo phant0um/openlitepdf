@@ -8,6 +8,7 @@ package edicao
 
 import (
 	"fmt"
+	"math"
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
@@ -25,6 +26,12 @@ const notaTamanho = 16.0
 // modelo não guarda esse deslocamento horizontal, então quem chama o informa.
 // Ponto fora de qualquer página visível devolve ok = false.
 func Localiza(m *viewer.Modelo, infos []engine.PageInfo, x, y, esquerda float64) (pagina int, p domain.Point, ok bool) {
+	// WHY recusar NaN e Inf logo no início: x < esquerda e y > topo+altura são falsos para NaN, então
+	// o teste de limites deixaria o clique passar com ok = true e um ponto NaN. Um clique não
+	// finito não cai em página nenhuma.
+	if !finitos(x, y, esquerda) {
+		return 0, domain.Point{}, false
+	}
 	zoom := m.Zoom()
 	for _, n := range m.Visiveis() {
 		if n < 1 || n > len(infos) {
@@ -113,7 +120,14 @@ func ClampPonto(info engine.PageInfo, p domain.Point) domain.Point {
 }
 
 // clamp limita v ao intervalo [lo, hi].
+//
+// WHY NaN vai para lo: NaN não passa em nenhuma comparação (<, >), então sem este ramo o valor
+// saía igual ao da entrada e o ponto ficava não finito. lo é a borda inferior da caixa: dá um
+// ponto dentro da página, determinístico e sem depender da ordem das comparações.
 func clamp(v, lo, hi float64) float64 {
+	if math.IsNaN(v) {
+		return lo
+	}
 	if v < lo {
 		return lo
 	}
@@ -148,4 +162,15 @@ func ArrastaTexto(t Texto, info engine.PageInfo, page int, de, ate domain.Point)
 		return nil, fmt.Errorf("seleção na página %d: %w", page, err)
 	}
 	return quads, nil
+}
+
+// finitos diz se todos os valores são números finitos. WHY um helper: a borda de clique precisa
+// da mesma regra em mais de um ponto, e manter uma lista só evita duas definições divergirem.
+func finitos(vs ...float64) bool {
+	for _, v := range vs {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+	}
+	return true
 }

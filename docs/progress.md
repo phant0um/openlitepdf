@@ -979,3 +979,47 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Revisão do coordenador:**
   - Bug corrigido em `desenhaPaginas`: o `PaintOp` da página vinha depois de `desenhaCarregando`, então, passado o limiar de 200 ms, a página inteira saía na cor do indicador. Agora o fundo é pintado antes do indicador.
   - Flake de tempo em `make integration`: na primeira rodada falharam `TestPerfRenderPagina1/AC1.3-frio` (mediana de 1,76 s, limite de 1,5 s) e `TestHygieneAC61FixturesHostisBinario/hostile-bomb.pdf_search` (enumeração passou do prazo de 5 s, em vez de erro de malformado). A segunda rodada passou sem mudança de código. Os dois testes ficam perto do limite com a máquina carregada; vale revisar na Fase 8 (T090).
+
+## 2026-12-01 — T090
+
+- **Feito (parcial):** T090 segue `[ ]`. A parte que depende de T008 (`annots-preview.pdf`) não foi feita.
+  - Fuzz nativo do Go, 8 alvos, cada um com seeds hostis em `f.Add` e invariantes que checam o efeito, não só ausência de panic:
+    - `edicao.FuzzPaginaIdaEVolta`: paraTela inverte paraPt para qualquer caixa finita e qualquer /Rotate; zoom escala o par.
+    - `edicao.FuzzClampPonto`: resultado finito e dentro da caixa, inclusive com NaN e Inf na entrada.
+    - `domain.FuzzURIAllowed`: só mailto, http e https; sem espaço, controle ou byte UTF-8 inválido; DisplayURL sem caractere invisível ou bidi cru.
+    - `domain.FuzzSanitize`: sem controle nem bidi; SingleLine sem quebra nem tab; idempotente; TextoParaCopiar igual ao Sanitize MultiLine.
+    - `domain.FuzzParseQuads`: sem NaN, Inf, contagem errada nem ponto fora do MediaBox; MediaBox infinito também coberto por seed.
+    - `engine.FuzzAnnotVisible`: bits Invisible, Hidden e NoView, /OC, /CA abaixo de 0,1 e Rect de área não positiva sempre dão invisível; Visible true exige aparência visível.
+    - `store.FuzzCanonical`: absoluto, arquivo regular, sem NUL, sem symlink no resultado, idempotente. Roda num TempDir com t.Chdir.
+    - `cli.FuzzOpenRegular`: o que abre é arquivo regular; pasta sai como erro de uso (ExitUsage).
+  - Alvo `make fuzz` no Makefile, `FUZZTIME := 10s`, um `go test -fuzz` por alvo. Fora do `ci`: medido 89,85 s no total, acima do limite de 60 s.
+- **Bugs achados e corrigidos** (corpus de reprodução em `testdata/fuzz/`):
+  1. `edicao.clamp` e `ClampPonto` devolviam NaN, porque NaN não passa em `<` nem `>`. Correção: NaN vai para a borda inferior da caixa. Corpus: `internal/ui/edicao/testdata/fuzz/FuzzClampPonto/bug-nan-x` e `bug-nan-y`.
+  2. `engine.AnnotInfo.Visible` contava como visível /CA NaN e Rect com área NaN. Correção: a regra vira a negação de `>=` e `> 0`, então NaN cai em invisível. Corpus: `internal/engine/testdata/fuzz/FuzzAnnotVisible/bug-nan-ca` e `bug-nan-rect`.
+  3. Preventivo, não achado por fuzz: `edicao.Localiza` deixava passar clique com x, y ou esquerda não finitos, com `ok = true` e ponto NaN. Correção: guarda `finitos` no início. Sem teste dedicado (ver achados abertos).
+- **Mutantes** (cada um restaurado por cópia `.bak`, conferido com `filecmp`):
+  - M1 paraTela rotação 90 trocada: FuzzPaginaIdaEVolta reprovou (seed#1).
+  - M2 ClampPonto com teto Y1+1: FuzzClampPonto reprovou (seed#0).
+  - M3 isCleanURI sem controle: FuzzURIAllowed reprovou (seed#16).
+  - M4 Sanitize sem bidi: FuzzSanitize reprovou (seed#3).
+  - M5 finitude de checkQuads desligada: FuzzParseQuads reprovou (seed#4, MediaBox infinito).
+  - M6 volta ao `CA < 0.1` (bug 2): FuzzAnnotVisible reprovou (seed#8).
+  - M7 Canonical sem EvalSymlinks: FuzzCanonical reprovou (seed#0).
+  - M8 openRegular sem checar IsRegular (`&& false`): FuzzOpenRegular reprovou (seed#1, pasta). A primeira tentativa, `if false`, quebrou a compilação (fi sem uso) e não provava nada; foi refeita.
+- **Fuzz real (10 s por alvo):** nenhum caso novo além dos seeds, em ~4 milhões de execuções nos alvos de geometria e ~1 milhão nos de texto e URL.
+- **Gates:**
+  - `make lint`: exit 0 (0 issues).
+  - `make ci`: exit 0. Os FALHA da saída são dos negativos esperados: size-negative, notice-negative, fixtures-negative, signed-negative, app-negative.
+  - `make integration`, rodada 1: exit 2. Falharam `TestPerfRenderPagina1/AC1.3-frio` (mediana 2,08 s, limite 1,5 s; flake conhecido) e `TestSaveIntegracaoWorkerMortoNoMeio` (o kill caiu em 3,18 s, depois da pausa; flake não listado, de temporização).
+  - `make integration`, rodada 2: exit 0, todos os pacotes ok (cli 143,9 s, store 77,3 s).
+  - `make perf`: exit 0 (cli 6,8 s).
+  - Nenhum limiar foi afrouxado.
+- **Checklist manual:** nada novo nesta entrega.
+- **Achados abertos:**
+  - T008 pendente: o caso de integração com `annots-preview.pdf` não existe. T090 segue `[ ]`. Não criei fixture nem toquei `testdata/golden`.
+  - `edicao.Localiza` com a guarda NaN não tem teste unitário. Falta um caso com NaN em x, y ou esquerda.
+  - Não fuzzei `renderFlags` (pdfium, `ANNOT`/`PRINTING`) nem o comportamento de Hidden no PDFium. A decisão Hidden está coberta só em `Visible`.
+  - `store.Canonical` não tem invariante de escape: ele resolve o caminho, não limita a raiz. Não há raiz para checar.
+  - FuzzURIAllowed e FuzzParseQuads mostraram "0/sec" por alguns segundos no fim do run. Não virou hang, mas vale observar se reaparece em run longo.
+  - Flake de temporização novo em `make integration`: `TestSaveIntegracaoWorkerMortoNoMeio`, observado uma vez em duas rodadas. Os dois flakes ficam perto do limite sob carga; não afrouxei nenhum.
+- **Revisão do coordenador:** o achado "Localiza sem teste" foi fechado com `TestLocalizaRecusaCliqueNaoFinito` (NaN e Inf em x, y e esquerda). Negativo plantado: guarda de finitos desligada, o teste reprova com `Localiza([NaN 20 0]) = pág 1, {NaN 280}, ok true`.

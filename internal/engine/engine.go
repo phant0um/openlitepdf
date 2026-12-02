@@ -133,10 +133,13 @@ func (a AnnotInfo) Visible() bool {
 	if a.HasOC {
 		return false
 	}
-	if a.CA < minVisibleCA {
+	// WHY a negação de >= e > e não < e <=: NaN é falso em qualquer comparação com número. Com
+	// "a.CA < minVisibleCA", um /CA NaN passava como opaco; com "área <= 0", um Rect NaN também.
+	// Escrito pela negação do lado seguro, NaN cai em invisível, como a Emenda 1 manda na dúvida.
+	if !(a.CA >= minVisibleCA) {
 		return false
 	}
-	if rectArea(a.Rect) <= 0 {
+	if !(rectArea(a.Rect) > 0) {
 		return false
 	}
 	return a.aparenciaVisivel()

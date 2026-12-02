@@ -6,7 +6,7 @@ BIN := bin/openlitepdf
 
 .PHONY: test vet lint lint-negative lint-negative-cli build integration perf size size-negative app app-check app-negative ci \
 	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative bidi-check bidi-negative notice notice-check notice-negative \
-	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative
+	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative fuzz
 
 # Teste padrão: sem tag, sem WASM, sem sandbox. Rápido e roda em qualquer máquina.
 test:
@@ -64,6 +64,22 @@ integration:
 # `-run Perf` filtra só os benchmarks de tempo e RSS (AC1.3, AC1.4), que são lentos.
 perf:
 	$(GO) test -tags integration -run Perf ./...
+
+# Fuzz das bordas (T090): Quad, flags, caminho e URL. Go aceita um alvo por chamada de `-fuzz`,
+# então cada alvo tem a sua linha. FUZZTIME curto de propósito: o alvo roda ~10 s e o total fica
+# acima de 60 s, por isso `fuzz` NÃO entra no `ci`. Sem -fuzz, os seeds do alvo já rodam no `test`.
+# `:=` como os outros valores de gate; o `$$` é o `$` que o regex do go precisa (make escapa).
+FUZZTIME := 10s
+
+fuzz:
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzPaginaIdaEVolta$$' -fuzztime=$(FUZZTIME) ./internal/ui/edicao
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzClampPonto$$' -fuzztime=$(FUZZTIME) ./internal/ui/edicao
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzURIAllowed$$' -fuzztime=$(FUZZTIME) ./internal/domain
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzSanitize$$' -fuzztime=$(FUZZTIME) ./internal/domain
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzParseQuads$$' -fuzztime=$(FUZZTIME) ./internal/domain
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzAnnotVisible$$' -fuzztime=$(FUZZTIME) ./internal/engine
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzCanonical$$' -fuzztime=$(FUZZTIME) ./internal/store
+	$(GO) test -count=1 -run='^$$' -fuzz='^FuzzOpenRegular$$' -fuzztime=$(FUZZTIME) ./internal/cli
 
 # Gate de tamanho: reprova binário com 40 MB ou mais (AC1.5).
 # `:=` e não `?=`: um SIZE_LIMIT herdado do ambiente mudaria o gate sem ninguém ver.
