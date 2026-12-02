@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/io/clipboard"
@@ -111,6 +112,13 @@ type estado struct {
 	imprimindo atomic.Bool
 	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
 	impressora Impressora
+	// escuro e reduzMovimento guardam a aparência do sistema (AC9.2, AC9.6). Escritos pela goroutine
+	// observaAparencia e lidos no quadro; atômicos porque essa goroutine não pega e.mu.
+	escuro         atomic.Bool
+	reduzMovimento atomic.Bool
+	// carregando é o instante em que cada página pendente foi pedida pela primeira vez. Só o laço de
+	// quadros toca (desenhaPaginas), então não precisa de e.mu. Entrada some quando a página chega.
+	carregando map[render.Chave]time.Time
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -146,7 +154,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime}
+	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime, carregando: map[render.Chave]time.Time{}}
+	// WHY goroutine aqui e não no layout: a leitura do sistema pode levar um instante; no quadro
+	// ela atrasaria a tela, e a trava do laço de quadros não pode esperar o sistema.
+	go e.observaAparencia()
 	// WHY SingleLine e Submit: a busca é uma linha só, e Enter tem de virar SubmitEvent para disparar
 	// a busca em vez de quebrar linha dentro do campo.
 	e.campoBusca.SingleLine = true
@@ -183,6 +194,13 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	}
 	// FOCO: sem a tag registrada e pedida como foco, Cmd+ e setas não chegam à janela.
 	event.Op(gtx.Ops, &e.raiz)
+
+	// WHY a paleta sai do cache atômico e não de uma leitura do sistema: o quadro não pode bloquear
+	// no sistema. O fundo é pintado antes de tudo, e o tema do Gio recebe as mesmas cores para o
+	// texto dos rótulos e botões ficarem legíveis nos dois modos.
+	pal := paletaPara(e.escuro.Load())
+	paint.Fill(gtx.Ops, pal.Fundo)
+	e.th.Palette = material.Palette{Fg: pal.Texto, Bg: pal.Painel, ContrastBg: pal.Texto, ContrastFg: pal.Painel}
 
 	e.mu.Lock()
 	// WHY ler o estado da busca antes da trava principal: o foco é decidido já, neste quadro, e o
@@ -252,6 +270,7 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 // desenhaPaginas põe cada página visível na posição que o modelo calculou. Páginas sem
 // imagem no cache recebem um retângulo cinza; o render chega depois e invalida a janela.
 func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela) layout.Dimensions {
+	pal := paletaPara(e.escuro.Load())
 	visiveis := m.Visiveis()
 	vivas := make(map[render.Chave]bool, len(visiveis))
 	for _, n := range visiveis {
@@ -272,13 +291,20 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 
 		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 		pagina := clip.Rect(image.Rect(0, 0, wPx, hPx)).Push(gtx.Ops)
+		chave := render.Chave{Page: n, ScaleMilli: int(escala * 1000)}
 		if img, ok := e.rend.Imagem(n, escala); ok {
 			// IMAGEM: PaintOp preenche o clip com a imagem; a página ocupa o clip inteiro.
+			// WHY sem tinta: a imagem é o pixel do PDF e não muda com o tema (AC9.6).
 			paint.NewImageOp(img).Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			delete(e.carregando, chave)
 		} else {
-			paint.ColorOp{Color: color.NRGBA{R: 0xd9, G: 0xd9, B: 0xd9, A: 0xff}}.Add(gtx.Ops)
+			// WHY pintar o fundo antes do indicador: o PaintOp usa a última cor definida. Se o
+			// indicador viesse antes, a página inteira sairia na cor do indicador.
+			paint.ColorOp{Color: pal.Pagina}.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			e.desenhaCarregando(gtx, chave, wPx, hPx, pal)
 		}
-		paint.PaintOp{}.Add(gtx.Ops)
 		// WHY depois da imagem: seleção e marcas ficam por cima do render, sem entrar no cache.
 		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {
 			preencheForma(gtx, f)
@@ -291,7 +317,37 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		pagina.Pop()
 		off.Pop()
 	}
+	// Páginas que saíram da tela perdem o início gravado: se voltarem, a espera recomeça do zero.
+	for k := range e.carregando {
+		if !vivas[k] {
+			delete(e.carregando, k)
+		}
+	}
 	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+// desenhaCarregando mostra o indicador sobre a página pendente depois de 200 ms (AC9.2). Antes do
+// limiar não desenha e pede um quadro exatamente no instante do limiar, para o indicador aparecer
+// mesmo sem nenhum evento do usuário.
+// WHY gravar o início no primeiro quadro em que a página falta: é a única medida que o laço tem do
+// tempo de render; o motor não expõe o instante em que o pedido começou.
+func (e *estado) desenhaCarregando(gtx layout.Context, chave render.Chave, wPx, hPx int, pal paleta) {
+	inicio, ja := e.carregando[chave]
+	if !ja {
+		inicio = gtx.Now
+		e.carregando[chave] = inicio
+	}
+	if !deveMostrarCarregando(inicio, gtx.Now, true) {
+		gtx.Execute(op.InvalidateCmd{At: instanteDoLimiar(inicio)})
+		return
+	}
+	const lado = 24
+	x := (wPx - lado) / 2
+	y := (hPx - lado) / 2
+	recorte := clip.Rect(image.Rect(x, y, x+lado, y+lado)).Push(gtx.Ops)
+	paint.ColorOp{Color: pal.Carregando}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	recorte.Pop()
 }
 
 // tratarTeclas traduz cada tecla pelo keymap do domínio e aplica a ação. Ação de abrir

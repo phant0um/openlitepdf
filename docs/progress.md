@@ -945,3 +945,37 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Falha de render vira página em branco com aviso depois do painel, não antes.
   - A checagem de geração da `desenha` e o `TryLock` não têm teste unitário; ficam pela revisão e pelo checklist.
   - O estado habilitado de Imprimir no menu não reflete o documento aberto.
+
+## 2026-12-01 — T057
+
+- **Feito:** T057, aparência, indicador de carregamento e Reduzir movimento (AC9.2, AC9.6).
+  - Gio v0.10.3 não expõe claro/escuro em `app.Config`; a leitura vem da ponte. `Escuro()` lê `AppleInterfaceStyle` do NSUserDefaults e `ReduzMovimento()` lê `accessibilityDisplayShouldReduceMotion` do NSWorkspace. Nenhuma das duas faz dispatch_sync.
+  - `observaAparencia` roda numa goroutine e relê as duas preferências a cada 1 s; guarda em atômicos e pede redesenho só quando muda.
+  - `paletaPara(escuro bool)` é a única fonte das cores de chrome (fundo, painel, texto, página pendente, indicador). O tema do Gio recebe as mesmas cores.
+  - A imagem da página não recebe tinta: o ColorOp só vai para o retângulo pendente. O golden de AC1.2 não foi tocado.
+  - `deveMostrarCarregando(inicio, agora, pendente)` com `limiarCarregando` = 200 ms. Antes do limiar, a página pendente pede redesenho em `instanteDoLimiar` via `op.InvalidateCmd`, então o indicador aparece sem evento do usuário.
+  - `UsaAnimacao(reduzMovimento)` é o ponto de decisão. Rolagem e zoom hoje não têm animação, então nada é animado de fato.
+- **AC9.2:** n/total (`m.Indicador()`, rodapé) e marca de não salvo (`setDocumentEdited:`, `SetEdited`) já existiam; verificados pela leitura do código, sem mudança. Só o indicador de carregamento é novo.
+- **AC -> teste:**
+  - AC9.6 claro e escuro diferentes, página pendente clara inalterada: `TestPaletaParaClaroEEscuro`;
+  - AC9.2 limiar, pendente, página pronta, início zero: `TestDeveMostrarCarregando`;
+  - AC9.2 agendamento no limiar: `TestInstanteDoLimiarEAgendado`;
+  - AC9.6 Reduzir movimento: `TestUsaAnimacao`.
+- **Gate de trava:** `TestNadaBloqueanteComTravaPresa` verde. Nenhuma chamada nova de ponte entrou no `e.mu`; as leituras novas não bloqueiam o laço e não entraram na lista.
+- **Mutantes (todos reprovam, restaurado por cópia):** M1 escuro cai no claro; M2 pendente ignorado; M3 limiar estrito (`>` em vez de `>=`); M4 animação sempre; M5 agendamento no início; M6 cor da página pendente alterada no claro.
+- **Gates:** `make lint` exit 0 (0 issues); `make ci` exit 0 (a linha `fixtures-check` Error 1 é o negativo esperado de `fixtures-negative`); `make integration` em execução no fechamento (ver resultado abaixo).
+- **Checklist manual** (não marcado):
+  - trocar o modo do sistema e ver a janela mudar sem mexer no mouse, em até 1 s;
+  - com página grande (render > 200 ms), ver o indicador aparecer e sumir ao chegar a página;
+  - ligar "Reduzir movimento" e confirmar que não há animação (hoje não há, então o item só vale quando a animação existir);
+  - n/total e marca de não salvo continuam aparecendo nos dois modos.
+- **Achados abertos:**
+  - Polling de 1 s em vez de notificação (`AppleInterfaceThemeChangedNotification`): troca de tema demora até 1 s. A notificação exigiria bloco Objective-C exportado.
+  - Seleção, busca e destaques usam as cores de `corDaForma`, que não mudam com o tema. Os overlays são semitransparentes e leem bem nos dois modos, mas não passam pela paleta.
+  - Indicador de carregamento fica para sempre se o render falhar sem devolver a página. Falta tratar o erro do motor como pronto-com-falha.
+  - Sem teste unitário da cor de imagem sem tinta nem da limpeza de `carregando` no quadro; ficam pela revisão e pelo checklist.
+  - NSWorkspace é lido fora da main thread. A documentação não garante isso para todos os acessores; a leitura é só de propriedade.
+  - Fora do macOS, `GOOS=linux go vet` não roda por causa de `gioui.org/internal/vk` (dependência do Gio sem cgo), não por este código.
+- **Revisão do coordenador:**
+  - Bug corrigido em `desenhaPaginas`: o `PaintOp` da página vinha depois de `desenhaCarregando`, então, passado o limiar de 200 ms, a página inteira saía na cor do indicador. Agora o fundo é pintado antes do indicador.
+  - Flake de tempo em `make integration`: na primeira rodada falharam `TestPerfRenderPagina1/AC1.3-frio` (mediana de 1,76 s, limite de 1,5 s) e `TestHygieneAC61FixturesHostisBinario/hostile-bomb.pdf_search` (enumeração passou do prazo de 5 s, em vez de erro de malformado). A segunda rodada passou sem mudança de código. Os dois testes ficam perto do limite com a máquina carregada; vale revisar na Fase 8 (T090).
