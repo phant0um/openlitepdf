@@ -138,6 +138,10 @@ func (e *Editor) Salvar(ctx context.Context, g Gravador) (Resultado, error) {
 	for {
 		a, ok := e.primeira()
 		if !ok {
+			// WHY Saved aqui: sem pendência sobrando, o save terminou e o ramo de refazer não tem
+			// mais anotação a que valer (AC9.1: salvar zera a pilha). Parar no meio (duplicata ou
+			// erro) não chega a este ponto, então o refazer continua valendo enquanto há pendência.
+			e.pilha.Saved()
 			return res, nil
 		}
 		permitir := e.confirmada && e.aguarda != nil

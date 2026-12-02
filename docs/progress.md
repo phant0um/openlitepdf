@@ -842,3 +842,21 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - link em página com `/Rotate` 90 ou 270 reage ao clique no lugar certo;
   - trocar de documento com o alerta aberto não rola o documento novo.
 - **Achado aberto:** se o documento for trocado enquanto o alerta de URI está aberto, a confirmação ainda abre a URL do documento antigo. A URL continua validada, então o risco é baixo.
+
+## 2026-12-01 — T056
+
+- **Feito:** T056, desfazer/refazer e o escopo de foco dos atalhos (AC9.1 e AC9.3, sem o Cmd+C, que é da T059). Começou por uma auditoria de cada cláusula do AC contra o teste que a prova. Quatro lacunas foram fechadas.
+  - `Editor.Salvar`: um save que grava todas as pendências agora chama `EditStack.Saved()` e zera o ramo de refazer (AC9.1, "salvar zera a pilha"). Antes, Cmd+Shift+Z depois do save trazia de volta uma anotação que já estava no arquivo. O save parcial (duplicata ou erro) mantém o refazer.
+  - Teste da tabela de atalhos principais das 25 ações do AC9.3 (`keymap_ac93_test.go`).
+  - Com o campo focado, Cmd+Z e Cmd+Shift+Z não chegam ao documento: são `DocumentOnly`, e o teste cobre a cadeia `Foco` até `Resolve`.
+  - Análise AST de `window.go`: o ramo de edição de `aplicaAcao` sincroniza a marca de não salvo.
+- **Mutações (todas reprovam):**
+  - sem `Saved()` no fim do save;
+  - Undo sem `DocumentOnly`;
+  - sem a sincronia da marca;
+  - zoom real fora de Cmd+0.
+- **Checklist manual** (não marcado):
+  - Cmd+Z e Cmd+Shift+Z desfazem e refazem a anotação, e a bolinha de não salvo acompanha;
+  - com o campo de busca focado, Cmd+Z edita o campo e não mexe nas anotações;
+  - salvar tudo e depois Cmd+Shift+Z não traz nada de volta;
+  - Cmd+Z com um arrasto em curso: conferir na tela, porque o AC não define esse caso.
