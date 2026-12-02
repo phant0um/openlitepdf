@@ -39,6 +39,10 @@ var UITexts = []UIText{
 	{"troca_cancelar", Button, "Cancelar"},
 	// Fechar a janela com pendências (AC8.4): a pergunta diz o que acontece; os botões são os de troca.
 	{"fecha_pergunta", Message, "Este PDF tem alterações não salvas. Salvar antes de fechar?"},
+	// Copiar Seleção sem texto recuperável (AC9.8b): a pergunta diz a causa e o próximo passo; o botão
+	// diz que foi lido, porque "OK" é proibido no catálogo.
+	{"copia_sem_texto", Message, "Esta seleção não tem texto para copiar. Páginas digitalizadas como imagem não têm texto."},
+	{"copia_sem_texto_botao", Button, "Entendi"},
 	// Link de URI (AC8.5): a pergunta vem seguida da URL escapada; os botões dizem a ação. Recusa de
 	// esquema fora da allowlist tem um aviso só, com um botão que diz que foi lido (o catálogo proíbe "OK" como rótulo).
 	{"link_pergunta", Message, "Abrir link?"},

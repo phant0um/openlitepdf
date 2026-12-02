@@ -896,3 +896,26 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Não há sumário (bookmarks) na UI da v0.1. Quando existir, o salto deve passar por `saltaParaLocked`.
   - A posição não é gravada durante a rolagem, só ao trocar de documento, fechar ou sair. Um crash perde a posição da sessão.
   - O estado habilitado de Voltar e Avançar no menu nativo não acompanha a pilha.
+
+## 2026-12-01 — T059
+
+- **Feito:** T059, Cmd+C copia a Seleção (AC9.8, AC9.3).
+  - `domain.TextoParaCopiar`: passa o texto por `Sanitize` multilinha e recusa texto vazio depois do TrimSpace.
+  - `ui.decideCopia` é a decisão pura: sem seleção não faz nada; erro do motor ou texto vazio mostra aviso; texto válido vai para o clipboard.
+  - `copiaSelecao` lê `SelectionText` numa goroutine via `rend.Faz`, fora de `e.mu`, e só aplica se a geração não mudou.
+  - O layout grava `clipboard.WriteCmd` no frame seguinte, também fora da trava.
+  - Sem texto recuperável (página escaneada), aviso `copia_sem_texto` e o clipboard fica intacto.
+  - Com o campo de busca focado, Cmd+C copia o campo (ação DocumentOnly não dispara).
+- **AC para teste:**
+  - AC9.8 texto e quebra de linha: `domain/copia_test.go`, `ui/copia_test.go`;
+  - AC9.8 sem texto e clipboard intacto: `ui/copia_test.go`;
+  - AC9.3 foco em campo: keymap DocumentOnly, já coberto por `keymap_ac93_test.go`.
+- **Mutações (todas reprovam):** checagem de TrimSpace desligada; ramo de erro removido.
+- **Checklist manual** (não marcado):
+  - Cmd+C e colar no Obsidian dá texto puro;
+  - página escaneada mostra o aviso e o clipboard não muda;
+  - Cmd+C com o campo de busca focado copia o campo.
+- **Achados abertos:**
+  - A quebra de linha do AC9.8(a) é testada com PDF sintético, não com basic.pdf; trocar a fixture mexe em goldens, que precisam de olho humano.
+  - O menu Editar > Copiar com o campo de busca aberto não faz nada; só a tecla Cmd+C copia o campo.
+  - Erro do motor e texto vazio mostram o mesmo aviso.

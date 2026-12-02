@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"gioui.org/app"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
@@ -75,6 +78,9 @@ type estado struct {
 	// Ficam até o próximo gesto ou a abertura de outro PDF; o desenho os pinta sobre a página.
 	selPagina int
 	selecao   []domain.Quad
+	// copiaPendente é o texto que um Cmd+C já leu do motor e espera o próximo quadro para ir ao
+	// clipboard (ver leCopia). Sob e.mu; o layout o zera ao emitir o comando.
+	copiaPendente string
 	// painel são as linhas do painel de anotações (AC9.4), na ordem do domínio. Relidas em goroutine
 	// após abrir e após cada save; lidas sob e.mu. Vazio enquanto não há documento.
 	painel []domain.PanelRow
@@ -187,7 +193,14 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	// então guardar o slice aqui basta.
 	marcas := e.marcasLocked()
 	linhas := e.painel
+	// WHY o texto pendente sai aqui e não em leCopia: o clipboard do Gio só recebe o comando
+	// dentro do quadro, e src.Execute não pode correr com a trava presa.
+	copia := e.copiaPendente
+	e.copiaPendente = ""
 	e.mu.Unlock()
+	if copia != "" {
+		src.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(copia))})
+	}
 	e.aplicaFocoJanela(src, campoAberto, pedeFoco)
 	if m == nil {
 		return e.telaSemDocumento(gtx, erro)
@@ -334,6 +347,12 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		e.voltaOuAvancaLocked(act == domain.ActBack)
 		e.mu.Unlock()
 		e.w.Invalidate()
+		return
+	}
+	// WHY antes da edição: Cmd+C é da Seleção do Documento. Com o campo de busca na tela, o
+	// keymap já não resolve ActCopy (DocumentOnly) e o widget.Editor copia o próprio texto.
+	if act == domain.ActCopy {
+		e.copiaSelecao()
 		return
 	}
 	e.mu.Lock()
