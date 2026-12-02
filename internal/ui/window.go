@@ -107,6 +107,10 @@ type estado struct {
 	// leitura guarda a posição de leitura por documento (AC9.7). Nil se o caminho de estado não
 	// resolveu; a janela então abre na Página 1 e não grava. Imutável depois de run.
 	leitura *readstate.Store
+	// imprimindo impede dois Cmd+P sobre o mesmo documento enquanto o primeiro ainda pergunta ou salva.
+	imprimindo atomic.Bool
+	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
+	impressora Impressora
 }
 
 // Main abre a janela e devolve quando o app termina. Bloqueia na thread principal, que o
@@ -142,7 +146,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco()}
+	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime}
 	// WHY SingleLine e Submit: a busca é uma linha só, e Enter tem de virar SubmitEvent para disparar
 	// a busca em vez de quebrar linha dentro do campo.
 	e.campoBusca.SingleLine = true
@@ -339,6 +343,12 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		return
 	}
 	if act == domain.ActCancelSelection && e.fechaBuscaSeAberta() {
+		return
+	}
+	// WHY go: Cmd+P pode esperar a pergunta de salvar e o save; o laço de quadros não espera nada disso.
+	// Antes da edição porque imprimir não é anotação e não mexe na pilha de desfazer.
+	if act == domain.ActPrint {
+		go e.tentaImprimir()
 		return
 	}
 	// WHY antes da edição: Cmd+[ e Cmd+] são de navegação e não passam pelo editor de anotações.

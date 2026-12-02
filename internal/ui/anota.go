@@ -384,13 +384,7 @@ func (e *estado) salvaPendentes() {
 	if a == nil {
 		return
 	}
-	travado := func(f func()) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		f()
-	}
-	err := salvaComConfirmacao(context.Background(), a.ed, a.grav, perguntaDuplicata, travado)
-	travado(e.sincronizaEditadoLocked)
+	_, err := e.gravaPendentes(a)
 	if err != nil {
 		log.Printf("salvar: %v", err)
 		macbridge.Pergunta(textoErro(err), Texto("salvar_falhou_botao"))
@@ -400,6 +394,23 @@ func (e *estado) salvaPendentes() {
 		go e.recarregaEAtualiza()
 	}
 	e.w.Invalidate()
+}
+
+// gravaPendentes grava as pendências com a regra de Cmd+S e devolve se nada ficou pendente. WHY o
+// segundo valor além do erro: com a duplicata cancelada o save volta sem erro, mas a anotação parada
+// segue pendente. Quem imprime precisa saber se o arquivo ficou igual à tela, não só se houve erro.
+// Roda sem e.mu: as perguntas e o save não podem estar sob a trava (ver salvaComConfirmacao).
+func (e *estado) gravaPendentes(a *anotacao) (bool, error) {
+	travado := func(f func()) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		f()
+	}
+	err := salvaComConfirmacao(context.Background(), a.ed, a.grav, perguntaDuplicata, travado)
+	travado(e.sincronizaEditadoLocked)
+	var limpo bool
+	travado(func() { limpo = !a.ed.Editado() })
+	return err == nil && limpo, err
 }
 
 // confirmaTroca roda antes de abrir outro PDF. Devolve falso quando a pessoa cancelou, ou quando o

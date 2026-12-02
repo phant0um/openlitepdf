@@ -56,6 +56,12 @@ var UITexts = []UIText{
 	{"nota_cancelar", Button, "Cancelar"},
 	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
+	// Imprimir com alteração não salva (AC8.7b): a pergunta diz que a impressão usa o arquivo gravado;
+	// os botões são "Salvar e imprimir" (acima) e o Cancelar de troca.
+	{"imprime_pergunta", Message, "Este PDF tem alterações não salvas. A impressão usa o arquivo gravado. Salvar e imprimir?"},
+	// Falha de impressão (página que não virou imagem, ou ponte sem painel): causa e próximo passo.
+	{"imprime_falhou", Message, "Uma página não pôde ser preparada para impressão. Tente imprimir de novo; se a falha continuar, salve o PDF e imprima o arquivo salvo."},
+	{"imprime_falhou_botao", Button, "Entendi"},
 	// "%d de %d" é modelo: a janela preenche posição e total com fmt.Sprintf. Fica no catálogo
 	// para o texto de busca ter um único dono, como os outros.
 	{"busca_contagem", Label, "%d de %d"},

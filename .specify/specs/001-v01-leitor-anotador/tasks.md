@@ -87,7 +87,7 @@ Checkpoint: todos os AC headless verdes.
 - [x] T056 → T052, T014, T015. Desfazer/refazer e escopo de foco dos atalhos. AC: AC9.1, AC9.3.
 - [x] T058 → T050, T019a, T024, T054. Restaurar Posição de leitura ao abrir; empilhar posição em salto por sumário, busca e link; Cmd+[ e Cmd+]. internal/ui/. AC: AC9.7.
 - [x] T059 → T052, T028. Cmd+C copia a Seleção pelo clipboard do Gio; sem texto recuperável, aviso e clipboard intacto; foco em campo de texto copia o campo. internal/ui/. AC: AC9.8.
-- [ ] T060 → T051, T028, T034. Cmd+P: pergunta "Salvar e imprimir" com alteração pendente; `NSPrintOperation` com `NSView` que pede cada Página rasterizada ao Go (ADR 0008). internal/ui/, internal/ui/macbridge/. AC: AC8.7.
+- [x] T060 → T051, T028, T034. Cmd+P: pergunta "Salvar e imprimir" com alteração pendente; `NSPrintOperation` com `NSView` que pede cada Página rasterizada ao Go (ADR 0008). internal/ui/, internal/ui/macbridge/. AC: AC8.7.
 - [ ] T057 → T050, T051. Claro/escuro, carregamento > 200 ms, Reduzir movimento. AC: AC9.2, AC9.6.
 
 Checkpoint: checklist manual de US8 e US9 preenchível.

@@ -919,3 +919,29 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - A quebra de linha do AC9.8(a) é testada com PDF sintético, não com basic.pdf; trocar a fixture mexe em goldens, que precisam de olho humano.
   - O menu Editar > Copiar com o campo de busca aberto não faz nada; só a tecla Cmd+C copia o campo.
   - Erro do motor e texto vazio mostram o mesmo aviso.
+
+## 2026-12-01 — T060
+
+- **Feito:** T060, Cmd+P imprime por raster do motor (AC8.7, ADR 0008).
+  - Decisão pura `decidePrint` e fluxo `fluxoImprime` com portas: com alteração pendente, a pergunta "Salvar e imprimir" / "Cancelar" vem antes de qualquer página; o painel só abre depois do save, e o motor é recarregado antes (senão o papel perderia as anotações gravadas).
+  - Save por `gravaPendentes`, que serve Cmd+S e Cmd+P. Devolve também se o arquivo ficou limpo: duplicata cancelada não conta como salva.
+  - Ponte: `NSPrintOperation` com `GioImpressaoView` (knowsPageRange, rectForPage, drawRect). O raster vem do Go por `gioPrintaPagina`, copiado para memória C e liberado pelo CGDataProvider.
+  - Go valida o índice que vem do C, o tamanho de página e o tamanho do raster antes de cruzar a fronteira.
+  - Render com `Print: true`, `Annotations: true` e `PrintDPI`; o teto de 64 MP e o prazo de 5 s já estão no motor.
+  - `ActPrint` roteado para `tentaImprimir` em `aplicaAcao`, sem ação nova no keymap.
+- **Gate de trava:** `macbridge.Imprime` e `e.impressora` entram em `primitivasBloqueantes`.
+- **AC8.7(a):** `TestPrintBasicP1Tamanho` (300 dpi), `TestPrintGiganteReduzDentroDoTeto` (64 MP) e `TestRenderFlags` (ANNOT|PRINTING, unitário sobre a função que o RenderPage chama).
+- **AC8.7(b):** `TestDecidePrint`, `TestFluxoImprimeCancelar`, `TestFluxoImprimeSalvaAntesDoPainel`, `TestFluxoImprimeFalhaDoSaveNaoImprime`, `TestFluxoImprimeLimpoNaoPergunta`.
+- **Mutantes (reprovam):** M1 decisão sempre direta; M2 painel antes do save; M3 Cancelar ignorado; M4 falha do save ignorada; M5 rotação sem troca; M6 página zero aceita; M7 tamanho sem teto; M8 buffer maior aceito; M10 página vazia aceita; G1 e G2 (chamada de impressão sob trava, reprovadas pelo gate).
+- **Mutante sobrevivente:** o teto de área em `rasterValido` (M9). A checagem de comprimento do buffer já recusa o caso que o teto cobriria; a checagem fica como defesa contra overflow, sem teste que a distinga.
+- **Checklist manual (AC8.7c)** (não marcado):
+  - Cmd+P abre o painel nativo;
+  - intervalo de páginas e "Salvar como PDF" funcionam;
+  - anotações salvas aparecem no papel;
+  - com alteração não salva, a pergunta aparece e Cancelar não imprime nada.
+- **Achados abertos:**
+  - Cada página é renderizada a cada `drawRect`, sem cache entre prévias. Medir o tempo por página no M5 (ADR 0008 revisa acima de 2 s).
+  - `C.CBytes` copia até 256 MB por página de 64 MP, então o pico transitório dobra. Medir.
+  - Falha de render vira página em branco com aviso depois do painel, não antes.
+  - A checagem de geração da `desenha` e o `TryLock` não têm teste unitário; ficam pela revisão e pelo checklist.
+  - O estado habilitado de Imprimir no menu não reflete o documento aberto.

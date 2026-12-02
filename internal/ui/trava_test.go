@@ -33,6 +33,11 @@ var primitivasBloqueantes = map[string]bool{
 	"e.leitura.Put":       true,
 	"e.leitura.Get":       true,
 	"store.Canonical":     true,
+	// Impressão (AC8.7): o painel é modal na main thread e espera o render de cada página. Com e.mu
+	// preso, o laço de quadros esperaria a main thread e a main thread esperaria a trava. A porta
+	// e.impressora é o campo que chama a ponte; macbridge.Imprime é a chamada direta.
+	"macbridge.Imprime": true,
+	"e.impressora":      true,
 }
 
 func TestNadaBloqueanteComTravaPresa(t *testing.T) {
