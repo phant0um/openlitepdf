@@ -110,6 +110,9 @@ type estado struct {
 	leitura *readstate.Store
 	// imprimindo impede dois Cmd+P sobre o mesmo documento enquanto o primeiro ainda pergunta ou salva.
 	imprimindo atomic.Bool
+	// temDocumento fica true quando o primeiro documento abre. Atômico porque o menu pergunta da
+	// main thread do AppKit (Callbacks.Habilitada), que não pode esperar e.mu.
+	temDocumento atomic.Bool
 	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
 	impressora Impressora
 	// escuro e reduzMovimento guardam a aparência do sistema (AC9.2, AC9.6). Escritos pela goroutine
@@ -449,6 +452,9 @@ func (e *estado) callbacksMac() macbridge.Callbacks {
 		// WHY go: o clique do botão chega na main thread do AppKit, que não pode esperar a pergunta.
 		OnFechar: func() { go e.tentaFechar() },
 		OnSair:   func() { go e.tentaSair() },
+		Habilitada: func(a domain.Action) bool {
+			return acaoHabilitada(a, e.temDocumento.Load())
+		},
 	}
 }
 
@@ -555,6 +561,7 @@ func (e *estado) abreCaminho(caminho string) {
 		}
 		e.mu.Lock()
 		e.modelo = viewer.Novo(infos)
+		e.temDocumento.Store(true)
 		// WHY antes de liberar a trava: a posição guardada entra junto com o modelo novo, para o
 		// primeiro quadro já mostrar a página certa e não a Página 1 seguida de um pulo.
 		if temPos {

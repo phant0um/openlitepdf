@@ -206,3 +206,14 @@ func (e *estado) rasterizaParaImpressao(gen uint64) macbridge.Desenho {
 		return macbridge.Raster{W: img.Bounds().Dx(), H: img.Bounds().Dy(), RGBA: img.Pix}, true
 	}
 }
+
+// acaoHabilitada decide se o item de menu da ação fica ativo. Imprimir sem documento não tem o
+// que imprimir, então o item fica cinza e o Cmd+P não dispara. WHY só Imprimir: as outras ações
+// sem documento já são no-op silencioso ou abrem algo (Abrir), e apagar o menu inteiro esconderia
+// atalhos que a pessoa usa para descobrir o app.
+func acaoHabilitada(a domain.Action, temDocumento bool) bool {
+	if a == domain.ActPrint {
+		return temDocumento
+	}
+	return true
+}

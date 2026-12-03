@@ -1087,3 +1087,11 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Correção no verify-report:** o commit `b63b431` levou um U+202E cru e o `make ci` (bidi-check) reprovou; trocado por texto. Eu não tinha rodado `make ci` antes daquele commit.
 - **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/writer/...` verde.
 - **Em aberto:** item de menu Imprimir habilitado sem documento (ObjC); sem estado visual de erro por página; o ramo `ctx.Err() == nil` do render sem teste próprio.
+
+## 2026-12-02 — Menu Imprimir apagado sem documento
+
+- **Pedido do humano:** desabilitar Imprimir quando não há documento aberto.
+- **Como:** `GioPonteAlvo` ganhou `validateMenuItem:` (ObjC). Para itens de ação ele pergunta ao Go pelo export `gioPonteHabilitada`, que delega à regra pura `macbridge.AcaoHabilitada` (callback nil = item ativo, o comportamento anterior). A janela liga `Callbacks.Habilitada` a `acaoHabilitada(a, e.temDocumento.Load())`: só `ActPrint` apaga sem documento. `temDocumento` é atômico porque o AppKit pergunta da main thread, que não pode esperar `e.mu`. Item cinza também bloqueia o Cmd+P no AppKit.
+- **Testes:** `TestAcaoHabilitada` (macbridge), `TestAcaoHabilitadaImprimirPedeDocumento` e `TestCallbacksHabilitadaSegueDocumento` (ui). Mutantes reprovados: regra devolve true sempre; `callbacksMac` sem `Habilitada`; `AcaoHabilitada` ignora o callback.
+- **Gates:** `make lint` 0, `make ci` 0, `make integration` 0, `go test -race ./internal/ui/...` verde.
+- **Checklist manual (humano):** abrir o app sem documento e ver Arquivo > Imprimir cinza e Cmd+P sem efeito; abrir um PDF e ver o item ativo. O caminho ObjC só foi compilado.

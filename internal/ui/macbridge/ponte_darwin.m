@@ -56,6 +56,15 @@ static NSString *gioTexto(const char *c) {
 - (void)pedeSair:(id)sender {
 	gioPonteSair();
 }
+// validateMenuItem: é o protocolo do AppKit para acender ou apagar um item. HOW: o AppKit chama
+// isto no alvo antes de mostrar o menu e antes de aceitar o atalho; NO deixa o item cinza e
+// também bloqueia o atalho. Só os itens de ação perguntam ao Go; pedeSair fica sempre ativo.
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+	if ([item action] != @selector(disparaAcao:)) {
+		return YES;
+	}
+	return gioPonteHabilitada([[item representedObject] intValue]) != 0;
+}
 @end
 
 // gioDragEntra diz ao AppKit que a janela aceita arrastar arquivo. Só anuncia a intenção:

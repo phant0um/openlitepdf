@@ -211,6 +211,14 @@ func gioPonteSair() {
 	}
 }
 
+// gioPonteHabilitada responde ao validateMenuItem: do alvo dos itens de ação. Roda na main
+// thread a cada abertura de menu, então só lê o ponteiro atômico e delega à regra pura.
+//
+//export gioPonteHabilitada
+func gioPonteHabilitada(acao C.int) C.int {
+	return boolC(AcaoHabilitada(atual.Load(), domain.Action(acao)))
+}
+
 //export gioPonteArquivos
 func gioPonteArquivos(caminhos **C.char, n C.int) {
 	cs := unsafe.Slice(caminhos, int(n))

@@ -22,6 +22,21 @@ type Callbacks struct {
 	OnFechar func()
 	// OnSair é o Cmd+Q. Mesmo contrato de OnFechar: o Go pergunta e chama Sai quando puder.
 	OnSair func()
+	// Habilitada diz se o item de menu da ação aparece ativo. O AppKit pergunta isto toda vez que
+	// abre o menu ou testa um atalho (validateMenuItem:), sempre na main thread. Por isso a resposta
+	// tem de ser imediata: ler um atômico, nunca pegar trava nem chamar o motor. Nil = tudo ativo.
+	Habilitada func(a domain.Action) bool
+}
+
+// AcaoHabilitada é a regra da ponte para o validateMenuItem:. WHY função pura separada do export
+// cgo: o teste roda em qualquer sistema e sem AppKit. WHY nil vira true: sem resposta do Go o
+// item fica ativo, que era o comportamento antes desta função existir; desligar por falta de
+// callback deixaria o menu inteiro cinza por um erro de montagem.
+func AcaoHabilitada(cb *Callbacks, a domain.Action) bool {
+	if cb == nil || cb.Habilitada == nil {
+		return true
+	}
+	return cb.Habilitada(a)
 }
 
 // Item é uma entrada do menu. Titulo é o ID do catálogo e nunca o texto: o rótulo que a pessoa
