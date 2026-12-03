@@ -8,6 +8,7 @@ import (
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
+	"openlitepdf/internal/ui/macbridge"
 )
 
 // AC8.7(b): com alteração não salva, Cmd+P devolve a pergunta e nenhuma página vai ao painel antes do
@@ -97,5 +98,24 @@ func TestTamanhosDasPaginas(t *testing.T) {
 		if math.Abs(got[i].W-q.w) > 1e-9 || math.Abs(got[i].H-q.h) > 1e-9 {
 			t.Errorf("página %d = %vx%v; quer %vx%v", i+1, got[i].W, got[i].H, q.w, q.h)
 		}
+	}
+}
+
+// Item de menu e Cmd+P sem documento aberto: nada a imprimir, então nenhuma página sai e a flag
+// de impressão não fica presa. WHY teste no estado zero: tentaImprimir devolve antes de tocar na
+// pergunta do AppKit, então o teste roda sem a main thread e sem NSAlert. O painel fake conta as
+// chamadas; zero chamadas é a prova de que a ação virou no-op.
+func TestImprimeSemDocumentoEhNoOp(t *testing.T) {
+	chamadas := 0
+	e := &estado{impressora: func(string, []macbridge.Tamanho, macbridge.Desenho) error {
+		chamadas++
+		return nil
+	}}
+	e.tentaImprimir()
+	if chamadas != 0 {
+		t.Fatalf("painel chamado %d vezes sem documento; quer 0", chamadas)
+	}
+	if e.imprimindo.Load() {
+		t.Fatal("flag imprimindo ficou presa depois de Cmd+P sem documento")
 	}
 }

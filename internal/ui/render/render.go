@@ -32,10 +32,13 @@ type Renderer struct {
 	cache *pagecache.Cache[*image.RGBA]
 	avisa func() // chamado depois de cada página pronta; a janela faz Invalidate
 
-	mu     sync.Mutex
-	fila   []*trabalho
-	emVoo  map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
-	acorda chan struct{}       // sinal de um item: buffer 1, para o envio nunca bloquear a janela
+	mu    sync.Mutex
+	fila  []*trabalho
+	emVoo map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
+	// falhou marca as páginas cujo render deu erro real neste documento. WHY marca: sem ela, Imagem
+	// pediria a mesma página a cada quadro e a janela nunca saberia que o render não vai chegar.
+	falhou map[Chave]bool
+	acorda chan struct{} // sinal de um item: buffer 1, para o envio nunca bloquear a janela
 	fecha  chan struct{}
 	pronto chan struct{} // fechado quando o dono sai do laço
 
@@ -49,6 +52,7 @@ func Novo(cache *pagecache.Cache[*image.RGBA], avisa func()) *Renderer {
 		cache:  cache,
 		avisa:  avisa,
 		emVoo:  map[Chave]*trabalho{},
+		falhou: map[Chave]bool{},
 		acorda: make(chan struct{}, 1),
 		fecha:  make(chan struct{}),
 		pronto: make(chan struct{}),
@@ -141,11 +145,24 @@ func (r *Renderer) Imagem(pagina int, escala float64) (*image.RGBA, bool) {
 		r.mu.Unlock()
 		return nil, false
 	}
+	// WHY sair sem pedir: página que já falhou não volta à fila. Erro do motor é determinístico
+	// para a mesma página, e repetir a cada quadro só gastaria o motor.
+	if r.falhou[chave] {
+		r.mu.Unlock()
+		return nil, false
+	}
 	ctx, cancela := context.WithCancel(context.Background())
 	t := &trabalho{ctx: ctx, cancela: cancela, chave: &chave}
 	t.executa = func(ctx context.Context, eng engine.Engine) {
 		img, err := eng.RenderPage(ctx, pagina, engine.RenderOptions{Scale: escala, Annotations: true})
 		if err != nil {
+			// WHY só marca com contexto vivo: página que sai da tela cancela o próprio render, e marcá-la
+			// como falha a deixaria sem imagem até trocar o documento.
+			if ctx.Err() == nil {
+				r.mu.Lock()
+				r.falhou[chave] = true
+				r.mu.Unlock()
+			}
 			return // página que falha fica com placeholder; o erro não derruba a rolagem
 		}
 		r.cache.Put(chave, img, int64(len(img.Pix)))
@@ -158,6 +175,15 @@ func (r *Renderer) Imagem(pagina int, escala float64) (*image.RGBA, bool) {
 	default:
 	}
 	return nil, false
+}
+
+// Falhou diz se o render da página na escala pedida já falhou neste documento. A janela usa isto
+// para tirar o indicador de carregando: sem esse aviso, a página ficaria pendente para sempre,
+// porque Imagem não a pede de novo.
+func (r *Renderer) Falhou(pagina int, escala float64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.falhou[Chave{Page: pagina, ScaleMilli: int(escala * 1000)}]
 }
 
 // Mantem cancela os renders que não estão na lista de páginas visíveis. Chamada a cada
@@ -213,6 +239,8 @@ func (r *Renderer) descarta() {
 		t.cancela()
 	}
 	r.emVoo = map[Chave]*trabalho{}
+	// WHY zerar: a falha era do documento anterior; o novo tem direito a tentar as mesmas páginas.
+	r.falhou = map[Chave]bool{}
 	r.fila = nil
 	r.cache.Clear()
 }

@@ -2,6 +2,7 @@ package gravacao
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/store"
 	"openlitepdf/internal/ui/edicao"
+	"openlitepdf/internal/worker"
 	"openlitepdf/internal/writer/fake"
 )
 
@@ -108,5 +110,33 @@ func TestDataDoPedidoEmUTC(t *testing.T) {
 	}
 	if want := "D:20261201050507Z"; req.Date != want {
 		t.Fatalf("Date = %q; quer %q", req.Date, want)
+	}
+}
+
+// F-05: o rename já publicou o arquivo quando só o fsync do diretório falha. O Result com o SHA novo
+// vem junto com ErrSyncDiretorio; o adaptador guarda o SHA, só loga e devolve nil. O segundo save
+// tem de partir do SHA novo: o teste prova isso pelo openSHA que chega ao store.
+func TestSyncDiretorioGuardaSHANovo(t *testing.T) {
+	a, _ := novoAdaptador(t, []byte("%PDF-1.7"), []byte("x"))
+	shaAbertura := a.SHA
+	var openSHAs []string
+	a.salva = func(_ context.Context, _ store.Saver, _, sha string, _ worker.Request) (store.Result, error) {
+		openSHAs = append(openSHAs, sha)
+		if len(openSHAs) == 1 {
+			return store.Result{SHA256: "sha-novo"}, fmt.Errorf("gravado, mas fsync: %w", store.ErrSyncDiretorio)
+		}
+		return store.Result{SHA256: "sha-terceiro"}, nil
+	}
+	if _, err := a.Grava(context.Background(), marcacaoValida("um")); err != nil {
+		t.Fatalf("ErrSyncDiretorio com SHA novo deveria virar log e nil; veio %v", err)
+	}
+	if a.SHA != "sha-novo" {
+		t.Fatalf("SHA do adaptador = %q; quer o SHA novo do Result", a.SHA)
+	}
+	if _, err := a.Grava(context.Background(), marcacaoValida("dois")); err != nil {
+		t.Fatalf("segundo save: %v", err)
+	}
+	if len(openSHAs) != 2 || openSHAs[0] != shaAbertura || openSHAs[1] != "sha-novo" {
+		t.Fatalf("openSHAs = %v; quer [%s sha-novo]", openSHAs, shaAbertura)
 	}
 }

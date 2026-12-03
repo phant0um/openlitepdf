@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"openlitepdf/internal/ui/macbridge"
+	"openlitepdf/internal/ui/render"
 )
 
 // Aparência e indicador de carregamento (AC9.2, AC9.6). A decisão fica em funções puras para o
@@ -58,6 +59,15 @@ func deveMostrarCarregando(inicio, agora time.Time, pendente bool) bool {
 		return false
 	}
 	return agora.Sub(inicio) >= limiarCarregando
+}
+
+// atualizaCarregando tira a página do indicador quando o render termina, com imagem ou com falha.
+// WHY apagar na falha: o render com erro não volta a chegar, então a chave ficaria no mapa e o
+// indicador nunca sairia. Página ainda pendente não mexe na chave; quem a grava é desenhaCarregando.
+func atualizaCarregando(carregando map[render.Chave]time.Time, chave render.Chave, pronta, falhou bool) {
+	if pronta || falhou {
+		delete(carregando, chave)
+	}
 }
 
 // instanteDoLimiar é a hora em que o indicador deve aparecer. O laço de quadros pede redesenho

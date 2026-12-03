@@ -1076,3 +1076,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Checklist manual (humano), no verify-report seção 3:** US8, US9, RSS rolando documento grande na UI (AC1.6), impressão real e ponte ObjC (T091 F-02, F-06/F-07), tabela openlitepdf × Foxit (frio, quente, primeira página, percorrer, RSS após fechar).
 - **Em aberto:** AC1.4 com PDF real (`OLP_REAL_PDF`) não medido hoje; T008 bloqueia AC5.1/AC5.2 e o golden de T027; alguns casos finos (AC6.7 espaço/tab em URI, AC9.4 desempate do painel, exit codes de AC6.4/AC6.10/AC7.4) passaram mas o relatório não afirma o caso exato; AC1.3-frio e AC4.11 têm histórico de flake.
 - **T092:** segue `[ ]` com nota de parcial até o humano preencher os checklists.
+
+## 2026-12-02 — Pendências pequenas pós-T091
+
+- **ErrSyncDiretorio na UI:** `gravacao.Adaptador` ganhou o seam não exportado `salva`. `TestSyncDiretorioGuardaSHANovo` prova que o SHA novo é guardado, o erro vira log e o próximo save usa o SHA novo. Mutante "ramo desligado" reprova.
+- **F-14:** mutantes "produção devolve 0" e "sem a folga de 64 MiB" reprovam os testes de `teto_temporario_test.go`. Nenhum reforço preciso.
+- **Imprimir sem documento:** já era no-op (`tentaImprimir` sai com documento nil). `TestImprimeSemDocumentoEhNoOp` trava isso. Mutante só no guard de `tentaImprimir` sobrevive por ser equivalente (`imprimeSalvo` tem guard próprio); tirando os dois, reprova. O item de menu continua habilitado: desabilitar exige `validateMenuItem` na ponte ObjC.
+- **Indicador de carregando eterno:** `render.Renderer` marca a página em `falhou` quando o render dá erro com o contexto vivo; `Imagem` não pede de novo e `Falhou` avisa a janela. `atualizaCarregando` (função pura) tira a chave do mapa em imagem pronta ou falha; a página que falhou fica só com o fundo. Troca de documento zera as marcas. Três mutantes reprovam.
+- **Mudança de comportamento:** página com erro do motor, inclusive `ErrRenderTimeout`, não é mais pedida a cada quadro. Antes um PDF hostil fazia o motor tentar 5 s por quadro sem fim. Volta a tentar com outro zoom ou ao reabrir o documento.
+- **Correção no verify-report:** o commit `b63b431` levou um U+202E cru e o `make ci` (bidi-check) reprovou; trocado por texto. Eu não tinha rodado `make ci` antes daquele commit.
+- **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/writer/...` verde.
+- **Em aberto:** item de menu Imprimir habilitado sem documento (ObjC); sem estado visual de erro por página; o ramo `ctx.Err() == nil` do render sem teste próprio.

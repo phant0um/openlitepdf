@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 	"time"
+
+	"openlitepdf/internal/ui/render"
 )
 
 // AC9.6 e AC9.2: a paleta muda entre claro e escuro, mas a cor da página pendente no claro segue
@@ -66,5 +68,27 @@ func TestUsaAnimacao(t *testing.T) {
 	}
 	if !UsaAnimacao(false) {
 		t.Fatal("Reduzir movimento desligado perdeu a animação")
+	}
+}
+
+// Item 4: render que termina (com imagem ou com falha) tira a página do indicador; só o render
+// pendente mantém a chave. Sem isso a falha deixaria o indicador para sempre.
+func TestAtualizaCarregando(t *testing.T) {
+	chave := render.Chave{Page: 3, ScaleMilli: 1000}
+	casos := []struct {
+		nome           string
+		pronta, falhou bool
+		quer           bool // a chave deve continuar no mapa?
+	}{
+		{"pendente mantém a chave", false, false, true},
+		{"falha tira a chave", false, true, false},
+		{"pronta tira a chave", true, false, false},
+	}
+	for _, c := range casos {
+		m := map[render.Chave]time.Time{chave: time.Unix(1, 0)}
+		atualizaCarregando(m, chave, c.pronta, c.falhou)
+		if _, ok := m[chave]; ok != c.quer {
+			t.Fatalf("%s: chave presente = %v; quer %v", c.nome, ok, c.quer)
+		}
 	}
 }

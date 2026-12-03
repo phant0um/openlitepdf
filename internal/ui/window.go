@@ -292,18 +292,25 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 		pagina := clip.Rect(image.Rect(0, 0, wPx, hPx)).Push(gtx.Ops)
 		chave := render.Chave{Page: n, ScaleMilli: int(escala * 1000)}
-		if img, ok := e.rend.Imagem(n, escala); ok {
+		img, ok := e.rend.Imagem(n, escala)
+		// WHY Falhou só sem imagem: página pronta nunca falha, e consultar antes seria trabalho à toa.
+		falhou := !ok && e.rend.Falhou(n, escala)
+		atualizaCarregando(e.carregando, chave, ok, falhou)
+		if ok {
 			// IMAGEM: PaintOp preenche o clip com a imagem; a página ocupa o clip inteiro.
 			// WHY sem tinta: a imagem é o pixel do PDF e não muda com o tema (AC9.6).
 			paint.NewImageOp(img).Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
-			delete(e.carregando, chave)
 		} else {
 			// WHY pintar o fundo antes do indicador: o PaintOp usa a última cor definida. Se o
 			// indicador viesse antes, a página inteira sairia na cor do indicador.
 			paint.ColorOp{Color: pal.Pagina}.Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
-			e.desenhaCarregando(gtx, chave, wPx, hPx, pal)
+			// WHY sem indicador na falha: o render não vai chegar, e o indicador seria mentira.
+			// Não há estado de erro por página no código hoje; a página fica com o fundo.
+			if !falhou {
+				e.desenhaCarregando(gtx, chave, wPx, hPx, pal)
+			}
 		}
 		// WHY depois da imagem: seleção e marcas ficam por cima do render, sem entrar no cache.
 		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {

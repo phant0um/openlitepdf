@@ -29,6 +29,11 @@ type Adaptador struct {
 	SHA string
 	// Agora fornece o instante da anotação (campo /M). Nil usa o relógio do sistema.
 	Agora func() time.Time
+	// salva é o seam do Save. Nil usa s.Save; só o teste preenche, para forçar o Result que o store
+	// devolveria junto com ErrSyncDiretorio, que não dá para produzir de fora do pacote store.
+	// WHY campo de função e não interface: o adaptador já recebe o Saver concreto, e um campo
+	// não-exportado não muda a API pública nem o comportamento de produção.
+	salva func(ctx context.Context, s store.Saver, caminho, sha string, req worker.Request) (store.Result, error)
 }
 
 // Compilação falha se o adaptador deixar de cumprir a porta do editor.
@@ -46,7 +51,7 @@ func (a *Adaptador) Grava(ctx context.Context, p edicao.Pedido) (edicao.Resposta
 	// WHY copiar o Saver: AllowDuplicate é por pedido. Gravar a flag no adaptador faria a
 	// confirmação de uma anotação valer para as seguintes.
 	s.AllowDuplicate = p.AllowDuplicate
-	res, err := s.Save(ctx, a.Caminho, a.SHA, req)
+	res, err := a.chamaSave(ctx, s, req)
 	// WHY o SHA entra antes de olhar o erro: quando só o fsync do diretório falhou, o rename já
 	// publicou o arquivo novo. Não gravar o SHA aqui faria o próximo save reprovar com ErrDiskChanged.
 	// A anotação foi gravada, então a pendência sai. A falha de durabilidade fica só no log: devolver
@@ -66,6 +71,15 @@ func (a *Adaptador) Grava(ctx context.Context, p edicao.Pedido) (edicao.Resposta
 	// e o segundo save reprova com ErrDiskChanged.
 	a.SHA = res.SHA256
 	return edicao.Resposta{}, nil
+}
+
+// chamaSave passa pelo seam quando ele existe e pelo store.Saver real no caso normal. WHY um
+// único ponto de chamada: o teste troca só a ida ao store, e o tratamento do Result fica igual.
+func (a *Adaptador) chamaSave(ctx context.Context, s store.Saver, req worker.Request) (store.Result, error) {
+	if a.salva != nil {
+		return a.salva(ctx, s, a.Caminho, a.SHA, req)
+	}
+	return s.Save(ctx, a.Caminho, a.SHA, req)
 }
 
 // agora devolve o instante configurado ou o do sistema.

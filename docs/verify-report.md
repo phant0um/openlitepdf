@@ -143,7 +143,7 @@ Nenhum item foi marcado. Só o humano marca.
 - [ ] AC8.2: rolar um documento de 300 páginas (`testdata/perf-300p.pdf`) sem travar. Testar Cmd+= e Cmd+- para zoom.
 - [ ] AC8.3: arrastar sobre um trecho de texto e aplicar highlight, sublinhado e nota. Os três devem aparecer.
 - [ ] AC8.4: Cmd+S salva. Com alteração não salva, fechar a janela pergunta antes.
-- [ ] AC8.5: clicar num link URI pede confirmação e mostra a URL inteira. Testar um link `https`, um `http`, um `mailto`. A URL mostrada escapa U+202E como `‮`. O host aparece em punycode quando for IDN.
+- [ ] AC8.5: clicar num link URI pede confirmação e mostra a URL inteira. Testar um link `https`, um `http`, um `mailto`. A URL mostrada escapa o caractere U+202E (em vez de exibi-lo cru). O host aparece em punycode quando for IDN.
 - [ ] AC8.6: `make app` e `codesign --verify` (já passou hoje). Depois, no Finder, clicar com o botão direito num PDF, "Abrir com", escolher OpenLitePDF.app. O documento deve abrir.
 - [ ] AC8.7 (c): Cmd+P abre o painel de impressão. Imprimir ou gerar PDF do `testdata/basic.pdf`. Conferir que a página sai em branco ou inteira.
 

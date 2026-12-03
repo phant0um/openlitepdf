@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"errors"
 	"image"
 	"sync/atomic"
 	"testing"
@@ -139,5 +140,47 @@ func TestReabrirFechaMotorAnteriorUmaVez(t *testing.T) {
 	}
 	if got := b.fechos.Load(); got != 0 {
 		t.Fatalf("motor novo fechado %d vezes, esperado 0", got)
+	}
+}
+
+// contaFalha conta as chamadas de render que chegam ao motor, para provar que uma página com erro
+// não volta à fila a cada quadro. WHY atômico: o render roda na goroutine dona e o teste lê de fora.
+type contaFalha struct {
+	*fake.Fake
+	n atomic.Int32
+}
+
+func (c *contaFalha) RenderPage(ctx context.Context, pagina int, opt engine.RenderOptions) (*image.RGBA, error) {
+	c.n.Add(1)
+	return c.Fake.RenderPage(ctx, pagina, opt)
+}
+
+// Item 4 (carregando eterno): erro real do motor marca a página como falha e ela não é pedida de
+// novo. Sem a marca, a janela não teria como tirar o indicador e Imagem refaria o pedido a cada quadro.
+func TestRenderFalhaMarcaESemRepedir(t *testing.T) {
+	f := novoFake(1)
+	f.RenderErr = errors.New("falha injetada")
+	motor := &contaFalha{Fake: f}
+	r := Novo(pagecache.New[*image.RGBA](pagecache.DefaultBudget), func() {})
+	defer r.Fecha()
+	if err := r.Abre(func() (engine.Engine, error) { return motor, motor.Open(context.Background(), nil) }); err != nil {
+		t.Fatalf("definir motor: %v", err)
+	}
+	r.Imagem(1, 1.0)
+	prazo := time.Now().Add(5 * time.Second)
+	for !r.Falhou(1, 1.0) {
+		if time.Now().After(prazo) {
+			t.Fatal("render com erro não foi marcado como falha")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for i := 0; i < 5; i++ {
+		if _, ok := r.Imagem(1, 1.0); ok {
+			t.Fatal("página com falha virou imagem")
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := motor.n.Load(); n != 1 {
+		t.Fatalf("RenderPage chamado %d vezes; quer 1 (falha não pode virar retry a cada quadro)", n)
 	}
 }
