@@ -1,7 +1,54 @@
-// Aparência do sistema (AC9.2 e AC9.6). Só leitura: nada aqui chama dispatch_sync, então pode
-// rodar numa goroutine comum sem risco de deadlock com a main thread.
+// Aparência do sistema (AC9.2 e AC9.6). Leitura e registro de observador: nada aqui chama
+// dispatch_sync, então pode rodar numa goroutine comum sem risco de deadlock com a main thread.
+// Compilado SEM ARC (MRC): retain e release são manuais; o observador é um singleton que nunca sai.
 
 #import <Cocoa/Cocoa.h>
+
+// Definido em Go (aparencia_darwin.go, //export). Só protótipo aqui: definir neste arquivo
+// duplicaria o símbolo na ligação.
+extern void gioPonteAparenciaMudou(void);
+
+// WHY singleton que nunca é liberado: os centros de notificação guardam o observador sem retain.
+// Se ele fosse liberado, a próxima notificação mandaria mensagem para memória já devolvida.
+@interface PonteAparenciaObservador : NSObject
+- (void)mudou:(NSNotification *)nota;
+@end
+
+@implementation PonteAparenciaObservador
+- (void)mudou:(NSNotification *)nota {
+    // WHY @autoreleasepool: a notificação chega fora de qualquer pool do Go; sem ele o que o
+    // AppKit autorelease ao entregar a mensagem fica pendurado até drenar algum pool externo.
+    @autoreleasepool {
+        gioPonteAparenciaMudou();
+    }
+}
+@end
+
+// ponte_aparencia_registra registra os dois observadores uma vez só. WHY dispatch_once: o Go pode
+// chamar de novo (cada abertura de janela) e um segundo registro dobraria cada aviso.
+void ponte_aparencia_registra(void) {
+    static dispatch_once_t umaVez;
+    dispatch_once(&umaVez, ^{
+        // WHY alloc sem release: é o singleton descrito acima; o par retain/release aqui seria o erro.
+        PonteAparenciaObservador *observador = [[PonteAparenciaObservador alloc] init];
+        @autoreleasepool {
+            // WHY NSDistributedNotificationCenter: é onde o macOS anuncia a troca claro/escuro
+            // para todos os processos. Não garante entrega, por isso o Go mantém polling lento.
+            [[NSDistributedNotificationCenter defaultCenter]
+                addObserver:observador
+                   selector:@selector(mudou:)
+                       name:@"AppleInterfaceThemeChangedNotification"
+                     object:nil];
+            // WHY centro do NSWorkspace: a preferência "Reduzir movimento" sai por aqui, não pelo
+            // centro distribuído.
+            [[[NSWorkspace sharedWorkspace] notificationCenter]
+                addObserver:observador
+                   selector:@selector(mudou:)
+                       name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                     object:nil];
+        }
+    });
+}
 
 // WHY NSUserDefaults e não NSApp.effectiveAppearance: effectiveAppearance é propriedade de
 // AppKit que pede a main thread; AppleInterfaceStyle é a preferência global que o macOS escreve

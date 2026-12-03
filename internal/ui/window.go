@@ -299,21 +299,29 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		// WHY Falhou só sem imagem: página pronta nunca falha, e consultar antes seria trabalho à toa.
 		falhou := !ok && e.rend.Falhou(n, escala)
 		atualizaCarregando(e.carregando, chave, ok, falhou)
-		if ok {
+		// WHY a espera só com render pendente: página pronta ou com falha não tem o que esperar, e
+		// gravar início para elas deixaria a chave no mapa.
+		mostra := !ok && !falhou && e.esperaCarregando(gtx, chave)
+		switch estadoPagina(ok, falhou, mostra) {
+		case estadoImagem:
 			// IMAGEM: PaintOp preenche o clip com a imagem; a página ocupa o clip inteiro.
 			// WHY sem tinta: a imagem é o pixel do PDF e não muda com o tema (AC9.6).
 			paint.NewImageOp(img).Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
-		} else {
+		case estadoCarregando:
 			// WHY pintar o fundo antes do indicador: o PaintOp usa a última cor definida. Se o
 			// indicador viesse antes, a página inteira sairia na cor do indicador.
 			paint.ColorOp{Color: pal.Pagina}.Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
-			// WHY sem indicador na falha: o render não vai chegar, e o indicador seria mentira.
-			// Não há estado de erro por página no código hoje; a página fica com o fundo.
-			if !falhou {
-				e.desenhaCarregando(gtx, chave, wPx, hPx, pal)
-			}
+			e.desenhaCarregando(gtx, wPx, hPx, pal)
+		case estadoFalhou:
+			// WHY aviso e não indicador: a falha não volta, e um spinner diria que a página ainda chega.
+			paint.ColorOp{Color: pal.Pagina}.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			e.desenhaAvisoFalha(gtx, wPx, hPx, pal)
+		default:
+			paint.ColorOp{Color: pal.Pagina}.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
 		}
 		// WHY depois da imagem: seleção e marcas ficam por cima do render, sem entrar no cache.
 		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {
@@ -336,12 +344,12 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
 
-// desenhaCarregando mostra o indicador sobre a página pendente depois de 200 ms (AC9.2). Antes do
-// limiar não desenha e pede um quadro exatamente no instante do limiar, para o indicador aparecer
-// mesmo sem nenhum evento do usuário.
+// esperaCarregando diz se o indicador já deve aparecer para a página pendente (AC9.2). Antes do
+// limiar pede um quadro exatamente no instante do limiar, para o indicador aparecer mesmo sem
+// nenhum evento do usuário.
 // WHY gravar o início no primeiro quadro em que a página falta: é a única medida que o laço tem do
 // tempo de render; o motor não expõe o instante em que o pedido começou.
-func (e *estado) desenhaCarregando(gtx layout.Context, chave render.Chave, wPx, hPx int, pal paleta) {
+func (e *estado) esperaCarregando(gtx layout.Context, chave render.Chave) bool {
 	inicio, ja := e.carregando[chave]
 	if !ja {
 		inicio = gtx.Now
@@ -349,8 +357,14 @@ func (e *estado) desenhaCarregando(gtx layout.Context, chave render.Chave, wPx, 
 	}
 	if !deveMostrarCarregando(inicio, gtx.Now, true) {
 		gtx.Execute(op.InvalidateCmd{At: instanteDoLimiar(inicio)})
-		return
+		return false
 	}
+	return true
+}
+
+// desenhaCarregando desenha a caixa do indicador no centro da página. Só é chamada depois de
+// esperaCarregando dizer que o limiar passou.
+func (e *estado) desenhaCarregando(gtx layout.Context, wPx, hPx int, pal paleta) {
 	const lado = 24
 	x := (wPx - lado) / 2
 	y := (hPx - lado) / 2

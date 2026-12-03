@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"image/color"
 	"time"
 
@@ -15,10 +16,11 @@ import (
 // WHY 200 ms: abaixo disso a troca de página é lida como atraso normal; acima, parece travamento.
 const limiarCarregando = 200 * time.Millisecond
 
-// intervaloAparencia é a frequência com que a goroutine relê claro/escuro e Reduzir movimento.
-// WHY polling e não notificação: o NSDistributedNotificationCenter exigiria um bloco Objective-C
-// exportado para Go; 1 s é barato (duas leituras de preferência) e a troca de tema é rara.
-const intervaloAparencia = time.Second
+// intervaloSegurancaAparencia é o polling lento que roda junto com a notificação do sistema.
+// WHY polling mesmo com notificação: o NSDistributedNotificationCenter não garante entrega (um aviso
+// pode se perder), então sem este tique uma troca perdida ficaria errada até o próximo evento.
+// 30 s limita esse pior caso e custa só duas leituras de preferência por minuto.
+const intervaloSegurancaAparencia = 30 * time.Second
 
 // paleta reúne as cores de chrome da janela. A página em si nunca passa por aqui: os pixels do
 // render saem intactos, por isso o cinza de página pendente é a única cor de página que sobra.
@@ -28,6 +30,10 @@ type paleta struct {
 	Texto      color.NRGBA
 	Pagina     color.NRGBA // retângulo enquanto a página ainda não foi renderizada
 	Carregando color.NRGBA // indicador de render lento
+
+	// Overlays da página: seleção, marcas pendentes e busca. São cores de interface, não do PDF,
+	// então trocam com o tema. WHY campos aqui e não constantes na janela: uma cor fixa some num
+	// dos modos (azul escuro some no escuro, amarelo claro some no claro sobre a cinza da página).
 }
 
 // paletaPara devolve as cores do modo claro ou escuro. Claro mantém os valores que a janela já
@@ -63,7 +69,7 @@ func deveMostrarCarregando(inicio, agora time.Time, pendente bool) bool {
 
 // atualizaCarregando tira a página do indicador quando o render termina, com imagem ou com falha.
 // WHY apagar na falha: o render com erro não volta a chegar, então a chave ficaria no mapa e o
-// indicador nunca sairia. Página ainda pendente não mexe na chave; quem a grava é desenhaCarregando.
+// indicador nunca sairia. Página ainda pendente não mexe na chave; quem a grava é esperaCarregando.
 func atualizaCarregando(carregando map[render.Chave]time.Time, chave render.Chave, pronta, falhou bool) {
 	if pronta || falhou {
 		delete(carregando, chave)
@@ -86,15 +92,39 @@ func UsaAnimacao(reduzMovimento bool) bool {
 // observaAparencia relê claro/escuro e Reduzir movimento e guarda no cache atômico. Roda numa
 // goroutine própria: a leitura do sistema nunca entra no laço de quadros nem pega e.mu. Quando
 // algo muda, pede um quadro novo para a janela trocar de cor sem esperar um movimento do mouse.
+// WHY notificação primeiro: o sistema avisa na hora da troca, então a janela muda sem atraso de
+// até 1 s. O tique lento segue como rede de segurança (ver intervaloSegurancaAparencia).
 func (e *estado) observaAparencia() {
-	for {
-		escuro := macbridge.Escuro()
-		reduz := macbridge.ReduzMovimento()
+	macbridge.RegistraAparencia()
+	seguranca := time.NewTicker(intervaloSegurancaAparencia)
+	defer seguranca.Stop()
+	le := func() (bool, bool) { return macbridge.Escuro(), macbridge.ReduzMovimento() }
+	aplica := func(escuro, reduz bool) {
 		mudou := e.escuro.Swap(escuro) != escuro
 		mudou = e.reduzMovimento.Swap(reduz) != reduz || mudou
 		if mudou {
 			e.w.Invalidate()
 		}
-		time.Sleep(intervaloAparencia)
+	}
+	// WHY context.Background: o estado ainda não recebe um ctx de saída; a goroutine vive com a
+	// janela, como antes. O laço já aceita ctx, para quando a janela passar a cancelar.
+	laçoAparencia(context.Background(), macbridge.MudancasAparencia(), seguranca.C, le, aplica)
+}
+
+// laçoAparencia é o corpo de observaAparencia com canal e relógio injetados, para o teste rodar sem
+// AppKit e sem esperar 30 s. Lê uma vez ao entrar; depois, espera um de três sinais: saída (ctx),
+// aviso do sistema (mudou) ou tique de segurança (tique). Cada sinal relê os dois valores.
+// WHY os dois sinais têm o mesmo efeito: qualquer um basta e a leitura é igual, então o select não
+// precisa de prioridade entre eles.
+func laçoAparencia(ctx context.Context, mudou <-chan struct{}, tique <-chan time.Time, le func() (bool, bool), aplica func(bool, bool)) {
+	aplica(le())
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-mudou:
+		case <-tique:
+		}
+		aplica(le())
 	}
 }

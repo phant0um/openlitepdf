@@ -77,6 +77,8 @@ var UITexts = []UIText{
 	// Causa e próximo passo do erro de abrir: a tela mostra estes textos quando o erro não traz os seus.
 	{"erro_causa_padrao", Message, "Não foi possível abrir este PDF."},
 	{"erro_proximo_passo", Message, "Tente outro arquivo."},
+	// Aviso no lugar de uma página cujo render falhou: sem ele a página fica só com o fundo, sem explicação.
+	{"pagina_falhou", Message, "Não foi possível mostrar esta página."},
 	// Rótulos do menu nativo (macOS). Ficam no catálogo para o menu e a tela não divergirem;
 	// são Label porque um item de menu não é botão, então a regra de rótulo genérico não se aplica.
 	{"menu_app", Label, "OpenLitePDF"},

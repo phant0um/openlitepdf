@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"image"
 	"log"
 	"math"
 	"path/filepath"
+	"sync"
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
@@ -173,38 +175,169 @@ func (e *estado) imprimeSalvo() error {
 	if a == nil {
 		return errNaoImprimiu
 	}
-	return e.impressora(filepath.Base(a.grav.Caminho), paginas, e.rasterizaParaImpressao(gen))
+	return e.executaImpressao(filepath.Base(a.grav.Caminho), paginas, gen, e.renderPaginaImpressao)
 }
 
-// rasterizaParaImpressao devolve o desenho de uma página para a ponte. Roda na main thread, dentro do
-// painel, por isso pega e.mu só para ler a geração (a trava nunca fica presa esperando a main thread)
-// e manda o render pela fila do motor com as flags de impressão (ADR 0008): anotações no papel e
-// escala de PrintDPI, que o motor reduz para caber no teto de 64 MP. O prazo de 5 s por página é o
-// do próprio RenderPage.
-func (e *estado) rasterizaParaImpressao(gen uint64) macbridge.Desenho {
-	return func(pagina int) (macbridge.Raster, bool) {
+// renderPagina é o rasterizador de uma página para impressão. Existe como tipo para o teste trocar o
+// motor por um fake e contar as chamadas; em produção é e.renderPaginaImpressao.
+type renderPagina = macbridge.Desenho
+
+// executaImpressao roda uma operação de impressão inteira. WHY o cache nasce aqui e morre aqui: a
+// prévia do painel chama drawRect a cada rolagem, e cada chamada voltaria ao motor para rasterizar a
+// mesma página. O cache vive só enquanto o painel está aberto (Imprime é síncrono) e o defer o
+// esvazia na saída, então nenhum raster de 64 MP sobrevive à impressão.
+func (e *estado) executaImpressao(titulo string, paginas []macbridge.Tamanho, gen uint64, render renderPagina) error {
+	atual := func() bool {
 		e.mu.Lock()
-		atual := e.geracao
-		e.mu.Unlock()
-		if atual != gen {
-			return macbridge.Raster{}, false
-		}
-		var img *image.RGBA
-		err := e.rend.Faz(func(eng engine.Engine) error {
-			var err error
-			img, err = eng.RenderPage(context.Background(), pagina, engine.RenderOptions{
-				Scale:       domain.PrintScale,
-				Annotations: true,
-				Print:       true,
-			})
-			return err
-		})
-		if err != nil {
-			log.Printf("imprimir página %d: %v", pagina, err)
-			return macbridge.Raster{}, false
-		}
-		return macbridge.Raster{W: img.Bounds().Dx(), H: img.Bounds().Dy(), RGBA: img.Pix}, true
+		defer e.mu.Unlock()
+		return e.geracao == gen
 	}
+	c := novoCacheRaster(orcamentoCacheImpressao, domain.PrintScale, atual, render)
+	defer c.Esvazia()
+	return e.impressora(titulo, paginas, c.Desenho)
+}
+
+// renderPaginaImpressao rasteriza uma página com as flags de impressão (ADR 0008): anotações no papel
+// e escala de PrintDPI, que o motor reduz para caber no teto de 64 MP. Roda na main thread e manda o
+// render pela fila do motor; o prazo de 5 s por página é o do próprio RenderPage. Não toma e.mu: a
+// checagem de geração fica no cache, que roda antes.
+func (e *estado) renderPaginaImpressao(pagina int) (macbridge.Raster, bool) {
+	var img *image.RGBA
+	err := e.rend.Faz(func(eng engine.Engine) error {
+		var err error
+		img, err = eng.RenderPage(context.Background(), pagina, engine.RenderOptions{
+			Scale:       domain.PrintScale,
+			Annotations: true,
+			Print:       true,
+		})
+		return err
+	})
+	if err != nil {
+		log.Printf("imprimir página %d: %v", pagina, err)
+		return macbridge.Raster{}, false
+	}
+	return macbridge.Raster{W: img.Bounds().Dx(), H: img.Bounds().Dy(), RGBA: img.Pix}, true
+}
+
+// orcamentoCacheImpressao limita a memória dos rasters da operação. 256 MiB é o tamanho de uma página
+// de 64 MP em RGBA (teto de PrintDPI): cabe uma página grande inteira, ou várias pequenas. WHY orçamento
+// em bytes e não número de páginas: uma página A0 e uma A4 não custam o mesmo, e o teto de 64 MP é o
+// que o Go já aplica ao render.
+const orcamentoCacheImpressao int64 = 256 << 20
+
+// chaveRaster identifica um raster do cache: a página e a escala com que foi rasterizada. WHY a escala
+// na chave: um raster numa escala não serve para outra, e a chave deixa isso explícito em vez de
+// depender de a escala nunca mudar dentro da operação.
+type chaveRaster struct {
+	pagina int
+	escala float64
+}
+
+// entradaRaster é o valor guardado na lista LRU: a chave volta junto para o despejo saber o que apagar.
+type entradaRaster struct {
+	chave  chaveRaster
+	raster macbridge.Raster
+}
+
+// cacheRaster guarda os rasters já prontos de uma operação de impressão e despeja o menos usado
+// quando passa do orçamento (LRU). WHY LRU e não só a última página: a prévia rola entre páginas, e
+// com uma única posição cada volta de rolagem re-renderizaria a página anterior; o LRU segura a
+// janela de páginas recentes que a rolagem percorre, e o orçamento limita o pico.
+// WHY o mutex próprio e não e.mu: o cache é lido na main thread durante o painel, e segurar e.mu
+// enquanto o render espera a fila do motor é o deadlock que trava_test.go proíbe.
+type cacheRaster struct {
+	mu        sync.Mutex
+	orcamento int64
+	usado     int64
+	escala    float64
+	// atual diz se o documento ainda é o da operação. Roda antes da busca, para que um raster de
+	// geração antiga não saia do cache depois de o documento ter sido trocado no meio do painel.
+	atual  func() bool
+	render renderPagina
+	ordem  *list.List
+	itens  map[chaveRaster]*list.Element
+}
+
+// novoCacheRaster cria um cache vazio. Orçamento zero ou negativo desliga o cache na prática: nada
+// cabe, e cada chamada re-renderiza (o mutante do teste usa isso para provar que o cache faz falta).
+func novoCacheRaster(orcamento int64, escala float64, atual func() bool, render renderPagina) *cacheRaster {
+	return &cacheRaster{
+		orcamento: orcamento,
+		escala:    escala,
+		atual:     atual,
+		render:    render,
+		ordem:     list.New(),
+		itens:     make(map[chaveRaster]*list.Element),
+	}
+}
+
+// Desenho é a função que a ponte chama por página. Acertar o cache não toca o motor; errar chama o
+// render sem segurar o mutex, porque o render espera a fila do motor e a main thread não pode ficar
+// presa com a trava do cache.
+func (c *cacheRaster) Desenho(pagina int) (macbridge.Raster, bool) {
+	if !c.atual() {
+		return macbridge.Raster{}, false
+	}
+	k := chaveRaster{pagina: pagina, escala: c.escala}
+	c.mu.Lock()
+	if el, ok := c.itens[k]; ok {
+		c.ordem.MoveToFront(el)
+		r := el.Value.(*entradaRaster).raster
+		c.mu.Unlock()
+		return r, true
+	}
+	c.mu.Unlock()
+
+	r, ok := c.render(pagina)
+	if !ok {
+		return r, false
+	}
+	c.guarda(k, r)
+	return r, true
+}
+
+// guarda põe o raster no cache, despejando os mais antigos até caber. Raster maior que o orçamento
+// inteiro não entra: despejar tudo para guardar um item que nunca caberia junto só trocaria memória
+// por nada. WHY o despejo antes do insert: o pico nunca passa do orçamento mais um raster.
+func (c *cacheRaster) guarda(k chaveRaster, r macbridge.Raster) {
+	n := int64(len(r.RGBA))
+	if n > c.orcamento {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.itens[k]; ok {
+		return
+	}
+	for c.usado+n > c.orcamento {
+		ultimo := c.ordem.Back()
+		if ultimo == nil {
+			break
+		}
+		e := c.ordem.Remove(ultimo).(*entradaRaster)
+		delete(c.itens, e.chave)
+		c.usado -= int64(len(e.raster.RGBA))
+	}
+	c.itens[k] = c.ordem.PushFront(&entradaRaster{chave: k, raster: r})
+	c.usado += n
+}
+
+// Esvazia solta todos os rasters. É o fim da operação: o painel já devolveu e a memória dos rasters
+// (dezenas de MB por página grande) tem de voltar antes da próxima impressão, não ao fim do app.
+func (c *cacheRaster) Esvazia() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ordem.Init()
+	c.itens = make(map[chaveRaster]*list.Element)
+	c.usado = 0
+}
+
+// Tamanho diz quantos rasters e bytes o cache guarda agora. Usado pelo teste para provar que a
+// operação esvaziou o cache e que o orçamento não foi ultrapassado.
+func (c *cacheRaster) Tamanho() (itens int, bytes int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.itens), c.usado
 }
 
 // acaoHabilitada decide se o item de menu da ação fica ativo. Imprimir sem documento não tem o
