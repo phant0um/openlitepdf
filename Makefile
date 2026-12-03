@@ -4,7 +4,7 @@
 GO ?= go
 BIN := bin/openlitepdf
 
-.PHONY: test vet lint lint-negative lint-negative-cli build integration perf size size-negative app app-check app-negative ci \
+.PHONY: test vet lint lint-negative lint-negative-cli fmt-check fmt-negative build integration perf size size-negative app app-check app-negative ci \
 	hooks hooks-negative gitleaks gitleaks-args-check gitleaks-args-negative gitleaks-config gitleaks-config-negative gitleaks-negative gitleaks-vars-negative tools-isolated tools-isolated-negative workflow-lint workflow-negative bidi-check bidi-negative notice notice-check notice-negative \
 	fixtures fixtures-check fixtures-negative fixtures-test signed-fixtures signed-check signed-negative fuzz
 
@@ -29,6 +29,27 @@ override GITLEAKS := $(GO) tool -modfile=tools/gitleaks/go.mod gitleaks
 # Lint do código. O binário vem do tools/golangci-lint/go.mod, o mesmo em todo clone.
 lint:
 	$(GOLANGCI) run ./...
+
+# fmt-check: todo .go do módulo (inclusive _test.go) tem de estar no formato do gofmt. WHY gate
+# próprio: o golangci-lint daqui não roda o gofmt, e quem pegava arquivo fora do formato era só
+# o pre-commit, tarde e fora do CI. HOW: git ls-files lista os .go versionados e os ainda não
+# rastreados (sem os ignorados); spike/ e third_party/ ficam de fora porque não são código do
+# produto. gofmt -l imprime os arquivos que mudariam; saída não vazia reprova.
+fmt-check:
+	@out=$$(git ls-files -co --exclude-standard '*.go' | grep -vE '^(spike|third_party)/' | xargs gofmt -l); \
+	if [ -n "$$out" ]; then echo "$$out"; echo "fmt-check: FALHA, arquivos fora do gofmt (rode gofmt -w)"; exit 1; fi; \
+	echo "fmt-check: ok"
+
+# Negativo plantado do fmt-check: um _test.go mal formatado tem de reprovar. WHY _test.go: era
+# o buraco que este gate fecha. O trap apaga o arquivo mesmo se algo falhar no meio.
+fmt-negative:
+	@trap 'rm -f internal/domain/zz_fmt_planted_test.go' EXIT; \
+	printf 'package domain\n\nfunc  zzMalFormatado( ) {}\n' > internal/domain/zz_fmt_planted_test.go; \
+	out=$$($(MAKE) --no-print-directory fmt-check 2>&1); code=$$?; \
+	echo "$$out"; \
+	if [ $$code -eq 0 ]; then echo "fmt-negative: FALHA, fmt-check passou com arquivo mal formatado"; exit 1; fi; \
+	if ! echo "$$out" | grep -q "zz_fmt_planted_test.go"; then echo "fmt-negative: FALHA, reprovou mas não citou o arquivo plantado"; exit 1; fi; \
+	echo "fmt-negative: ok (fmt-check reprovou o _test.go plantado)"
 
 # Negativo plantado: o gate só vale se reprovar um import proibido de verdade.
 # O arquivo é criado, o lint roda e um trap o apaga mesmo se algo falhar no meio.
@@ -359,4 +380,4 @@ signed-negative:
 # A ordem em `ci` só vale com make serial (sem -j): cada alvo precisa passar antes do próximo.
 # gitleaks no histórico entra no ci porque o plano manda varrer cada commit; é o gate que
 # pega segredo que já foi commitado antes do hook existir.
-ci: tools-isolated tools-isolated-negative vet lint lint-negative lint-negative-cli test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative app-check app-negative
+ci: tools-isolated tools-isolated-negative vet lint lint-negative lint-negative-cli fmt-check fmt-negative test build size size-negative workflow-lint workflow-negative bidi-check bidi-negative hooks-negative gitleaks-args-check gitleaks-args-negative gitleaks-config-negative gitleaks-negative gitleaks-vars-negative gitleaks notice-check notice-negative fixtures-test fixtures-check fixtures-negative signed-check signed-negative app-check app-negative

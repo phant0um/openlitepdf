@@ -64,6 +64,18 @@ type Engine struct {
 	// preguiçosa; se o leitor do chamador fosse fechado cedo, a próxima página falharia
 	// com "incorrect page" (AC4.14). Os bytes na memória desacoplam o documento do leitor.
 	data []byte
+
+	// pages é a contagem bruta de páginas do documento aberto, lida uma vez no openDoc.
+	// WHY: o documento não muda enquanto está aberto, e cada PageInfo (e cada checagem de
+	// limite de Annotations, Links, Search, Selection) chamava FPDF_GetPageCount no WASM,
+	// ou seja, N páginas davam N chamadas extras. pagesOK diz se o valor é deste
+	// documento; closeDoc, dropInstance e Close o zeram, para nunca servir contagem antiga.
+	pages   int
+	pagesOK bool
+
+	// chamadasContagem conta as chamadas reais a FPDF_GetPageCount no WASM. Só os testes
+	// leem: é o seam que prova que o cache evita o motor, sem mudar a API pública.
+	chamadasContagem int
 }
 
 // New sobe o motor. O ctx vale para o runtime inteiro: cancelá-lo derruba a instância.
@@ -108,20 +120,40 @@ func (e *Engine) Open(ctx context.Context, r io.ReadSeeker) error {
 	return e.openDoc()
 }
 
-// PageCount devolve o número de páginas já validado contra os tetos de domain.
+// PageCount devolve o número de páginas já validado contra os tetos de domain. Usa a
+// contagem guardada no open; só volta ao motor se o cache estiver vazio (open não
+// conseguiu contar). WHY o teto roda a cada chamada: é função pura e barata, e assim o
+// ErrTooManyPages sai igual com ou sem cache.
 func (e *Engine) PageCount() (int, error) {
 	if e.doc == "" {
 		return 0, engine.ErrNotOpen
 	}
 	// Um prazo de página estourado derruba a instância; ensure recria e reabre os bytes
-	// em memória, então PageCount (e PageInfo, que passa por aqui) se recupera sozinho.
+	// em memória (e reabre o cache), então PageCount (e PageInfo, que passa por aqui) se
+	// recupera sozinho.
 	if err := e.ensure(context.Background()); err != nil {
 		return 0, err
 	}
-	// WHY o prazo aqui: contar páginas também chama o PDFium; sem prazo, um PDF hostil
-	// travaria a UI nesta chamada sem nenhum limite.
+	if !e.pagesOK {
+		n, err := e.contaMotor()
+		if err != nil {
+			return 0, err
+		}
+		e.pages, e.pagesOK = n, true
+	}
+	if err := domain.CheckPageCount(e.pages); err != nil {
+		return 0, err
+	}
+	return e.pages, nil
+}
+
+// contaMotor chama FPDF_GetPageCount no WASM, sob prazo. Único ponto que conta a chamada
+// real ao motor. WHY o prazo: contar páginas também entra no PDFium; sem prazo, um PDF
+// hostil travaria a UI nesta chamada sem nenhum limite.
+func (e *Engine) contaMotor() (int, error) {
 	var n int
 	err := e.prazoCarga("contagem de páginas", func() error {
+		e.chamadasContagem++
 		res, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: e.doc})
 		if err != nil {
 			return fmt.Errorf("contar páginas: %w", err)
@@ -129,17 +161,13 @@ func (e *Engine) PageCount() (int, error) {
 		n = res.PageCount
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	if err := domain.CheckPageCount(n); err != nil {
-		return 0, err
-	}
-	return n, nil
+	return n, err
 }
 
 // PageInfo devolve o MediaBox e a rotação da página, já normalizados pelo PDFium.
 func (e *Engine) PageInfo(page int) (engine.PageInfo, error) {
+	// WHY PageCount e não o motor: a contagem já está guardada desde o open, então a
+	// checagem de limite não custa chamada WASM.
 	n, err := e.PageCount()
 	if err != nil {
 		return engine.PageInfo{}, err
@@ -392,6 +420,7 @@ func (e *Engine) Close() error {
 		}
 	}
 	e.doc = ""
+	e.pagesOK = false
 	e.data = nil
 	if e.inst != nil {
 		if err := e.inst.Close(); err != nil {
@@ -473,6 +502,7 @@ func (e *Engine) start(ctx context.Context) error {
 // falharia. Os erros são descartados de propósito, porque a instância não tem mais uso.
 func (e *Engine) dropInstance() {
 	e.doc = ""
+	e.pagesOK = false
 	if e.inst != nil {
 		_ = e.inst.Close()
 	}
@@ -497,13 +527,14 @@ func (e *Engine) closeDoc() {
 	if e.doc != "" {
 		_, _ = e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: e.doc})
 		e.doc = ""
+		e.pagesOK = false
 	}
 }
 
 // openDoc abre a partir dos bytes em memória. WHY File e não FileReader: o FileReader
 // depende do leitor original, e é exatamente o que AC4.14 proíbe.
 func (e *Engine) openDoc() error {
-	return e.prazoCarga("abertura do documento", func() error {
+	err := e.prazoCarga("abertura do documento", func() error {
 		res, err := e.inst.OpenDocument(&requests.OpenDocument{File: &e.data})
 		if err != nil {
 			return fmt.Errorf("abrir documento: %w", e.traduzCarga(err))
@@ -511,6 +542,19 @@ func (e *Engine) openDoc() error {
 		e.doc = res.Document
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// Guarda a contagem já no open, para PageInfo e as buscas lerem do Engine. WHY a falha
+	// aqui não recusa o open: o cache fica vazio e PageCount conta de novo, com o erro de
+	// sempre no lugar certo; abrir com erro novo seria mudar o contrato de Open.
+	// WHY zerar antes de contar: se a contagem falhar aqui, o valor do documento anterior não
+	// pode sobreviver; com pagesOK falso, PageCount volta ao motor e devolve o erro real.
+	e.pagesOK = false
+	if n, err := e.contaMotor(); err == nil {
+		e.pages, e.pagesOK = n, true
+	}
+	return nil
 }
 
 // classificaCarga põe domain.ErrMalformed sobre os erros de formato que o PDFium devolve ao carregar

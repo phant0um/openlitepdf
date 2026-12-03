@@ -1095,3 +1095,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Testes:** `TestAcaoHabilitada` (macbridge), `TestAcaoHabilitadaImprimirPedeDocumento` e `TestCallbacksHabilitadaSegueDocumento` (ui). Mutantes reprovados: regra devolve true sempre; `callbacksMac` sem `Habilitada`; `AcaoHabilitada` ignora o callback.
 - **Gates:** `make lint` 0, `make ci` 0, `make integration` 0, `go test -race ./internal/ui/...` verde.
 - **Checklist manual (humano):** abrir o app sem documento e ver Arquivo > Imprimir cinza e Cmd+P sem efeito; abrir um PDF e ver o item ativo. O caminho ObjC só foi compilado.
+
+## 2026-12-02 — Pendências da noite (autorizadas pelo humano)
+
+- **Gate novo `fmt-check`** (no `make ci`): `gofmt -l` sobre todo `.go` versionado ou novo, fora `spike/` e `third_party/`, inclusive `_test.go`. Fecha o buraco "lint não pega gofmt em teste"; antes só o pre-commit pegava. Negativo plantado `fmt-negative`: um `_test.go` mal formatado reprova e o arquivo é citado.
+- **Render cancelado não vira falha:** `TestRenderCanceladoNaoViraFalha` (ui/render). Mutante "marca sempre" reprova.
+- **M9 morto:** `TestRasterValidoRecusaAreaAcimaDoTeto` (raster 16000×4001, acima de 64 MP com cada lado dentro do limite e buffer de tamanho exato). Mutante "sem teto de área" reprova. M9 sai da lista de mutantes vivos.
+- **Contagem de páginas em cache no Engine:** `openDoc` conta uma vez e guarda; `PageCount` lê o cache e roda `CheckPageCount` a cada chamada; `closeDoc`, `dropInstance` e `Close` invalidam. `PageInfo` de N páginas deixa de fazer N chamadas a `FPDF_GetPageCount`. Testes de integração: `TestPageInfoNaoVoltaAoMotorDepoisDoOpen`, `TestContagemDepoisDeRecargaContinuaCerta`, `TestContagemTrocaComOOpenDeOutroDocumento`. Mutante "PageInfo volta ao motor" reprova. Mutante do coordenador "sem invalidação" sobreviveu: `openDoc` sempre reconta, então a invalidação só importa se a recontagem falhar, caso que o motor real não produz. Por isso `openDoc` agora zera `pagesOK` antes de contar; nenhum caminho guarda a contagem do documento anterior.
+- **Não feito:** `AbreURL` devolver bool. Mudar a assinatura muda o tipo de `abreURLFn`, e `window_link_gen_test.go` e `link_test.go` (commitados) atribuem `func(string)`. Editar esses testes pede o sentinela humano do hook `guard-test-edit`. A ponte ObjC já devolve 1/0.
+- **Gates:** `make lint` 0; `make ci` 0 (com `fmt-check` e `fmt-negative`); `make integration` 0; `go test -race ./internal/ui/... ./internal/engine/...` verde.
