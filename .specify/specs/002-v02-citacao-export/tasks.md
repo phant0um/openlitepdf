@@ -59,7 +59,7 @@ reprovam.
 - [x] T112 → T111. Agendar k−1 e k+1 quando a fila de visíveis esvazia; `pagecache` com
   inserção que não despeja chave protegida; limites da v0.1 valem. internal/ui/render/,
   internal/pagecache/. AC: AC12.1, AC12.3, AC12.4.
-- [ ] T113 → T112. Perf sob `integration`: rolar `perf-300p.pdf` com pausa de 300 ms,
+- [x] T113 → T112. Perf sob `integration`: rolar `perf-300p.pdf` com pausa de 300 ms,
   ≥ 90% dos passos com a Página do cache; RSS de pico < 600 MB. AC: AC12.5.
 
 ## Fase 5 — Fechamento
