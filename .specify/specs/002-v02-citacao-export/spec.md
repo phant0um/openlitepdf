@@ -1,7 +1,7 @@
 ---
 id: 002
 feature: v02-citacao-export
-status: clarified
+status: approved
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -140,5 +140,6 @@ Critérios de aceitação:
   - atalho da citação: Cmd+Shift+C;
   - render progressivo: uma Página para cada lado;
   - export com frontmatter YAML mínimo (AC11.6).
+- Spec aprovada por Michel em 2026-12-09.
 - Comentário da nota fica dentro do bloco de citação, como `> Nota: ...` (AC10.5) →
   Nexus, suposição declarada, reversível.
