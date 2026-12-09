@@ -24,6 +24,9 @@ type trabalho struct {
 	ctx     context.Context
 	cancela context.CancelFunc
 	chave   *Chave // nil para trabalho que não é render (abrir, ler infos)
+	// vizinha diz se o trabalho é de página ao lado da visível (AC12.1). WHY marcar: o laço escolhe
+	// pela prioridade e Imagem precisa saber quem cancelar; uma vizinha nunca pode cancelar a visível.
+	vizinha bool
 	executa func(ctx context.Context, eng engine.Engine)
 }
 
@@ -32,9 +35,16 @@ type Renderer struct {
 	cache *pagecache.Cache[*image.RGBA]
 	avisa func() // chamado depois de cada página pronta; a janela faz Invalidate
 
-	mu    sync.Mutex
-	fila  []*trabalho
-	emVoo map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
+	mu sync.Mutex
+	// fila guarda os renders visíveis, pedidos por Imagem. WHY fila separada de vizinhas: o laço
+	// esvazia esta primeiro, então uma página na tela nunca espera atrás de uma vizinha.
+	fila []*trabalho
+	// vizinhas guarda os renders de página ao lado (PreparaVizinha). Só roda quando fila está vazia.
+	vizinhas []*trabalho
+	// rodando é o trabalho que o laço executa agora. WHY guardar: Imagem precisa saber se há uma
+	// vizinha no motor para cancelá-la, e a fila não diz quem está executando.
+	rodando *trabalho
+	emVoo   map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
 	// falhou marca as páginas cujo render deu erro real neste documento. WHY marca: sem ela, Imagem
 	// pediria a mesma página a cada quadro e a janela nunca saberia que o render não vai chegar.
 	falhou map[Chave]bool
@@ -89,23 +99,37 @@ func (r *Renderer) roda(t *trabalho) {
 	if t.ctx.Err() == nil {
 		t.executa(t.ctx, r.eng)
 	}
-	if t.chave != nil {
-		r.mu.Lock()
+	r.mu.Lock()
+	r.rodando = nil
+	// WHY comparar com t: a vizinha cancelada pode ter sido substituída no emVoo por um pedido visível
+	// da mesma página. Apagar sem checar removeria o visível, e a página nunca mais seria pedida.
+	if t.chave != nil && r.emVoo[*t.chave] == t {
 		delete(r.emVoo, *t.chave)
-		r.mu.Unlock()
+	}
+	r.mu.Unlock()
+	if t.chave != nil {
 		r.avisa()
 	}
 }
 
-// proximo tira o primeiro item da fila. Devolve nil quando ela está vazia.
+// proximo tira o próximo item da fila: visível primeiro, vizinha só quando não há visível.
+// Devolve nil quando as duas estão vazias. WHY a prioridade fica aqui: é o único ponto que decide
+// a ordem do motor, então é onde um visível pode furar as vizinhas.
 func (r *Renderer) proximo() *trabalho {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.fila) == 0 {
+	var t *trabalho
+	switch {
+	case len(r.fila) > 0:
+		t = r.fila[0]
+		r.fila = r.fila[1:]
+	case len(r.vizinhas) > 0:
+		t = r.vizinhas[0]
+		r.vizinhas = r.vizinhas[1:]
+	default:
 		return nil
 	}
-	t := r.fila[0]
-	r.fila = r.fila[1:]
+	r.rodando = t
 	return t
 }
 
@@ -115,6 +139,11 @@ func (r *Renderer) enfileira(t *trabalho) {
 	r.mu.Lock()
 	r.fila = append(r.fila, t)
 	r.mu.Unlock()
+	r.acordaDono()
+}
+
+// acordaDono envia o sinal sem bloquear. WHY não bloqueante: quem chama pode estar na thread do Gio.
+func (r *Renderer) acordaDono() {
 	select {
 	case r.acorda <- struct{}{}:
 	default:
@@ -132,32 +161,17 @@ func (r *Renderer) Faz(fn func(eng engine.Engine) error) error {
 	return <-done
 }
 
-// Imagem devolve a página na escala pedida se ela já está no cache. Se não está, põe o
-// render na fila (uma vez só) e devolve false; o aviso chega quando a imagem ficar pronta.
-// WHY não bloquear: a janela chama isto a cada frame, e um bloqueio aqui travaria a rolagem.
-func (r *Renderer) Imagem(pagina int, escala float64) (*image.RGBA, bool) {
-	chave := Chave{Page: pagina, ScaleMilli: int(escala * 1000)}
-	if img, ok := r.cache.Get(chave); ok {
-		return img, true
-	}
-	r.mu.Lock()
-	if _, ja := r.emVoo[chave]; ja {
-		r.mu.Unlock()
-		return nil, false
-	}
-	// WHY sair sem pedir: página que já falhou não volta à fila. Erro do motor é determinístico
-	// para a mesma página, e repetir a cada quadro só gastaria o motor.
-	if r.falhou[chave] {
-		r.mu.Unlock()
-		return nil, false
-	}
+// novoRender monta o trabalho de render de uma página. Visível e vizinha usam o mesmo executa:
+// a única diferença entre elas é a prioridade, e a regra de falha vale igual para as duas.
+func (r *Renderer) novoRender(chave Chave, pagina int, escala float64, vizinha bool) *trabalho {
 	ctx, cancela := context.WithCancel(context.Background())
-	t := &trabalho{ctx: ctx, cancela: cancela, chave: &chave}
+	t := &trabalho{ctx: ctx, cancela: cancela, chave: &chave, vizinha: vizinha}
 	t.executa = func(ctx context.Context, eng engine.Engine) {
 		img, err := eng.RenderPage(ctx, pagina, engine.RenderOptions{Scale: escala, Annotations: true})
 		if err != nil {
 			// WHY só marca com contexto vivo: página que sai da tela cancela o próprio render, e marcá-la
-			// como falha a deixaria sem imagem até trocar o documento.
+			// como falha a deixaria sem imagem até trocar o documento. Vale para vizinha cancelada pela
+			// visível (AC12.2): o cancelamento não é erro do motor.
 			if ctx.Err() == nil {
 				r.mu.Lock()
 				r.falhou[chave] = true
@@ -167,14 +181,68 @@ func (r *Renderer) Imagem(pagina int, escala float64) (*image.RGBA, bool) {
 		}
 		r.cache.Put(chave, img, int64(len(img.Pix)))
 	}
+	return t
+}
+
+// Imagem devolve a página na escala pedida se ela já está no cache. Se não está, põe o
+// render na fila (uma vez só) e devolve false; o aviso chega quando a imagem ficar pronta.
+// WHY não bloquear: a janela chama isto a cada frame, e um bloqueio aqui travaria a rolagem.
+func (r *Renderer) Imagem(pagina int, escala float64) (*image.RGBA, bool) {
+	chave := Chave{Page: pagina, ScaleMilli: int(escala * 1000)}
+	if img, ok := r.cache.Get(chave); ok {
+		return img, true
+	}
+	r.mu.Lock()
+	// WHY só a visível bloqueia aqui: uma vizinha da mesma página não basta para o pedido, porque o
+	// visível precisa de prioridade. Ela é substituída abaixo, não reaproveitada.
+	if atual, ja := r.emVoo[chave]; ja && !atual.vizinha {
+		r.mu.Unlock()
+		return nil, false
+	}
+	// WHY sair sem pedir: página que já falhou não volta à fila. Erro do motor é determinístico
+	// para a mesma página, e repetir a cada quadro só gastaria o motor.
+	if r.falhou[chave] {
+		r.mu.Unlock()
+		return nil, false
+	}
+	// Vizinha da mesma página: cancela para ela não gravar no cache depois do visível. WHY cancelar
+	// e não só deixar na frente: a vizinha pode já estar no motor, e o visível não pode esperar por ela.
+	if velha, ja := r.emVoo[chave]; ja {
+		velha.cancela()
+	}
+	t := r.novoRender(chave, pagina, escala, false)
 	r.emVoo[chave] = t
 	r.fila = append(r.fila, t)
-	r.mu.Unlock()
-	select {
-	case r.acorda <- struct{}{}:
-	default:
+	// AC12.2: pedido visível cancela a vizinha em andamento. WHY só a que está no motor: a vizinha
+	// da fila ainda não começou e a prioridade já a põe atrás. Cancelar é não bloqueante, então
+	// cabe dentro da trava.
+	if r.rodando != nil && r.rodando.vizinha {
+		r.rodando.cancela()
 	}
+	r.mu.Unlock()
+	r.acordaDono()
 	return nil, false
+}
+
+// PreparaVizinha põe o render de uma página ao lado da visível (k−1 ou k+1) na fila de vizinhas.
+// Não é chamada por ninguém ainda: T112 faz o agendamento. Não cancela nada: vizinha nunca tira
+// trabalho visível do motor (AC12.2). WHY não bloquear também: mesma regra de Imagem.
+func (r *Renderer) PreparaVizinha(pagina int, escala float64) {
+	chave := Chave{Page: pagina, ScaleMilli: int(escala * 1000)}
+	if _, ok := r.cache.Get(chave); ok {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// WHY sair se já há trabalho: visível ou vizinha da mesma página já está a caminho, e uma segunda
+	// cópia só renderizaria duas vezes a mesma página.
+	if _, ja := r.emVoo[chave]; ja || r.falhou[chave] {
+		return
+	}
+	t := r.novoRender(chave, pagina, escala, true)
+	r.emVoo[chave] = t
+	r.vizinhas = append(r.vizinhas, t)
+	r.acordaDono()
 }
 
 // Falhou diz se o render da página na escala pedida já falhou neste documento. A janela usa isto
@@ -186,13 +254,15 @@ func (r *Renderer) Falhou(pagina int, escala float64) bool {
 	return r.falhou[Chave{Page: pagina, ScaleMilli: int(escala * 1000)}]
 }
 
-// Mantem cancela os renders que não estão na lista de páginas visíveis. Chamada a cada
+// Mantem cancela os renders visíveis que não estão na lista de páginas visíveis. Chamada a cada
 // frame com o conjunto atual: página que saiu da tela deixa de consumir o motor.
+// WHY pula as vizinhas: vizinha nunca está na lista de visíveis por definição. Cancelá-la aqui
+// anularia todas as vizinhas a cada quadro, antes de o agendamento (T112) conseguir usá-las.
 func (r *Renderer) Mantem(visiveis map[Chave]bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k, t := range r.emVoo {
-		if !visiveis[k] {
+		if !t.vizinha && !visiveis[k] {
 			t.cancela()
 		}
 	}
@@ -242,5 +312,6 @@ func (r *Renderer) descarta() {
 	// WHY zerar: a falha era do documento anterior; o novo tem direito a tentar as mesmas páginas.
 	r.falhou = map[Chave]bool{}
 	r.fila = nil
+	r.vizinhas = nil
 	r.cache.Clear()
 }

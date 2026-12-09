@@ -50,7 +50,7 @@ reprovam.
 
 ## Fase 4 — Render progressivo
 
-- [ ] T111 → none. Fila com prioridade no `Renderer`: visível na frente, cancela vizinha
+- [x] T111 → none. Fila com prioridade no `Renderer`: visível na frente, cancela vizinha
   em andamento sem marcar falha; teste com motor fake lento. internal/ui/render/. AC:
   AC12.2.
 - [ ] T112 → T111. Agendar k−1 e k+1 quando a fila de visíveis esvazia; `pagecache` com
