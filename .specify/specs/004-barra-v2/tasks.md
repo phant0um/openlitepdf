@@ -5,7 +5,7 @@ ID na mensagem.
 
 - [x] T401 → none. US14: `Monta` descarta Popup e Link; teto conta depois do filtro;
   golden do export atualizado para revisão de Michel. AC14.1–AC14.3.
-- [ ] T402 → none. US15: contador, botões, Enter e Shift+Enter, itens de menu, rolagem até
+- [x] T402 → none. US15: contador, botões, Enter e Shift+Enter, itens de menu, rolagem até
   o retângulo, cor da ocorrência atual, volta circular. AC15.1–AC15.6.
 - [ ] T403 → none. US16: ícones IconVG em `internal/ui/icones`, botão só com ícone, dica
   mantida. AC16.1–AC16.4.

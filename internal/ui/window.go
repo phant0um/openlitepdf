@@ -111,6 +111,8 @@ type estado struct {
 	// campoBusca é o campo de texto do topo. Só o laço de quadros o toca (Update e Layout), pelo mesmo
 	// motivo de painelLista: widget.Editor não é seguro fora da goroutine do Gio.
 	campoBusca widget.Editor
+	// botoesBusca são Anterior e Próxima ao lado do campo (AC15.1); só o laço de quadros os toca.
+	botoesBusca botoesBusca
 	// nav é a pilha de voltar e avançar (Cmd+[ e Cmd+]). Sob e.mu; zerada ao abrir outro Documento,
 	// porque uma posição de outro arquivo não pode ser restaurada no atual.
 	nav domain.NavStack

@@ -188,6 +188,9 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 			itemAcao("menu_visualizar_zoom_menos", domain.ActZoomOut, bs),
 			itemAcao("menu_visualizar_zoom_real", domain.ActZoomActual, bs),
 			itemAcao("menu_visualizar_buscar", domain.ActFind, bs),
+			// Ao lado do Buscar (AC15.3): caminhar pelos resultados é a sequência natural da busca.
+			itemAcao("menu_visualizar_proxima", domain.ActNextMatch, bs),
+			itemAcao("menu_visualizar_anterior", domain.ActPrevMatch, bs),
 		}},
 		{Titulo: "menu_ir", Itens: []Item{
 			itemAcao("menu_ir_pagina_seguinte", domain.ActNextPage, bs),

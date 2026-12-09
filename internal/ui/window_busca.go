@@ -3,13 +3,14 @@ package ui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -65,9 +66,10 @@ func (e *estado) navegaBusca(proxima bool) {
 	e.w.Invalidate()
 }
 
-// rolaParaAtualLocked põe o topo da página da ocorrência atual na vista. Chamada com e.mu travado.
-// WHY Topo e não a posição exata do retângulo: a página inteira fica visível e a ocorrência cai
-// dentro dela; Rola já limita nas bordas do documento.
+// rolaParaAtualLocked põe o retângulo da ocorrência atual na vista (AC15.4). Chamada com e.mu travado.
+// WHY o retângulo e não o topo da página: com o topo, uma ocorrência no meio de uma página longa
+// ficava fora da vista, e Próxima parecia não fazer nada. Sem infos de página (documento ainda
+// não carregado) cai no topo da página, o comportamento antigo.
 func (e *estado) rolaParaAtualLocked() {
 	if e.modelo == nil {
 		return
@@ -76,9 +78,57 @@ func (e *estado) rolaParaAtualLocked() {
 	if !ok {
 		return
 	}
-	// WHY pelo salto e não pela rolagem direta: a busca também empilha a posição de origem, para o
-	// Cmd+[ desfazer o salto para a ocorrência.
-	e.saltaParaLocked(domain.Position{Page: a.Pagina, Zoom: e.modelo.Zoom()})
+	zoom := e.modelo.Zoom()
+	y0, y1, ok := e.faixaDaOcorrenciaLocked(a)
+	if !ok {
+		e.saltaParaLocked(domain.Position{Page: a.Pagina, Zoom: zoom})
+		return
+	}
+	alvo := e.modelo.RolagemParaTrecho(a.Pagina, y0, y1)
+	// WHY sair cedo quando não muda: se a ocorrência já está na vista, nada se move e nada entra na
+	// pilha do Cmd+[; um salto para o mesmo lugar só pediria o Cmd+[ à toa.
+	if alvo == e.modelo.Rolagem() {
+		return
+	}
+	// WHY ScrollY em pt e pelo salto: a Position guarda a distância do topo da página em pt, então a
+	// conta converte o alvo em dp de volta. O salto empilha a origem para o Cmd+[ desfazer.
+	e.saltaParaLocked(domain.Position{
+		Page:    a.Pagina,
+		ScrollY: (alvo - e.modelo.Topo(a.Pagina)) / zoom,
+		Zoom:    zoom,
+	})
+}
+
+// faixaDaOcorrenciaLocked devolve a faixa vertical, em dp a partir do topo da página, que a
+// ocorrência ocupa. Usa o mesmo cálculo do desenho do realce (RetanguloTela), para a vista centrar
+// exatamente o que a pessoa vê pintado. Falso quando não há infos da página ou a ocorrência não tem
+// retângulo. Chamada com e.mu travado.
+func (e *estado) faixaDaOcorrenciaLocked(a busca.Ocorrencia) (y0, y1 float64, ok bool) {
+	if e.anota == nil || a.Pagina < 1 || a.Pagina > len(e.anota.infos) {
+		return 0, 0, false
+	}
+	info := e.anota.infos[a.Pagina-1]
+	zoom := e.modelo.Zoom()
+	rs := make([]edicao.Retangulo, 0, len(a.Rects))
+	for _, r := range a.Rects {
+		rs = append(rs, edicao.RetanguloTela(info, edicao.QuadDeRect(r), zoom))
+	}
+	return faixaVertical(rs)
+}
+
+// faixaVertical junta os retângulos de uma ocorrência numa faixa só: do menor topo ao maior fundo.
+// Ocorrência que quebra linha tem um retângulo por linha, e centralizar a faixa inteira mantém as
+// linhas juntas na vista. Lista vazia não tem faixa, e o chamador cai no topo da página.
+func faixaVertical(rs []edicao.Retangulo) (y0, y1 float64, ok bool) {
+	if len(rs) == 0 {
+		return 0, 0, false
+	}
+	y0, y1 = rs[0].Y0, rs[0].Y1
+	for _, r := range rs[1:] {
+		y0 = min(y0, r.Y0)
+		y1 = max(y1, r.Y1)
+	}
+	return y0, y1, true
 }
 
 // buscaDoCampo dispara a busca com o texto do campo. Roda no laço de quadros, onde o campo vive;
@@ -169,6 +219,20 @@ func (e *estado) barraBusca(gtx layout.Context, src input.Source) layout.Dimensi
 			}
 		}
 	}
+	// WHY Shift+Enter por filtro: o Editor só gera SubmitEvent sem Shift (widget/editor.go), então o
+	// Shift+Enter nunca chegaria como SubmitEvent. Pega-se a tecla aqui, antes do Update, e o Enter
+	// puro segue para o Editor. Os dois nomes (Return e Enter do teclado numérico) valem igual.
+	for _, nome := range []key.Name{key.NameReturn, key.NameEnter} {
+		for {
+			ev, ok := src.Event(key.Filter{Focus: &e.campoBusca, Name: nome, Required: key.ModShift})
+			if !ok {
+				break
+			}
+			if ke, ok := ev.(key.Event); ok && ke.State == key.Press {
+				e.enterNoCampo(true)
+			}
+		}
+	}
 	// WHY Update e não Layout: o Editor entrega o Enter como SubmitEvent só ao ser consumido aqui.
 	for {
 		ev, ok := e.campoBusca.Update(gtx)
@@ -176,28 +240,88 @@ func (e *estado) barraBusca(gtx layout.Context, src input.Source) layout.Dimensi
 			break
 		}
 		if _, ok := ev.(widget.SubmitEvent); ok {
-			e.buscaDoCampo()
+			e.enterNoCampo(false)
 		}
 	}
+	// WHY o clique lido ANTES do layout dos botões: no Gio 0.10 o Clicked que ninguém lê se perde
+	// quando o botão desenha (mesmo motivo da barra, T203). E WHY com o termo do campo habilitando:
+	// sem resultado os botões ficam cinza e o clique é descartado por deveDisparar.
 	e.mu.Lock()
 	snap := e.busca
 	e.mu.Unlock()
-	rotulo := ""
-	switch {
-	case snap.Total() > 0:
-		rotulo = fmt.Sprintf(Texto("busca_contagem"), snap.Posicao(), snap.Total())
-	case snap.Termo() != "":
-		rotulo = Texto("busca_nenhuma")
+	temResultado := snap.Total() > 0
+	if deveDisparar(temResultado, e.botoesBusca.anterior.Clicked(gtx)) {
+		e.dispara(domain.ActPrevMatch)
 	}
+	if deveDisparar(temResultado, e.botoesBusca.proxima.Clicked(gtx)) {
+		e.dispara(domain.ActNextMatch)
+	}
+	// WHY 0 / 0 sem resultado (AC15.1): o contador fica sempre na tela enquanto a busca está aberta,
+	// para a pessoa ver que a busca rodou mesmo sem achar nada.
+	contagem := domain.FormataIndicadorPagina(snap.Posicao(), snap.Total())
 	return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, material.Editor(e.th, &e.campoBusca, "Buscar").Layout),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-				layout.Rigid(material.Label(e.th, unit.Sp(13), rotulo).Layout),
-			)
+		// WHY fundo opaco: a faixa fica empilhada sobre a Página (Stacked). Sem fundo, o texto do campo
+		// e o contador caíam em cima do branco do PDF e sumiam. HOW: Background mede a faixa primeiro
+		// e pinta um retângulo da cor do tema com o mesmo tamanho, por baixo.
+		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			defer clip.Rect{Max: gtx.Constraints.Min}.Push(gtx.Ops).Pop()
+			paint.ColorOp{Color: e.th.Bg}.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			return layout.Dimensions{Size: gtx.Constraints.Min}
+		}, func(gtx layout.Context) layout.Dimensions {
+			return e.faixaBusca(gtx, contagem, temResultado)
 		})
 	})
+}
+
+// faixaBusca desenha o campo, o contador e os dois botões numa linha.
+func (e *estado) faixaBusca(gtx layout.Context, contagem string, temResultado bool) layout.Dimensions {
+	return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, material.Editor(e.th, &e.campoBusca, "Buscar").Layout),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+			layout.Rigid(material.Label(e.th, unit.Sp(13), contagem).Layout),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+			layout.Rigid(e.botaoBusca(&e.botoesBusca.anterior, "busca_anterior", temResultado)),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(e.botaoBusca(&e.botoesBusca.proxima, "busca_proxima", temResultado)),
+		)
+	})
+}
+
+// botoesBusca são os dois botões ao lado do campo. Ficam no estado da janela, e não criados a cada
+// quadro, porque o Clickable guarda o clique até o quadro que o lê (mesmo motivo da barra).
+type botoesBusca struct {
+	anterior widget.Clickable
+	proxima  widget.Clickable
+}
+
+// botaoBusca desenha um botão da busca com o estilo da barra. Desabilitado, o gtx vira Disabled e o
+// botão fica cinza; o clique já foi lido antes e descartado por deveDisparar.
+func (e *estado) botaoBusca(b *widget.Clickable, textoID string, habilitado bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		if !habilitado {
+			gtx = gtx.Disabled()
+		}
+		return e.estiloBotao(material.Button(e.th, b, Texto(textoID))).Layout(gtx)
+	}
+}
+
+// enterNoCampo aplica o Enter (ou Shift+Enter) do campo: a regra pura DecideEnter escolhe entre
+// refazer a busca e navegar. WHY a trava só para ler o termo: navegaBusca e buscaDoCampo pegam e.mu
+// por conta própria, e pegar aqui de novo travaria a janela.
+func (e *estado) enterNoCampo(shift bool) {
+	e.mu.Lock()
+	atual := e.busca.Termo()
+	e.mu.Unlock()
+	switch busca.DecideEnter(atual, e.campoBusca.Text(), shift) {
+	case busca.Proxima:
+		e.navegaBusca(true)
+	case busca.Anterior:
+		e.navegaBusca(false)
+	default:
+		e.buscaDoCampo()
+	}
 }
 
 // aplicaFocoJanela decide quem recebe o teclado neste quadro. Com o campo aberto, o foco vai ao

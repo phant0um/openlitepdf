@@ -67,10 +67,10 @@ var UITexts = []UIText{
 	// Falha de impressão (página que não virou imagem, ou ponte sem painel): causa e próximo passo.
 	{"imprime_falhou", Message, "Uma página não pôde ser preparada para impressão. Tente imprimir de novo; se a falha continuar, salve o PDF e imprima o arquivo salvo."},
 	{"imprime_falhou_botao", Button, "Entendi"},
-	// "%d de %d" é modelo: a janela preenche posição e total com fmt.Sprintf. Fica no catálogo
-	// para o texto de busca ter um único dono, como os outros.
-	{"busca_contagem", Label, "%d de %d"},
-	{"busca_nenhuma", Message, "nenhuma ocorrência"},
+	// Botões Anterior e Próxima ao lado do campo de busca (AC15.1). Button porque são rótulo de botão;
+	// o contador "i / n" não tem texto aqui, sai de domain.FormataIndicadorPagina, como o P / N.
+	{"busca_anterior", Button, "Anterior"},
+	{"busca_proxima", Button, "Próxima"},
 	{"botao_cancelar", Button, "Cancelar"},
 	{"botao_anotar_mesmo_assim", Button, "Anotar mesmo assim"},
 	// Reusa a constante do painel: o trecho ausente tem um texto só, e duas cópias
@@ -107,6 +107,8 @@ var UITexts = []UIText{
 	{"menu_visualizar_zoom_menos", Label, "Zoom menos"},
 	{"menu_visualizar_zoom_real", Label, "Zoom real"},
 	{"menu_visualizar_buscar", Label, "Buscar"},
+	{"menu_visualizar_proxima", Label, "Próxima ocorrência"},
+	{"menu_visualizar_anterior", Label, "Ocorrência anterior"},
 	{"menu_ir", Label, "Ir"},
 	{"menu_ir_pagina_seguinte", Label, "Página seguinte"},
 	{"menu_ir_pagina_anterior", Label, "Página anterior"},

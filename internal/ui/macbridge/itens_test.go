@@ -110,6 +110,8 @@ func TestItensCobremAcoesUmaVez(t *testing.T) {
 		domain.ActNextPage: true, domain.ActPrevPage: true, domain.ActBack: true, domain.ActForward: true,
 		// v0.2 (AC10.6, AC11.7). Edição liberada por Michel em 2026-12-09.
 		domain.ActCopyCitation: true, domain.ActExportAnnots: true,
+		// v0.4 (AC15.3). Edição liberada por Michel em 2026-12-09.
+		domain.ActNextMatch: true, domain.ActPrevMatch: true,
 	}
 	seen := map[domain.Action]int{}
 	for _, m := range MenusDoApp(domain.DefaultKeymap()) {
