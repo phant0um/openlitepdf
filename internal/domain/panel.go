@@ -26,7 +26,11 @@ type PanelRow struct {
 	Key         string
 	AnnotsIndex int
 	Excerpt     string
-	Comment     string
+	// Texto é o texto inteiro sob a marcação, já em TextoCopia (teto de limiteTrechoRunas). Vazio
+	// para nota ou marca sem texto. WHY campo novo e não Excerpt maior: o painel segue em uma linha
+	// (80 runas), e o export precisa do texto todo sem mudar o que o painel mostra.
+	Texto   string
+	Comment string
 }
 
 // SortPanel ordena as linhas por página, depois de cima para baixo, depois de x, depois

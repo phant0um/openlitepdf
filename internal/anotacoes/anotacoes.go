@@ -83,6 +83,7 @@ func Monta(doc []engine.AnnotInfo, pend []domain.Annotation, paginas []engine.Pa
 			Key:         domain.Canonical(a.KeyFields()),
 			AnnotsIndex: a.AnnotsIndex,
 			Excerpt:     domain.PanelExcerpt(trecho),
+			Texto:       domain.TextoCopia(trecho),
 			Comment:     a.Contents,
 		})
 	}
@@ -108,6 +109,7 @@ func Monta(doc []engine.AnnotInfo, pend []domain.Annotation, paginas []engine.Pa
 			Key:         domain.Canonical(domain.AnnotKeyFields(p.Page, p.Type, p.Quads, p.Text)),
 			AnnotsIndex: len(doc) + i,
 			Excerpt:     domain.PanelExcerpt(trecho),
+			Texto:       domain.TextoCopia(trecho),
 			Comment:     p.Text,
 		})
 	}

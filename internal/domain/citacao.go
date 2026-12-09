@@ -75,32 +75,42 @@ func FormataCitacao(c Citacao) (string, Formato) {
 	return strings.Join(linhas, "\n"), usado
 }
 
-// referencia escolhe o Obsidian quando o alvo passa e cai no simples caso contrário. Devolve o
-// formato que saiu, para o chamador não ter que adivinhar.
+// referencia monta a referência da citação com o travessão de abertura. A regra mora em
+// referenciaPagina, para que o export (exportmd.go) escreva exatamente a mesma referência.
 func referencia(c Citacao) (string, Formato) {
-	if c.Formato == FormatoObsidian {
-		if ref, ok := referenciaObsidian(c); ok {
+	ref, usado := referenciaPagina(c.Arquivo, c.Alvo, c.Pagina, c.Formato)
+	return "— " + ref, usado
+}
+
+// referenciaPagina é a regra de referência única do produto: citação e export usam esta função.
+// Devolve a referência sem travessão e o formato que de fato saiu. Pede Obsidian e cai no simples
+// quando o alvo ou o rótulo são recusados por AlvoWikilink (AC10.2).
+// WHY um helper só: o export e a citação escreviam o mesmo link por caminhos separados, e uma
+// mudança num deles deixaria o Obsidian mostrando rótulos diferentes para o mesmo PDF.
+func referenciaPagina(arquivo, alvo string, pagina int, f Formato) (string, Formato) {
+	if f == FormatoObsidian {
+		if ref, ok := referenciaObsidian(arquivo, alvo, pagina); ok {
 			return ref, FormatoObsidian
 		}
 	}
-	return "— " + EscapaMarkdown(c.Arquivo) + ", p. " + strconv.Itoa(c.Pagina), FormatoSimples
+	return EscapaMarkdown(arquivo) + ", p. " + strconv.Itoa(pagina), FormatoSimples
 }
 
 // referenciaObsidian monta [[ALVO#page=N|ROTULO]]. Recusa se o alvo ou o rótulo não atravessam
 // o link sem mudar.
 // HOW: testa o alvo e o rótulo com AlvoWikilink. WHY o rótulo também: ele é o nome do arquivo
 // sem ".pdf", e um "]" ou "|" nele fecharia o link antes da hora mesmo com o alvo limpo.
-func referenciaObsidian(c Citacao) (string, bool) {
-	alvo, ok := alvoValido(c.Alvo)
+func referenciaObsidian(arquivo, alvo string, pagina int) (string, bool) {
+	a, ok := alvoValido(alvo)
 	if !ok {
 		return "", false
 	}
-	rotulo, ok := alvoValido(semExtPDF(c.Arquivo))
+	rotulo, ok := alvoValido(semExtPDF(arquivo))
 	if !ok {
 		return "", false
 	}
-	return "— [[" + alvo + "#page=" + strconv.Itoa(c.Pagina) + "|" + rotulo + ", p. " +
-		strconv.Itoa(c.Pagina) + "]]", true
+	pg := strconv.Itoa(pagina)
+	return "[[" + a + "#page=" + pg + "|" + rotulo + ", p. " + pg + "]]", true
 }
 
 // alvoValido recusa o vazio explicitamente. HOW: AlvoWikilink("") devolve ok=true, mas um link
@@ -146,4 +156,18 @@ func prefixaLinhas(linhas []string) []string {
 		out[i] = "> " + ln
 	}
 	return out
+}
+
+// TextoCopia prepara o texto inteiro sob uma marcação para ser copiado ou exportado. Troca NEL por
+// quebra, tira controle e bidi, e corta em limiteTrechoRunas com "…" quando passa do teto.
+// WHY no domínio e não na UI: o export da CLI e o da UI precisam do mesmo corte, senão um PDF
+// exportado pela CLI e pela janela traria textos de tamanhos diferentes.
+// WHY não o painel: PanelExcerpt corta em 80 runas numa linha só; o export precisa do texto todo.
+func TextoCopia(raw string) string {
+	s := Sanitize(normalizaQuebras(raw), MultiLine)
+	corpo, cortado := cortaRunas(s, limiteTrechoRunas)
+	if cortado {
+		corpo += "…"
+	}
+	return corpo
 }

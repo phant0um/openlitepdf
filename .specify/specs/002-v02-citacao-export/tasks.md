@@ -12,7 +12,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
 - [x] T102 → T101. `Citacao` e `FormataCitacao`: formato simples e Obsidian, prefixo `> `
   em toda linha, corte em 4.096 runas com `…`, linha `> Nota: ...`. Página 1-based.
   internal/domain/citacao.go. AC: AC10.1, AC10.2, AC10.4, AC10.5.
-- [ ] T103 → T101. `ExportaAnotacoes`: frontmatter (`source`, `pages`, `exported`),
+- [x] T103 → T101. `ExportaAnotacoes`: frontmatter (`source`, `pages`, `exported`),
   título, seções na ordem de `SortPanel`, "Sem anotações.", referência Obsidian por seção.
   internal/domain/exportmd.go. AC: AC11.1, AC11.3, AC11.5, AC11.6.
 - [x] T104 → none. Extrair a montagem das linhas do painel de `internal/ui/painel.go` para
