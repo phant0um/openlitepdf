@@ -17,6 +17,7 @@ void ponte_menu_titulo(const char *titulo);
 void ponte_menu_item(const char *titulo, const char *atalho, int mods, int acao, const char *sel);
 void ponte_menu_termina(void);
 char *ponte_pede_texto(const char *titulo, const char *ok, const char *cancelar);
+char *gioPonteSalvarComo(const char *nome);
 void ponte_fecha_intercepta(uintptr_t view);
 void ponte_fecha_janela(uintptr_t view);
 void ponte_sai(void);
@@ -231,4 +232,20 @@ func gioPonteArquivos(caminhos **C.char, n C.int) {
 			cb.OnOpenFile(escolhido)
 		}
 	}
+}
+
+// SalvaComo abre o diálogo de salvar do sistema com o nome sugerido e devolve o caminho escolhido.
+// Cancelar devolve ("", false), e quem chama não grava nada (AC11.7). Chamada síncrona, como PedeTexto.
+// WHY C.free do retorno: a string sai do lado C com dono próprio; copiar para o Go e liberar evita que o
+// ponteiro sobreviva ao retorno, igual ao padrão de PedeTexto.
+func SalvaComo(nome string) (string, bool) {
+	c := C.CString(nome)
+	r := C.gioPonteSalvarComo(c)
+	C.free(unsafe.Pointer(c))
+	if r == nil {
+		return "", false
+	}
+	s := C.GoString(r)
+	C.free(unsafe.Pointer(r))
+	return s, true
 }

@@ -21,6 +21,10 @@ func Pergunta(texto string, botoes ...string) int { return -1 }
 // sem o usuário digitar algo, o mesmo princípio de Pergunta.
 func PedeTexto(titulo, ok, cancelar string) (string, bool) { return "", false }
 
+// SalvaComo não tem diálogo de salvar fora do macOS. Devolve falso (cancelado): nada é gravado sem a
+// pessoa escolher o caminho, o mesmo princípio de Pergunta.
+func SalvaComo(nome string) (string, bool) { return "", false }
+
 // Fecha não tem janela nativa para fechar fora do macOS; o Gio segue com o próprio caminho.
 func Fecha(view uintptr) {}
 

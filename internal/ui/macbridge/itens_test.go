@@ -100,14 +100,16 @@ func TestDocumentOnlyFicaSemKeyEquivalent(t *testing.T) {
 	}
 }
 
-// TestItensCobremAcoesUmaVez: cada ação do menu aparece uma vez e são as 15 que o drop
-// e o menu pedem. Ação repetida dispararia duas vezes o mesmo comando.
+// TestItensCobremAcoesUmaVez: cada ação do menu aparece uma vez e são as 17 que o drop
+// e o menu pedem (15 da v0.1 + copiar como citação e exportar Anotações da v0.2). Ação repetida dispararia duas vezes o mesmo comando.
 func TestItensCobremAcoesUmaVez(t *testing.T) {
 	want := map[domain.Action]bool{
 		domain.ActOpen: true, domain.ActSave: true, domain.ActClose: true, domain.ActPrint: true,
 		domain.ActUndo: true, domain.ActRedo: true, domain.ActCopy: true,
 		domain.ActZoomIn: true, domain.ActZoomOut: true, domain.ActZoomActual: true, domain.ActFind: true,
 		domain.ActNextPage: true, domain.ActPrevPage: true, domain.ActBack: true, domain.ActForward: true,
+		// v0.2 (AC10.6, AC11.7). Edição liberada por Michel em 2026-12-09.
+		domain.ActCopyCitation: true, domain.ActExportAnnots: true,
 	}
 	seen := map[domain.Action]int{}
 	for _, m := range MenusDoApp(domain.DefaultKeymap()) {

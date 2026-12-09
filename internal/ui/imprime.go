@@ -345,7 +345,7 @@ func (c *cacheRaster) Tamanho() (itens int, bytes int64) {
 // sem documento já são no-op silencioso ou abrem algo (Abrir), e apagar o menu inteiro esconderia
 // atalhos que a pessoa usa para descobrir o app.
 func acaoHabilitada(a domain.Action, temDocumento bool) bool {
-	if a == domain.ActPrint {
+	if a == domain.ActPrint || a == domain.ActExportAnnots {
 		return temDocumento
 	}
 	return true

@@ -462,6 +462,12 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		e.copiaCitacaoSelecao()
 		return
 	}
+	// WHY go: o diálogo de salvar é modal e espera a pessoa escolher; o laço de quadros não pode esperar
+	// isso, e o fluxo sai de e.mu antes de pedir o caminho (AC11.7).
+	if act == domain.ActExportAnnots {
+		go e.exportaAnotacoes()
+		return
+	}
 	e.mu.Lock()
 	// WHY a edição vem antes da tela: H, U, N, Escape, Cmd+Z e Cmd+Shift+Z são de edição quando há
 	// documento; o zoom e a rolagem continuam com o modelo.

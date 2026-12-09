@@ -376,3 +376,35 @@ int ponte_teste_editado(uintptr_t view) {
 	}
 	return saida;
 }
+
+// gioPonteSalvarComo mostra o diálogo de salvar do sistema (NSSavePanel) com o nome sugerido e devolve
+// o caminho escolhido, em cópia que o Go libera, ou NULL quando a pessoa cancelou (AC11.7).
+// WHY runModal e não sheet: mesmo motivo de ponte_pede_texto; o fluxo de exportar espera a escolha
+// para decidir se grava, e um sheet exigiria um retorno assíncrono que esse fluxo não tem.
+// WHY dispatch_sync: o NSSavePanel só roda na main thread, e a chamada vem da goroutine do Go.
+// WHY strdup dentro do bloco: o UTF8String aponta para um NSString do pool interno; copiar antes de o
+// pool drenar evita ponteiro pendurado. MRC: o painel vem de savePanel (autorelease), então não há release.
+char *gioPonteSalvarComo(const char *nome) {
+	char *saida = NULL;
+	@autoreleasepool {
+		NSString *n = gioTexto(nome);
+		__block char *escolhido = NULL;
+		void (^mostra)(void) = ^{
+			@autoreleasepool {
+				NSSavePanel *painel = [NSSavePanel savePanel];
+				[painel setNameFieldStringValue:n];
+				if ([painel runModal] == NSModalResponseOK) {
+					const char *c = [[[painel URL] path] UTF8String];
+					escolhido = c ? strdup(c) : NULL;
+				}
+			}
+		};
+		if ([NSThread isMainThread]) {
+			mostra();
+		} else {
+			dispatch_sync(dispatch_get_main_queue(), mostra);
+		}
+		saida = escolhido;
+	}
+	return saida;
+}

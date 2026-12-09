@@ -87,6 +87,10 @@ const (
 	ActCopy
 	ActPrint
 	ActCopyCitation
+	// ActExportAnnots é só de menu (Arquivo > Exportar Anotações…, AC11.7). Não entra em
+	// requiredActions: sem binding no keymap, o teclado nunca o dispara, e o item de menu não
+	// tem atalho. Assim a contagem de ações com tecla (keymap_test) continua a mesma.
+	ActExportAnnots
 )
 
 // requiredActions é o conjunto obrigatório do AC9.3. Está numa lista própria, e não
@@ -155,6 +159,8 @@ func (a Action) String() string {
 		return "print"
 	case ActCopyCitation:
 		return "copy_citation"
+	case ActExportAnnots:
+		return "export_annots"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
 }

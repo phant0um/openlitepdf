@@ -47,7 +47,7 @@ reprovam.
 - [x] T109 → T102, T108. `ActCopyCitation` (Cmd+Shift+C) no keymap e no menu; item
   "Copiar como citação" no painel; clipboard só texto puro. internal/domain/keymap.go,
   internal/ui/copia.go, internal/ui/painel.go. AC: AC10.6, AC10.7.
-- [ ] T110 → T103, T104. Arquivo > Exportar Anotações…: `NSSavePanel` na ponte ObjC, nome
+- [x] T110 → T103, T104. Arquivo > Exportar Anotações…: `NSSavePanel` na ponte ObjC, nome
   padrão `<Documento> - anotações.md`, gravação atômica fora de `e.mu`, cancelar não grava.
   internal/ui/macbridge/, internal/ui/exporta.go. AC: AC11.7.
 

@@ -43,6 +43,11 @@ var UITexts = []UIText{
 	// diz que foi lido, porque "OK" é proibido no catálogo.
 	{"copia_sem_texto", Message, "Esta seleção não tem texto para copiar. Páginas digitalizadas como imagem não têm texto."},
 	{"copia_sem_texto_botao", Button, "Entendi"},
+	// Export de Anotações (AC11.7): o corte de 10.000 é aviso depois de gravado; a falha de gravação
+	// diz o que aconteceu. Os dois usam o botão "Entendi", que o catálogo já tem como rótulo de leitura.
+	{"exporta_corte", Message, "O export parou em 10.000 anotações. O restante não entrou no arquivo."},
+	{"exporta_erro", Message, "Não foi possível gravar o arquivo de anotações. Nada foi alterado no PDF."},
+	{"exporta_aviso_botao", Button, "Entendi"},
 	// Link de URI (AC8.5): a pergunta vem seguida da URL escapada; os botões dizem a ação. Recusa de
 	// esquema fora da allowlist tem um aviso só, com um botão que diz que foi lido (o catálogo proíbe "OK" como rótulo).
 	{"link_pergunta", Message, "Abrir link?"},
@@ -91,10 +96,12 @@ var UITexts = []UIText{
 	{"menu_arquivo_salvar", Label, "Salvar"},
 	{"menu_arquivo_fechar", Label, "Fechar"},
 	{"menu_arquivo_imprimir", Label, "Imprimir"},
+	{"menu_arquivo_exportar_anotacoes", Label, "Exportar Anotações…"},
 	{"menu_editar", Label, "Editar"},
 	{"menu_editar_desfazer", Label, "Desfazer"},
 	{"menu_editar_refazer", Label, "Refazer"},
 	{"menu_editar_copiar", Label, "Copiar"},
+	{"menu_editar_copiar_citacao", Label, "Copiar como citação"},
 	{"menu_visualizar", Label, "Visualizar"},
 	{"menu_visualizar_zoom_mais", Label, "Zoom mais"},
 	{"menu_visualizar_zoom_menos", Label, "Zoom menos"},

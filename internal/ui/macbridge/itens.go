@@ -173,11 +173,15 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 			itemAcao("menu_arquivo_salvar", domain.ActSave, bs),
 			itemAcao("menu_arquivo_fechar", domain.ActClose, bs),
 			itemAcao("menu_arquivo_imprimir", domain.ActPrint, bs),
+			// Só de menu (AC11.7): sem tecla, então itemAcao não acha binding e o item fica sem atalho.
+			itemAcao("menu_arquivo_exportar_anotacoes", domain.ActExportAnnots, bs),
 		}},
 		{Titulo: "menu_editar", Itens: []Item{
 			itemAcao("menu_editar_desfazer", domain.ActUndo, bs),
 			itemAcao("menu_editar_refazer", domain.ActRedo, bs),
 			itemAcao("menu_editar_copiar", domain.ActCopy, bs),
+			// Ao lado do Copiar (AC10.6): a citação é uma cópia com outro formato, e o menu a mostra junto.
+			itemAcao("menu_editar_copiar_citacao", domain.ActCopyCitation, bs),
 		}},
 		{Titulo: "menu_visualizar", Itens: []Item{
 			itemAcao("menu_visualizar_zoom_mais", domain.ActZoomIn, bs),
@@ -194,6 +198,13 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 	}
 }
 
+// acoesSoMenu são ações que existem no menu sem tecla de teclado. WHY lista na ponte e não no
+// domínio: o keymap continua sendo a única fonte das teclas; aqui só se registra que a ausência de
+// binding é intencional. Quem tiver binding cai na checagem normal, então a lista não afrouxa nada.
+var acoesSoMenu = map[domain.Action]bool{
+	domain.ActExportAnnots: true,
+}
+
 // VerificaAtalhos confere cada item de ação contra o keymap. É o gate do AC9.3: um atalho
 // que diverge do keymap (tecla, keyEquivalent ou modificador) é reprovado com o nome do item.
 // Itens de sistema ficam de fora porque o domínio não os define.
@@ -205,6 +216,11 @@ func VerificaAtalhos(menus []Menu, bs []domain.Binding) error {
 			}
 			b, ok := bindingDe(bs, it.Acao)
 			if !ok {
+				// WHY exige Atalho vazio e Mods zero: uma ação só de menu com tecla no item é exatamente
+				// a divergência que o gate existe para pegar.
+				if acoesSoMenu[it.Acao] && it.Atalho == "" && it.Mods == 0 {
+					continue
+				}
 				return fmt.Errorf("item %s: ação %v sem binding no keymap", it.Titulo, it.Acao)
 			}
 			if it.Tecla != b.Primary {
