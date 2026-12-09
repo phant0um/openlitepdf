@@ -7,6 +7,8 @@
 package pdfium
 
 import (
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/tetratelabs/wazero"
@@ -14,9 +16,17 @@ import (
 	"openlitepdf/internal/domain"
 )
 
+// envMemoryPages deixa o CLI de teste (binário real) reduzir o teto do motor. WHY env: o
+// memoryPagesHook é variável de pacote, e os testes de CLI não a alcançam. Sem a variável,
+// vale o teto de produção; zero desliga o limite (negativo plantado do AC6.10 no CLI).
+const envMemoryPages = "OLP_TEST_ENGINE_MEM_PAGES"
+
 // memoryPagesHook é o teto usado pelo adapter. Zero desliga WithMemoryLimitPages, e é
 // o que o negativo plantado do AC6.10 usa para provar que o teto é quem reprova.
 var memoryPagesHook = func() uint32 {
+	if v, err := strconv.Atoi(os.Getenv(envMemoryPages)); err == nil && v >= 0 {
+		return uint32(v)
+	}
 	return uint32(domain.EngineMemoryPages)
 }
 

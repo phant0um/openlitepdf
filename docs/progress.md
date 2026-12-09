@@ -1114,3 +1114,15 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **C.CBytes (pico Go + C): não feito, de propósito.** O `CGImage` pode ser retido pelo Quartz depois que o `drawRect` retorna, então passar ponteiro Go violaria a regra do cgo. Opções (motor rasterizar em buffer C, ou cache guardar a cópia C) mudam contrato de memória; pedem decisão humana e shield.
 - **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/...` verde.
 - **Checklist manual (humano):** ver o aviso de página com falha; trocar o tema do sistema com o app aberto e ver a mudança na hora; rolar a prévia de impressão.
+
+## 2026-12-09 — Sandbox no macOS 27.2.1 e seis AC parciais fechados
+
+- **Regressão de ambiente corrigida:** depois da atualização para o macOS 27.2.1, todo save pelo worker falhava (`worker morto pelo sinal killed`), inclusive `TestSupervisor_Feliz` no HEAD. Log do kernel: `deny file-read-data /Library/Preferences/Logging/com.apple.diagnosticd.filter.plist`. A libsystem passou a ler esse plist na partida, e a allowlist de leitura mata com SIGKILL. Correção: um `literal` só para esse arquivo em `internal/writer/sandbox/profile.go` (não `subpath`). O plist é configuração de log do sistema, sem dado do usuário. Negativo: sem o literal, `TestSupervisor_Feliz` reprova (medido antes da correção). `TestSandbox_LeituraPlantada` segue verde, então leitura fora da allowlist ainda mata o worker. Pede revisão shield por mexer na allowlist do A13.
+- **AC4.9:** `TestAnnotateInfNaoChamaSave` (+Inf e -Inf). Mutantes reprovados: finitude só com NaN (forge); `IsInf(v, 1)` (coordenador, reprova os casos de -Inf).
+- **AC7.4:** `TestWorkerDiretoBinarioReal`, binário real. Mutante do coordenador `return 0` no handshake inválido reprova.
+- **AC9.4:** `TestSortPanelCascata*` no domínio. Mutantes "topo ascendente" e "sem desempate por x" reprovam. A UI usa o mesmo `SortPanel`; o caminho de `montaPainel` não tem teste de desempate próprio.
+- **AC6.4:** `TestIntegAC64RSSEstouradoDevolveExit1ComMensagem` e negativo, com seam `OLP_TEST_RSS_CAP_MB` (só build tag integration). Mutantes do coordenador: writer devolve `ErrWorkerKilled` em vez de `ErrWorkerRSS` reprova pela mensagem; annotate engole o erro do save reprova pelo exit. O mutante "catálogo com `ExitOK` para `worker_rss`" é equivalente: `exitOf` já troca 0 por 1 em todo erro.
+- **AC6.10:** `TestIntegAC610TetoDeMemoriaReduzidoDevolveExit1` e negativo, com seam `OLP_TEST_ENGINE_MEM_PAGES` (só integration). Mutante "erro do open vira nil" reprova. A mensagem sai como "Erro interno inesperado", não a do catálogo `engine_memory`; o AC pede só exit 1 sem crash. Mapear em `classificaCarga` fica como melhoria.
+- **AC6.12:** `Annotations` já rodava sob `e.deadline`. `TestAnnotationsEstouraPrazoDePagina` e negativo. Mutante "sem prazo" reprova. O erro é `ErrWorkerTimeout`, o mesmo de Links e Outline.
+- **verify-report:** automático PASS 47, parcial 14, manual 2.
+- **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/cli/...` verde.

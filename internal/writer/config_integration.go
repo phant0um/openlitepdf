@@ -6,14 +6,24 @@
 package writer
 
 import (
+	"os"
+	"strconv"
 	"time"
 
 	"openlitepdf/internal/domain"
 )
 
+// envRSSCapMB deixa o CLI de teste (processo real, sem o seam de pacote) baixar o teto de RSS
+// do pai. WHY env: o teste de integração do CLI roda o binário; o seam de pacote rssCapHook só
+// é alcançável pelos testes do pacote writer. Sem a variável, vale o teto de produção.
+const envRSSCapMB = "OLP_TEST_RSS_CAP_MB"
+
 // Cada hook começa com o valor de produção. Os testes trocam e restauram em t.Cleanup.
 var (
 	rssCapHook = func() int64 {
+		if mb, err := strconv.Atoi(os.Getenv(envRSSCapMB)); err == nil && mb > 0 {
+			return int64(mb) << 20
+		}
 		base := float64(domain.WorkerRSSBytes)
 		return int64(base * (1 + domain.WorkerRSSSlack))
 	}
