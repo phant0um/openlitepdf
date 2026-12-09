@@ -36,6 +36,9 @@ reprovam.
   AC11.5.
 - [ ] T107 → T105, T106. Registro dos comandos no `--help` e no dispatch; erros pelo
   catálogo. internal/cli/registry.go. AC: nota de verificação.
+- [ ] T116 → T106, T107. ID curto da Anotação: `domain.IDCurto(chave)` (8 hex do SHA-256),
+  linha `ID:` em cada seção do export, `cite --annot` aceita chave canônica ou ID curto
+  (ambíguo → exit 2). Golden do export regenerado para revisão humana. AC: AC10.5, AC11.8.
 
 ## Fase 3 — UI
 

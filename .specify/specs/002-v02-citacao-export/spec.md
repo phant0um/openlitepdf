@@ -61,7 +61,8 @@ Critérios de aceitação:
 - AC10.4 Texto acima de 4.096 runas é cortado com `…` e a referência continua presente.
 - AC10.5 `cite` de Anotação: `openlitepdf cite FILE --annot KEY` usa o texto sob os quads
   da Anotação e, se houver, acrescenta o comentário como linha `> Nota: ...`, com o mesmo
-  escape. Chave inexistente → exit 2.
+  escape. Chave inexistente → exit 2. `KEY` aceita a chave canônica ou o ID curto que o
+  `export-annots` mostra (AC11.8); ID curto que casa com mais de uma Anotação → exit 2.
 - AC10.6 UI (manual): Cmd+Shift+C copia a Seleção como citação; o painel de Anotações tem
   "Copiar como citação". O clipboard recebe só texto puro, como no AC9.8.
 - AC10.7 A UI escolhe o formato sozinha: sobe do diretório do PDF (caminho canônico, links
@@ -97,6 +98,9 @@ Critérios de aceitação:
   (NSSavePanel), com nome padrão `<Documento> - anotações.md`. Grava só no caminho
   escolhido, com escrita atômica (temporário no mesmo diretório e rename). Nada é gravado
   se o usuário cancela.
+- AC11.8 Cada seção do export mostra o ID curto da Anotação (linha `ID: xxxxxxxx`, 8
+  dígitos hex do SHA-256 da chave canônica do painel), para o usuário achar o `KEY` do
+  `cite --annot` (AC10.5). Decisão: Michel, 2026-12-09 (export, não `info --annots`).
 
 ### US12 — Rolar sem esperar
 
