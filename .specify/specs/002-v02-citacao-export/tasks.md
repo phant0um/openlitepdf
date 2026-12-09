@@ -15,7 +15,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
 - [ ] T103 → T101. `ExportaAnotacoes`: frontmatter (`source`, `pages`, `exported`),
   título, seções na ordem de `SortPanel`, "Sem anotações.", referência Obsidian por seção.
   internal/domain/exportmd.go. AC: AC11.1, AC11.3, AC11.5, AC11.6.
-- [ ] T104 → none. Extrair a montagem das linhas do painel de `internal/ui/painel.go` para
+- [x] T104 → none. Extrair a montagem das linhas do painel de `internal/ui/painel.go` para
   `internal/anotacoes` (sem Gio), com o teto de 10.000 e o aviso; a UI chama o pacote
   novo. Testes da v0.1 do painel continuam verdes sem edição. internal/anotacoes/,
   internal/ui/painel.go. AC: AC9.4, AC11.4.
