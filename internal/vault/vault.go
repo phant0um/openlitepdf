@@ -1,6 +1,6 @@
 // Package vault descobre, a partir do caminho de um PDF, o vault do Obsidian que o
-// contém, e calcula o caminho relativo do PDF dentro dele. Só a UI importa este
-// pacote: a CLI headless não tem vault por descoberta, só o --vault explícito.
+// contém, e calcula o caminho relativo do PDF dentro dele. A UI usa Acha e Relativo;
+// a CLI usa só Relativo, porque lá o vault é o --vault explícito e nunca descoberto.
 //
 // Nada aqui lê conteúdo. A busca faz só stat em `.obsidian`, porque o vault é do
 // usuário e o PDF pode estar sincronizado com ele; ler arquivo ali seria efeito

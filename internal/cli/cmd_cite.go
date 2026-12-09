@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"openlitepdf/internal/anotacoes"
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
+	"openlitepdf/internal/vault"
 )
 
 // citeDeps reúne o que o cite recebe de fora. Só a abertura do documento: a citação não grava
@@ -37,9 +37,9 @@ type citeOpts struct {
 
 // citeCommand monta o subcomando cite: copia um trecho do PDF como citação de Markdown (US10).
 //
-// WHY a CLI não importa internal/vault: o pacote existe para a UI, e a CLI é headless. O cálculo
-// do caminho relativo fica em relativoAoVault, com a mesma regra (resolve symlinks, fora do vault
-// cai no simples).
+// WHY a CLI importa internal/vault só para Relativo: o cálculo do caminho relativo (resolve symlinks
+// dos dois lados, fora do vault cai no simples) tem uma única implementação. Acha, a descoberta do
+// vault por subida de diretórios, continua só na UI, porque a CLI não adivinha vault.
 func citeCommand(deps citeDeps) Command {
 	var o citeOpts
 	return Command{
@@ -93,7 +93,12 @@ func citaArquivo(ctx context.Context, env Env, deps citeDeps, pdf string, o cite
 	c.Arquivo = filepath.Base(pdf)
 	c.Formato = formato
 	if formato == domain.FormatoObsidian {
-		c.Alvo, _ = relativoAoVault(o.vault, pdf)
+		// HOW: só calcula o link quando há um vault e ele é pasta. WHY a guarda fica aqui e não em
+		// vault.Relativo: vault vazio resolveria para o diretório atual, e um arquivo com nome de
+		// vault não é vault; ambos caem no formato simples sem tocar no PDF.
+		if o.vault != "" && vaultEhPasta(o.vault) {
+			c.Alvo, _ = vault.Relativo(o.vault, pdf)
+		}
 	}
 	texto, usado := domain.FormataCitacao(c)
 	// HOW: o aviso sai quando o pedido era Obsidian e o resultado não é. WHY: o usuário que pediu
@@ -183,47 +188,10 @@ func trechoDeAnotacao(doc engine.Engine, n int, key string) (domain.Citacao, err
 	return domain.Citacao{}, usageError("cite", "não há anotação com essa chave neste PDF")
 }
 
-// relativoAoVault devolve o caminho do PDF relativo ao vault, com "/" como separador. Falso
-// quando o PDF fica fora, quando o vault não é pasta, ou quando algum lado não resolve.
-// HOW: resolve symlinks dos dois lados antes de comparar. WHY: um link simbólico dentro do vault
-// que aponta para fora dele não pode virar "dentro"; comparar caminhos crus aceitaria isso.
-func relativoAoVault(vault, pdf string) (string, bool) {
-	if vault == "" {
-		return "", false
-	}
-	v, ok := resolveCaminho(vault)
-	if !ok {
-		return "", false
-	}
-	// WHY o IsDir: um arquivo com nome de vault não é vault, e o Rel comparava caminhos sem erro.
-	if st, err := os.Stat(v); err != nil || !st.IsDir() {
-		return "", false
-	}
-	p, ok := resolveCaminho(pdf)
-	if !ok {
-		return "", false
-	}
-	rel, err := filepath.Rel(v, p)
-	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) ||
-		strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
-}
-
-// resolveCaminho devolve o caminho absoluto e sem links simbólicos, ou falso se não existir.
-// WHY o Stat só confere que o caminho existe; a checagem de pasta do vault fica em relativoAoVault.
-func resolveCaminho(p string) (string, bool) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", false
-	}
-	res, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false
-	}
-	if _, err := os.Stat(res); err != nil {
-		return "", false
-	}
-	return res, true
+// vaultEhPasta diz se o caminho do --vault existe e é diretório. WHY esta guarda é da CLI e não de
+// vault.Relativo: o contrato de cite exige pasta (um arquivo com nome de vault não é vault), e a
+// exportação não exige. O Relativo só calcula o caminho; quem decide o que é vault válido é o comando.
+func vaultEhPasta(caminho string) bool {
+	st, err := os.Stat(caminho)
+	return err == nil && st.IsDir()
 }

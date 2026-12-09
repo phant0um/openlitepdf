@@ -86,6 +86,11 @@ func commands(open openFunc) []Command {
 	return []Command{
 		infoCommand(open), renderCommand(open), searchCommand(open), doctorCommand(doctorProd()),
 		annotateCommand(annotDeps{open: open, newSaver: ProductionSaver, now: time.Now}),
+		// WHY o registro é o único lugar que liga um subcomando ao binário: sem esta linha o cite e o
+		// export-annots existem no pacote, passam nos testes de comando, e o usuário recebe "subcomando
+		// desconhecido" (exit 2) sem nenhum sinal na compilação.
+		citeCommand(citeDeps{open: open}),
+		exportCommand(exportDeps{open: open, now: time.Now}),
 	}
 }
 

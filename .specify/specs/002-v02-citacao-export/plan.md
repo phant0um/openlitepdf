@@ -42,7 +42,7 @@ updated: 2026-12-09
 - `internal/anotacoes` (novo, sem Gio) — `Linhas(eng, paginas)` com o teto de 10.000 e o
   aviso. Hoje isso mora em `internal/ui/painel.go` (`montaPainel`, `leLinhasDoMotor`,
   `textoSob`). A UI passa a chamar este pacote; o painel continua igual.
-- `internal/vault` (novo, só a UI importa) — `Acha(pdfCanonico) (raiz string, ok bool)`:
+- `internal/vault` (novo; a CLI importa só `Relativo`, `Acha` fica só na UI) — `Acha(pdfCanonico) (raiz string, ok bool)`:
   sobe diretórios com `os.Stat`, aceita só `.obsidian` que é diretório, compara caminhos
   já resolvidos com `filepath.EvalSymlinks`. `Relativo(raiz, pdf)` devolve o caminho em
   `/` ou falso quando o PDF fica fora.

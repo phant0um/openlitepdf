@@ -34,7 +34,7 @@ reprovam.
   `testdata/golden/export-annots.md` (revisão humana); documento sem Anotações; teto de
   10.000 com fixture gerada. internal/cli/cmd_export.go. AC: AC11.1, AC11.3, AC11.4,
   AC11.5.
-- [ ] T107 → T105, T106. Registro dos comandos no `--help` e no dispatch; erros pelo
+- [x] T107 → T105, T106. Registro dos comandos no `--help` e no dispatch; erros pelo
   catálogo. internal/cli/registry.go. AC: nota de verificação.
 - [ ] T116 → T106, T107. ID curto da Anotação: `domain.IDCurto(chave)` (8 hex do SHA-256),
   linha `ID:` em cada seção do export, `cite --annot` aceita chave canônica ou ID curto

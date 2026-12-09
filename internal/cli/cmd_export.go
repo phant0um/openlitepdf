@@ -5,12 +5,12 @@ import (
 	"errors"
 	"flag"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"openlitepdf/internal/anotacoes"
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
+	"openlitepdf/internal/vault"
 )
 
 // exportDeps reúne o que o export-annots recebe de fora. open abre o PDF e now fixa a data do
@@ -29,13 +29,14 @@ type exportDeps struct {
 // WHY o formato é validado antes de abrir o PDF: um --format errado ou um obsidian sem --vault é
 // erro de uso, e o usuário deve ver isso mesmo que o PDF nem exista.
 func exportCommand(deps exportDeps) Command {
-	var formato, vault *string
+	// WHY vaultFlag e não vault: o nome vault é o pacote internal/vault, usado logo abaixo.
+	var formato, vaultFlag *string
 	return Command{
 		Name:  "export-annots",
 		Usage: "exporta as anotações do PDF como Markdown (stdout)",
 		Flags: func(fs *flag.FlagSet) {
 			formato = fs.String("format", "simple", "simple ou obsidian")
-			vault = fs.String("vault", "", "pasta do vault Obsidian (só com --format obsidian)")
+			vaultFlag = fs.String("vault", "", "pasta do vault Obsidian (só com --format obsidian)")
 		},
 		Run: func(ctx context.Context, env Env, args []string) error {
 			if len(args) != 1 {
@@ -44,18 +45,16 @@ func exportCommand(deps exportDeps) Command {
 			if *formato != "simple" && *formato != "obsidian" {
 				return usageError("export-annots", "formato desconhecido: "+*formato+" (use simple ou obsidian)")
 			}
-			// WHY resolver o vault antes de abrir: o caminho é entrada do usuário, então um vault que não
-			// existe é erro de uso (exit 2), não falha do motor.
-			var vaultReal string
+			// WHY checar o vault antes de abrir: o caminho é entrada do usuário, então um vault que não
+			// existe é erro de uso (exit 2), não falha do motor. O valor resolvido não é guardado aqui:
+			// vault.Relativo resolve de novo, com a mesma regra, no ponto em que o caminho é usado.
 			if *formato == "obsidian" {
-				if *vault == "" {
+				if *vaultFlag == "" {
 					return usageError("export-annots", "--format obsidian exige --vault DIR")
 				}
-				v, err := filepath.EvalSymlinks(*vault)
-				if err != nil {
-					return usageError("export-annots", "vault inacessível: "+*vault)
+				if _, err := filepath.EvalSymlinks(*vaultFlag); err != nil {
+					return usageError("export-annots", "vault inacessível: "+*vaultFlag)
 				}
-				vaultReal = v
 			}
 
 			doc, err := deps.open(ctx, args[0])
@@ -97,34 +96,18 @@ func exportCommand(deps exportDeps) Command {
 				Exportado: deps.now().UTC().Format(time.RFC3339),
 			}
 			if *formato == "obsidian" {
-				rel, dentro := relVault(args[0], vaultReal)
+				// HOW: vault.Relativo resolve symlinks dos dois lados. WHY: um link simbólico dentro do
+				// vault apontando para fora passaria como "dentro" e o wikilink quebraria.
+				rel, dentro := vault.Relativo(*vaultFlag, args[0])
 				if dentro {
 					meta.RelVault = rel
 				} else {
 					// WHY cai no simples e avisa, como o AC10.2: o PDF fora do vault não tem link válido.
-					env.WriteErr("aviso: o PDF está fora de " + *vault + "; saiu no formato simples\n")
+					env.WriteErr("aviso: o PDF está fora de " + *vaultFlag + "; saiu no formato simples\n")
 				}
 			}
 			env.WriteOut(domain.ExportaAnotacoes(meta, linhas, cortou))
 			return nil
 		},
 	}
-}
-
-// relVault calcula o caminho do PDF relativo ao vault, em barras "/", com os links resolvidos dos
-// dois lados. Devolve false quando o PDF cai fora do vault.
-//
-// WHY EvalSymlinks nos dois: sem ele um link simbólico dentro do vault apontando para fora passaria
-// como "dentro" e o wikilink quebraria. A CLI é headless e não importa internal/vault, então a regra
-// fica aqui, mais simples que a da UI (AC10.7), mas com o mesmo critério de link.
-func relVault(pdf, vaultReal string) (string, bool) {
-	pdfReal, err := filepath.EvalSymlinks(pdf)
-	if err != nil {
-		return "", false
-	}
-	rel, err := filepath.Rel(vaultReal, pdfReal)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
 }
