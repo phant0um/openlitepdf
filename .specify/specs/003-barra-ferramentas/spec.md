@@ -1,7 +1,7 @@
 ---
 id: 003
 feature: barra-ferramentas
-status: draft
+status: approved
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -53,7 +53,9 @@ Critérios de aceitação:
 - AC13.3 Botão sem efeito possível aparece desabilitado e não dispara nada. A regra é a
   mesma do menu (`acaoHabilitada`). Hoje ela só sabe se há Documento aberto. A v0.3 a
   estende com a Seleção e a pilha de desfazer, e o menu ganha o mesmo comportamento:
-  - sem Documento, só Abrir fica ativo;
+  - sem Documento, ficam desabilitadas as ações de Navegação, Zoom, Anotação, Edição e
+    Saída. Abrir, Salvar e Fechar continuam ativos, como no menu de hoje: o teste
+    commitado `TestAcaoHabilitadaImprimirPedeDocumento` exige isso;
   - Desfazer sem pilha e Refazer sem pilha ficam desabilitados;
   - Destacar, Sublinhar e Copiar como citação sem Seleção ficam desabilitados.
   O estado novo é lido de atômicos, como o `temDocumento` de hoje: o AppKit pergunta na
@@ -94,6 +96,8 @@ Critérios de aceitação:
 
 ## Perguntas abertas (clarify)
 
+Respondidas por Michel em 2026-12-09: aceitas as suposições do rascunho, item a item.
+
 1. Rótulo do botão: só texto, ou ícone mais texto? Texto não precisa de dependência. Ícone
    precisa de um pacote de ícones (por exemplo `golang.org/x/exp/shiny/materialdesign/icons`)
    ou de desenho à mão. Suposição do rascunho: só texto.
@@ -109,5 +113,11 @@ Critérios de aceitação:
 ## Decisões
 
 - Rascunho do Nexus, 2026-12-09, a pedido de Michel.
+- Spec aprovada por Michel em 2026-12-09, com as suposições do rascunho: só texto, Gio,
+  sempre visível, botões que não cabem somem do fim, grupos do AC13.1.
+- Dica com o atalho usa `gioui.org/x/component` (Tooltip). O módulo `gioui.org/x` já é
+  dependência direta (explorer); não entra módulo novo.
+- AC13.3 mantém Salvar e Fechar ativos sem Documento, porque um teste commitado exige isso.
+  A barra mostra o mesmo estado do menu → Nexus, ajuste ao código existente.
 - A barra reaproveita `aplicaAcao` e a regra `Habilitada` do menu. Uma ação nunca tem
   dois caminhos de código; por isso a barra não ganha despacho próprio.
