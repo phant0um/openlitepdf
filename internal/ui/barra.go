@@ -1,15 +1,18 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -26,13 +29,29 @@ const espacoGrupoDp = 12
 // espacoIndicadorDp é a folga dos indicadores P / N e Z% em relação aos botões vizinhos.
 const espacoIndicadorDp = 8
 
-// barraEstado guarda o que a barra precisa entre quadros: um Clickable e uma dica por item, na ordem
-// de domain.ToolbarItems. WHY criado uma vez e não a cada quadro: o Clickable guarda o clique até o
+// tamanhoIconeDp é o lado do ícone dentro do botão (AC16.1). WHY 20 e não 24: o botão só tem ícone,
+// então ele precisa caber numa linha de faixa baixa; 20 dp ainda lê bem e deixa mais botões na janela.
+const tamanhoIconeDp = 20
+
+// paddingBotaoDp é a folga entre o ícone e a borda do botão. Com 4 dp de cada lado o botão fica
+// quadrado (28 dp), e o cálculo de largura da faixa (itensQueCabem) lê esse tamanho medido.
+const paddingBotaoDp = 4
+
+// raioBotaoDp são os cantos do botão, como no estilo discreto de estiloBotao. WHY desenho próprio e
+// não material.IconButton: o IconButton do Gio arredonda o fundo até virar círculo (raio = metade do
+// lado) e não deixa trocar o raio.
+const raioBotaoDp = 4
+
+// barraEstado guarda o que a barra precisa entre quadros: um Clickable, uma dica e um ícone por item, na
+// ordem de domain.ToolbarItems. WHY criado uma vez e não a cada quadro: o Clickable guarda o clique até o
 // quadro que o lê; recriá-lo no meio perderia clique rápido. Só o laço de quadros toca este estado.
 type barraEstado struct {
 	itens  []domain.ToolbarItem
 	keymap []domain.Binding
 	botoes []widget.Clickable
+	// icones são os ícones já decodificados, um por item. WHY guardados aqui: decodificar IconVG é
+	// trabalho a cada chamada; fazê-lo uma vez, na criação, deixa o quadro só desenhar.
+	icones []*widget.Icon
 	// tags são as tags de passagem do ponteiro, uma por botão. WHY não o próprio Clickable: o Clickable
 	// já usa o endereço dele como tag de clique, e a dica precisa de Enter e Leave sem misturar os eventos.
 	tags []int
@@ -42,12 +61,25 @@ type barraEstado struct {
 
 // novaBarra monta o estado da barra. WHY o keymap entra aqui: a dica (AC13.4) lê o atalho dele, e
 // buscá-lo a cada quadro seria trabalho à toa.
+//
+// WHY pânico se um ícone não decodifica: os bytes são dado constante do binário, então um erro aqui é
+// bug de build, e não erro de execução que a pessoa possa corrigir. O teste TestTodoItemDaBarraTemIcone
+// pega isso antes de o app ir para a mão de alguém.
 func novaBarra() barraEstado {
 	itens := domain.ToolbarItems()
+	icones := make([]*widget.Icon, len(itens))
+	for i, it := range itens {
+		ic, err := widget.NewIcon(iconePorAcao[it.Action])
+		if err != nil {
+			panic(fmt.Sprintf("barra: ícone da ação %d não decodifica: %v", it.Action, err))
+		}
+		icones[i] = ic
+	}
 	return barraEstado{
 		itens:  itens,
 		keymap: domain.DefaultKeymap(),
 		botoes: make([]widget.Clickable, len(itens)),
+		icones: icones,
 		tags:   make([]int, len(itens)),
 		sobre:  -1,
 	}
@@ -156,17 +188,15 @@ func (e *estado) elementosBarra(m *viewer.Modelo, sa estadoAcoes) []elementoBarr
 	return out
 }
 
-// botao desenha um botão com o rótulo do catálogo (AC13.4). Desabilitado, o gtx vira Disabled e o botão
-// aparece cinza; o clique é barrado em barraLayout, não aqui. A tag de passagem cobre só a área do
-// botão: a dica do botão vizinho não pode aparecer por ele estar encostado.
+// botao desenha um botão com o ícone da ação (AC16.1). Desabilitado, o ícone fica esmaecido; o clique
+// é barrado em barraLayout, não aqui. A tag de passagem cobre só a área do botão: a dica do botão
+// vizinho não pode aparecer por ele estar encostado. O nome do rótulo do catálogo vira a descrição
+// de acessibilidade, porque sem texto visível o leitor de tela não teria o que anunciar.
 func (e *estado) botao(i int, it domain.ToolbarItem, habilitado bool, recuoDp int) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		if !habilitado {
-			gtx = gtx.Disabled()
-		}
 		// WHY +2: com o fundo claro, botões encostados viram uma faixa só; 2 dp separam um do outro.
 		return layout.Inset{Left: unit.Dp(recuoDp + 2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			dims := e.estiloBotao(material.Button(e.th, &e.barra.botoes[i], Texto(it.TextID))).Layout(gtx)
+			dims := e.desenhaBotaoIcone(gtx, i, it, habilitado)
 			// WHY PassOp: a área da dica fica por cima do botão. Sem PassOp ela tapa a área do Clickable
 			// e o Gio entrega o clique só a ela, que só quer Enter e Leave: o botão não recebia clique.
 			passa := pointer.PassOp{}.Push(gtx.Ops)
@@ -177,6 +207,42 @@ func (e *estado) botao(i int, it domain.ToolbarItem, habilitado bool, recuoDp in
 			return dims
 		})
 	}
+}
+
+// desenhaBotaoIcone desenha o botão quadrado de um ícone: fundo discreto de cantos 4 dp e o ícone no
+// centro. WHY o Clickable envolve o desenho: é ele que registra o clique e a área do botão; o fundo e
+// o ícone são só pintura dentro dessa área.
+// WHY alfa e não gtx.Disabled: o Disabled do Gio só troca o fundo dos widgets do material; este
+// desenho é nosso, então o esmaecido é o alfa do ícone. Desabilitado, o clique continua sendo lido e
+// descartado por deveDisparar, então o botão não dispara.
+func (e *estado) desenhaBotaoIcone(gtx layout.Context, i int, it domain.ToolbarItem, habilitado bool) layout.Dimensions {
+	lado := gtx.Dp(unit.Dp(tamanhoIconeDp + 2*paddingBotaoDp))
+	tamanho := image.Pt(lado, lado)
+	cor := e.th.Fg
+	if !habilitado {
+		cor.A /= 3
+	}
+	return e.barra.botoes[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// WHY a descrição vem do catálogo de textos, a mesma fonte da dica: o botão anuncia o que a dica diz.
+		semantic.Button.Add(gtx.Ops)
+		semantic.DescriptionOp(Texto(it.TextID)).Add(gtx.Ops)
+		// Fundo: o clip de cantos arredondados vale só para o preenchimento; depois do Pop o ícone entra
+		// sem recorte.
+		fundo := clip.UniformRRect(image.Rectangle{Max: tamanho}, gtx.Dp(unit.Dp(raioBotaoDp))).Push(gtx.Ops)
+		paint.Fill(gtx.Ops, misturaCor(e.th.Bg, e.th.Fg, 0.08))
+		fundo.Pop()
+		// WHY o deslocamento de paddingBotaoDp: o ícone desenha no canto de origem; sem o deslocamento ele
+		// ficaria colado no canto superior esquerdo, fora do centro do botão.
+		pad := gtx.Dp(unit.Dp(paddingBotaoDp))
+		off := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
+		// WHY Exact: o Icon mede o lado pelo Min.X das restrições; Exact fixa esse lado sem depender do
+		// tamanho da janela, que o quadro passa como Max.
+		tam := gtx.Dp(unit.Dp(tamanhoIconeDp))
+		gtx.Constraints = layout.Exact(image.Pt(tam, tam))
+		e.barra.icones[i].Layout(gtx, cor)
+		off.Pop()
+		return layout.Dimensions{Size: tamanho}
+	})
 }
 
 // desenhaDica escreve o texto de dica (rótulo mais atalho) logo abaixo da faixa, na posição x do
@@ -267,9 +333,10 @@ func pontoNaPagina(p f32.Point, alturaBarra float32) f32.Point {
 	return f32.Pt(p.X, p.Y-alturaBarra)
 }
 
-// estiloBotao deixa o botão da barra discreto: fundo quase da cor da janela, texto na cor do tema,
+// estiloBotao deixa um botão de texto discreto: fundo quase da cor da janela, texto na cor do tema,
 // fonte e recuo menores que o padrão do Material. WHY: o botão padrão é escuro e alto, feito para
-// uma ação principal; numa barra com 16 botões ele pesa mais que a Página. HOW o fundo sai da mistura
+// uma ação principal; o painel de anotações usa este estilo para ficar no mesmo tom da barra. A barra
+// deixou de usá-lo ao virar ícones (desenhaBotaoIcone). HOW o fundo sai da mistura
 // do fundo com o texto (8%), então acompanha o modo claro e o escuro sem cor fixa.
 func (e *estado) estiloBotao(b material.ButtonStyle) material.ButtonStyle {
 	b.Background = misturaCor(e.th.Bg, e.th.Fg, 0.08)
