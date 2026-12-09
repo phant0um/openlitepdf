@@ -92,6 +92,8 @@ type estado struct {
 	// os toca; painelBotoes tem um Clickable por linha, na mesma ordem de e.painel.
 	painelLista  widget.List
 	painelBotoes []widget.Clickable
+	// painelCitacoes tem um botão "Copiar como citação" por linha, na mesma ordem de e.painel.
+	painelCitacoes []widget.Clickable
 	// busca é o termo e as ocorrências da busca corrente (AC3.x). Lido e escrito sob e.mu; o desenho
 	// copia o valor sob a trava e pinta sem ela.
 	busca busca.Estado
@@ -452,6 +454,12 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	// keymap já não resolve ActCopy (DocumentOnly) e o widget.Editor copia o próprio texto.
 	if act == domain.ActCopy {
 		e.copiaSelecao()
+		return
+	}
+	// WHY mesmo caminho do Cmd+C: a citação lê a Seleção no motor, então também sai do laço de teclas
+	// e não segura e.mu enquanto espera a fila do render (AC10.6).
+	if act == domain.ActCopyCitation {
+		e.copiaCitacaoSelecao()
 		return
 	}
 	e.mu.Lock()

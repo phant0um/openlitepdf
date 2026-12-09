@@ -21,17 +21,32 @@ func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) lay
 	for len(e.painelBotoes) < len(linhas) {
 		e.painelBotoes = append(e.painelBotoes, widget.Clickable{})
 	}
+	for len(e.painelCitacoes) < len(linhas) {
+		e.painelCitacoes = append(e.painelCitacoes, widget.Clickable{})
+	}
 	if len(linhas) == 0 {
 		return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Body2(e.th, Texto("painel_vazio")).Layout)
 	}
 	dims := material.List(e.th, &e.painelLista).Layout(gtx, len(linhas), func(gtx layout.Context, i int) layout.Dimensions {
-		return e.linhaDoPainel(gtx, linhas[i], &e.painelBotoes[i])
+		// WHY o botão fica embaixo da linha e fora do Clickable dela: clicar em Copiar como citação não
+		// pode também levar a leitura à página.
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return e.linhaDoPainel(gtx, linhas[i], &e.painelBotoes[i])
+			}),
+			layout.Rigid(material.Button(e.th, &e.painelCitacoes[i], Texto("painel_copiar_citacao")).Layout),
+		)
 	})
 	for i := range linhas {
 		if e.painelBotoes[i].Clicked(gtx) {
 			if p, ok := paginaDaLinha(linhas, i); ok {
 				e.vaiParaPagina(p)
 			}
+		}
+		if e.painelCitacoes[i].Clicked(gtx) {
+			// WHY go: o stat do vault e a checagem de Anotação não cabem no quadro do Gio; a
+			// linha é copiada por valor, então a goroutine não depende do slice do painel.
+			go e.copiaCitacaoLinha(linhas[i])
 		}
 	}
 	return dims

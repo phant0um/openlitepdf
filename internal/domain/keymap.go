@@ -86,6 +86,7 @@ const (
 	ActForward
 	ActCopy
 	ActPrint
+	ActCopyCitation
 )
 
 // requiredActions é o conjunto obrigatório do AC9.3. Está numa lista própria, e não
@@ -95,6 +96,7 @@ var requiredActions = []Action{
 	ActNextPage, ActPrevPage, ActHome, ActEnd, ActScrollUp, ActScrollDown,
 	ActZoomIn, ActZoomOut, ActZoomActual, ActHighlight, ActUnderline, ActNote,
 	ActUndo, ActRedo, ActCancelSelection, ActBack, ActForward, ActCopy, ActPrint,
+	ActCopyCitation,
 }
 
 // String devolve o nome estável em snake_case, usado em mensagens de erro e em
@@ -151,6 +153,8 @@ func (a Action) String() string {
 		return "copy"
 	case ActPrint:
 		return "print"
+	case ActCopyCitation:
+		return "copy_citation"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
 }
@@ -209,6 +213,9 @@ func DefaultKeymap() []Binding {
 		// Copiar fica no documento: com foco num campo, Cmd+C tem de copiar o texto do campo.
 		{Action: ActCopy, Primary: Key{ModCmd, "C"}, DocumentOnly: true},
 		{Action: ActPrint, Primary: Key{ModCmd, "P"}},
+		// Cmd+Shift+C é a citação (AC10.6). O Shift é o que separa do Cmd+C: sem ele, as duas ações
+		// disputariam a mesma tecla e ValidateKeymap reprovaria o mapa na montagem.
+		{Action: ActCopyCitation, Primary: Key{ModCmd | ModShift, "C"}, DocumentOnly: true},
 	}
 }
 
