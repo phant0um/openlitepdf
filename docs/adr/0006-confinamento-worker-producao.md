@@ -36,7 +36,7 @@ App Sandbox exige `.app` com entitlements. O worker do pdfcpu lê PDF hostil. Na
 - Risco residual aceito: a allowlist de leitura inclui `/private/var/folders` inteiro (temp e cache de outros apps do mesmo usuário), exigido pelo runtime.
 - Exit 3 (dependência ausente) passa a ter caso na v0.1: `sandbox-exec` ausente.
 
-## Emenda 2 (2026-12-09, proposta; aguarda aprovação humana)
+## Emenda 2 (2026-12-09, aprovada por Michel)
 
 - Contexto: a libsystem lê `/Library/Preferences/Logging/com.apple.diagnosticd.filter.plist` na partida do processo quando o arquivo existe. O diagnosticd cria o arquivo quando alguém liga um filtro de log (Console, `log stream`). Com ele presente, a allowlist de leitura do A13 matava o worker com SIGKILL e todo save falhava.
 - Decisão, camada 1: o ambiente do worker leva `OS_ACTIVITY_MODE=disable` fixo, nunca herdado. Medido: o binário real sob o perfil sem exceção para o plist sai normalmente com a variável e morre sem ela. O log não serve ao worker, porque `mach-lookup com.apple.logd` já é negado.
