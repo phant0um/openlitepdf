@@ -24,6 +24,9 @@ type Leitura func(pagina int, quads []domain.Quad) (string, error)
 // encheria a memória antes do corte. Passar de 10.000 já prova que há corte, então o aviso é exato.
 func Linhas(eng engine.Engine, paginas []engine.PageInfo, pend []domain.Annotation) ([]domain.PanelRow, error) {
 	var doc []engine.AnnotInfo
+	// WHY contar só as que entram no painel: o teto vale para linhas (AC14.3). Contar Popup e Link
+	// aqui pararia a leitura antes de chegar às anotações que a pessoa de fato vê.
+	linhas := 0
 	cortou := false
 	for p := 1; p <= len(paginas); p++ {
 		as, err := eng.Annotations(p)
@@ -33,7 +36,12 @@ func Linhas(eng engine.Engine, paginas []engine.PageInfo, pend []domain.Annotati
 			return nil, err
 		}
 		doc = append(doc, as...)
-		if len(doc) > domain.MaxAnnotsListed {
+		for _, a := range as {
+			if entraNoPainel(a.Subtype) {
+				linhas++
+			}
+		}
+		if linhas > domain.MaxAnnotsListed {
 			cortou = true
 			break
 		}
@@ -68,6 +76,10 @@ func Monta(doc []engine.AnnotInfo, pend []domain.Annotation, paginas []engine.Pa
 	rows := make([]domain.PanelRow, 0, min(len(doc)+len(pend), domain.MaxAnnotsListed))
 	cortou := false
 	for _, a := range doc {
+		// WHY antes do teto: a linha descartada não deve contar nem cortar as que ficam (AC14.3).
+		if !entraNoPainel(a.Subtype) {
+			continue
+		}
 		if len(rows) == domain.MaxAnnotsListed {
 			cortou = true
 			break
@@ -149,6 +161,18 @@ func girado(x, y float64, box domain.Rect, rotacao int) (float64, float64) {
 		return box.Y1 - y, x - box.X0
 	}
 	return x - box.X0, y - box.Y0
+}
+
+// entraNoPainel diz se uma Anotação do arquivo vira linha do painel e do export (AC14.1).
+//
+// WHY Popup sai: é a janela de comentário filha de um realce. O texto já vem em Contents da pai,
+// então a linha do Popup seria uma cópia sem trecho. WHY Link sai: é hiperlink, não marca texto
+// nem guarda comentário, então a linha não teria o que a pessoa lesse.
+//
+// WHY pelo subtipo e não por Contents vazio: uma nota criada sem texto continua sendo algo que a
+// pessoa fez, e esconderia essa marcação sem motivo.
+func entraNoPainel(subtipo string) bool {
+	return subtipo != "Popup" && subtipo != "Link"
 }
 
 // ehMarcaDeTexto diz se o subtipo cobre texto do PDF. Só realce e sublinhado; as outras

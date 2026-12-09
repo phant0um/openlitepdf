@@ -3,7 +3,7 @@
 Legenda: `→` = depende de. Teste sempre antes da implementação. Um commit por task, com o
 ID na mensagem.
 
-- [ ] T401 → none. US14: `Monta` descarta Popup e Link; teto conta depois do filtro;
+- [x] T401 → none. US14: `Monta` descarta Popup e Link; teto conta depois do filtro;
   golden do export atualizado para revisão de Michel. AC14.1–AC14.3.
 - [ ] T402 → none. US15: contador, botões, Enter e Shift+Enter, itens de menu, rolagem até
   o retângulo, cor da ocorrência atual, volta circular. AC15.1–AC15.6.
