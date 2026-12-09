@@ -44,7 +44,10 @@ type Renderer struct {
 	// rodando é o trabalho que o laço executa agora. WHY guardar: Imagem precisa saber se há uma
 	// vizinha no motor para cancelá-la, e a fila não diz quem está executando.
 	rodando *trabalho
-	emVoo   map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
+	// protegidas são as chaves visíveis agora, vindas de Mantem. WHY guardar aqui: o render de vizinha
+	// roda no laço, sem a janela por perto, e precisa saber o que o cache não pode despejar.
+	protegidas map[Chave]bool
+	emVoo      map[Chave]*trabalho // renders pendentes ou em execução, para não pedir a mesma página duas vezes
 	// falhou marca as páginas cujo render deu erro real neste documento. WHY marca: sem ela, Imagem
 	// pediria a mesma página a cada quadro e a janela nunca saberia que o render não vai chegar.
 	falhou map[Chave]bool
@@ -179,9 +182,37 @@ func (r *Renderer) novoRender(chave Chave, pagina int, escala float64, vizinha b
 			}
 			return // página que falha fica com placeholder; o erro não derruba a rolagem
 		}
-		r.cache.Put(chave, img, int64(len(img.Pix)))
+		tamanho := int64(len(img.Pix))
+		if !vizinha {
+			r.cache.Put(chave, img, tamanho)
+			return
+		}
+		// AC12.3: vizinha nunca despeja página visível. WHY ler protegidas aqui e não na criação: a
+		// lista muda a cada quadro, e a visível de agora é a que vale no momento de gravar.
+		r.mu.Lock()
+		prot := r.protegidas
+		r.mu.Unlock()
+		// WHY sem repetir: se a recusa acontecer, a página volta a ser pedida quando ficar visível.
+		r.cache.PutProtegido(chave, img, tamanho, prot)
 	}
 	return t
+}
+
+// Vizinhas devolve as páginas ao lado de k (k−1 e k+1) que existem em 1..total. Fora desse
+// intervalo não há página para rasterizar, então o pedido seria um render jogado fora.
+// WHY função pura: a regra de limite é o que os testes protegem, e ela não precisa de motor nem janela.
+func Vizinhas(k, total int) []int {
+	if k < 1 || k > total {
+		return nil
+	}
+	var out []int
+	if k-1 >= 1 {
+		out = append(out, k-1)
+	}
+	if k+1 <= total {
+		out = append(out, k+1)
+	}
+	return out
 }
 
 // Imagem devolve a página na escala pedida se ela já está no cache. Se não está, põe o
@@ -261,6 +292,15 @@ func (r *Renderer) Falhou(pagina int, escala float64) bool {
 func (r *Renderer) Mantem(visiveis map[Chave]bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// WHY guardar o conjunto: é a lista de chaves que o despejo de vizinha não pode tocar (AC12.3).
+	// HOW cópia e não o mapa do chamador: a goroutine do render lê protegidas depois de soltar a
+	// trava; se a janela reaproveitasse o mapa no quadro seguinte, seria leitura e escrita
+	// concorrentes. A cópia é pequena (só as páginas na tela) e torna o contrato independente do chamador.
+	prot := make(map[Chave]bool, len(visiveis))
+	for k, v := range visiveis {
+		prot[k] = v
+	}
+	r.protegidas = prot
 	for k, t := range r.emVoo {
 		if !t.vizinha && !visiveis[k] {
 			t.cancela()

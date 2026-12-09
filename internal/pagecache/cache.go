@@ -80,9 +80,60 @@ func (c *Cache[V]) Put(k Key, v V, size int64) bool {
 	if size <= 0 || size > c.orcamento {
 		return false
 	}
-
-	var despejadas []entrada[V]
 	c.mu.Lock()
+	despejadas := c.insereLocked(k, v, size)
+	c.mu.Unlock()
+	c.avisaDespejo(despejadas)
+	return true
+}
+
+// PutProtegido guarda como Put, mas recusa (false, cache intacto) se o despejo necessário tocaria
+// uma chave de protegidas. WHY recusar e não pular a protegida: a vizinha não tem direito de tirar
+// a página visível, e a visível é a única coisa que o usuário está vendo agora. Recusar a vizinha
+// só custa um render refeito depois; despejar a visível custaria um piscar na tela.
+func (c *Cache[V]) PutProtegido(k Key, v V, size int64, protegidas map[Key]bool) bool {
+	if size <= 0 || size > c.orcamento {
+		return false
+	}
+	c.mu.Lock()
+	if !c.cabeSemTocar(k, size, protegidas) {
+		c.mu.Unlock()
+		return false
+	}
+	despejadas := c.insereLocked(k, v, size)
+	c.mu.Unlock()
+	c.avisaDespejo(despejadas)
+	return true
+}
+
+// cabeSemTocar percorre do menos recente para o mais recente, o mesmo caminho que insereLocked
+// usa para despejar, e devolve false se encontra chave protegida antes de liberar o espaço
+// necessário. WHY a mesma ordem: a conta tem de prever exatamente o que insereLocked tiraria,
+// senão a recusa e o despejo real discordariam. Chamada com o lock preso.
+func (c *Cache[V]) cabeSemTocar(k Key, size int64, protegidas map[Key]bool) bool {
+	// Substituir a própria chave libera o tamanho antigo dela antes de contar o novo.
+	var liberado int64
+	if el, ok := c.itens[k]; ok {
+		liberado = el.Value.(*entrada[V]).tamanho
+	}
+	falta := c.bytes - liberado + size - c.orcamento
+	for el := c.ordem.Back(); falta > 0 && el != nil; el = el.Prev() {
+		e := el.Value.(*entrada[V])
+		if e.chave == k {
+			continue
+		}
+		if protegidas[e.chave] {
+			return false
+		}
+		falta -= e.tamanho
+	}
+	return true
+}
+
+// insereLocked põe a entrada na frente e despeja do fim até caber. Assume o lock preso e devolve
+// o que saiu, para o callback rodar depois que o lock for solto. Put e PutProtegido usam o mesmo
+// caminho, para a regra de despejo existir em um lugar só.
+func (c *Cache[V]) insereLocked(k Key, v V, size int64) []entrada[V] {
 	if el, ok := c.itens[k]; ok {
 		e := el.Value.(*entrada[V])
 		c.bytes += size - e.tamanho
@@ -96,22 +147,25 @@ func (c *Cache[V]) Put(k Key, v V, size int64) bool {
 
 	// Laço termina sem nunca despejar a entrada nova: ela está na frente, e quando ela é a
 	// única restante os bytes são o próprio size, que já passou da checagem <= orçamento.
+	var despejadas []entrada[V]
 	for c.bytes > c.orcamento {
 		fim := c.ordem.Back()
 		despejadas = append(despejadas, *fim.Value.(*entrada[V]))
 		c.removeElemento(fim)
 	}
-	c.mu.Unlock()
+	return despejadas
+}
 
-	// Callback fora do lock: se rodasse com o mutex preso, um callback que chamasse Len ou
-	// Get travaria o próprio cache. Só despejo por capacidade dispara o callback; Remove e
-	// Clear são pedidos explícitos de quem já tem o valor.
-	if c.onEvict != nil {
-		for _, e := range despejadas {
-			c.onEvict(e.chave, e.valor)
-		}
+// avisaDespejo chama o callback fora do lock. WHY fora: um callback que chamasse Len ou Get com o
+// mutex preso travaria o próprio cache. Só despejo por capacidade dispara o callback; Remove e
+// Clear são pedidos explícitos de quem já tem o valor.
+func (c *Cache[V]) avisaDespejo(despejadas []entrada[V]) {
+	if c.onEvict == nil {
+		return
 	}
-	return true
+	for _, e := range despejadas {
+		c.onEvict(e.chave, e.valor)
+	}
 }
 
 // Remove tira a chave se existir. Chave ausente é no-op, não erro: quem remove não precisa

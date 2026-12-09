@@ -53,7 +53,7 @@ reprovam.
 - [x] T111 → none. Fila com prioridade no `Renderer`: visível na frente, cancela vizinha
   em andamento sem marcar falha; teste com motor fake lento. internal/ui/render/. AC:
   AC12.2.
-- [ ] T112 → T111. Agendar k−1 e k+1 quando a fila de visíveis esvazia; `pagecache` com
+- [x] T112 → T111. Agendar k−1 e k+1 quando a fila de visíveis esvazia; `pagecache` com
   inserção que não despeja chave protegida; limites da v0.1 valem. internal/ui/render/,
   internal/pagecache/. AC: AC12.1, AC12.3, AC12.4.
 - [ ] T113 → T112. Perf sob `integration`: rolar `perf-300p.pdf` com pausa de 300 ms,

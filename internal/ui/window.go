@@ -335,6 +335,15 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		pagina.Pop()
 		off.Pop()
 	}
+	// AC12.1: agenda as vizinhas da última visível. WHY depois do laço: as visíveis já entraram na
+	// fila de prioridade, e a vizinha só roda quando ela esvazia, então a ordem aqui é só cosmética.
+	// WHY a última e não a primeira: a rolagem costuma seguir para baixo, e a página seguinte é a
+	// que falta primeiro. PreparaVizinha deduplica, então repetir a cada quadro não gasta render.
+	if len(visiveis) > 0 {
+		for _, v := range render.Vizinhas(visiveis[len(visiveis)-1], m.Total()) {
+			e.rend.PreparaVizinha(v, m.EscalaRender(v, ppd))
+		}
+	}
 	// Páginas que saíram da tela perdem o início gravado: se voltarem, a espera recomeça do zero.
 	for k := range e.carregando {
 		if !vivas[k] {
