@@ -58,6 +58,17 @@ var primitivasBloqueantes = map[string]bool{
 	"ed.ConfirmaDuplicata": true,
 	// Seletor de arquivo (AC9.x): o NSOpenPanel é modal na main thread, igual ao NSAlert.
 	"e.exp.ChooseFile": true,
+	// Exportar Anotações e citação (v0.2, AC10.7, AC11.7). O NSSavePanel é modal na main thread,
+	// como o NSOpenPanel. WHY finalizaExport e gravaAtomico pelo nome: o diálogo chega a
+	// finalizaExport como valor de função (pede), e a análise não segue valor de função; a gravação
+	// faz fsync e rename no disco. vault.Acha e vault.Relativo fazem stat e EvalSymlinks, que num
+	// disco de rede podem demorar. Edição liberada por Michel em 2026-12-09.
+	"macbridge.SalvaComo": true,
+	"finalizaExport":      true,
+	"gravaAtomico":        true,
+	"gravaAtomicoCom":     true,
+	"vault.Acha":          true,
+	"vault.Relativo":      true,
 }
 
 // raizLiteral é uma func literal do pacote com o estado de trava com que começa. travado = true
