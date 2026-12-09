@@ -5,7 +5,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
 
 ## Fase 1 — Núcleo puro
 
-- [ ] T201 [P] → none. `ToolbarItems`, `FormataIndicadorPagina`, `FormataZoom` e os textos
+- [x] T201 [P] → none. `ToolbarItems`, `FormataIndicadorPagina`, `FormataZoom` e os textos
   em `UITexts`. Teste da ordem dos grupos; teste de que toda ação está no `DefaultKeymap`
   ou em `acoesSoMenu` (no pacote `ui`, que vê os dois); dica contém `Key.String()`.
   Negativo plantado: item com ação fora dos dois reprova. internal/domain/toolbar.go.

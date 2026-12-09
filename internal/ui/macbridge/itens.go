@@ -205,6 +205,18 @@ var acoesSoMenu = map[domain.Action]bool{
 	domain.ActExportAnnots: true,
 }
 
+// AcoesSoMenu devolve uma cópia de acoesSoMenu para o pacote ui conferir a barra. WHY cópia e
+// não o map: quem lê não pode incluir uma ação aqui e afrouxar o verificador de atalhos. WHY
+// exportada: a barra (ui) precisa da mesma lista que o menu usa, senão as duas teriam listas
+// de "sem tecla" que divergem sem nenhum teste reclamar.
+func AcoesSoMenu() map[domain.Action]bool {
+	out := make(map[domain.Action]bool, len(acoesSoMenu))
+	for a, v := range acoesSoMenu {
+		out[a] = v
+	}
+	return out
+}
+
 // VerificaAtalhos confere cada item de ação contra o keymap. É o gate do AC9.3: um atalho
 // que diverge do keymap (tecla, keyEquivalent ou modificador) é reprovado com o nome do item.
 // Itens de sistema ficam de fora porque o domínio não os define.

@@ -112,6 +112,14 @@ var UITexts = []UIText{
 	{"menu_ir_pagina_anterior", Label, "Página anterior"},
 	{"menu_ir_voltar", Label, "Voltar"},
 	{"menu_ir_avancar", Label, "Avançar"},
+	// Rótulos da barra (AC13.4) que o menu não tem com este texto. Os demais botões da barra
+	// reusam o ID do menu. Label, e não Button: são nomes de botão de barra, não pergunta
+	// com resposta, e a regra de rótulo genérico só vale para Button.
+	{"barra_zoom_menos", Label, "Diminuir"},
+	{"barra_zoom_mais", Label, "Aumentar"},
+	{"barra_destacar", Label, "Destacar"},
+	{"barra_sublinhar", Label, "Sublinhar"},
+	{"barra_nota", Label, "Nota"},
 }
 
 // genericos são os rótulos que o AC9.5 proíbe em botão. WHY: rótulo genérico obriga a
