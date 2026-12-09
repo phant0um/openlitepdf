@@ -54,7 +54,14 @@ type estado struct {
 	th   *material.Theme
 	exp  *explorer.Explorer
 	km   domain.Keymap
-	raiz int // tag do foco: teclas e rolagem chegam aqui
+	raiz int // tag do foco: só teclado chega aqui; ponteiro e rolagem têm tag própria (pagina)
+	// pagina é a tag dos ponteiros da Página (clique, arrasto, rolagem). Registrada com clip abaixo da
+	// barra, em layout: sem o clip, um clique num botão da barra começaria uma Seleção na Página.
+	pagina int
+	// barra é a faixa de botões do topo (AC13.1). Só o laço de quadros a toca, pelo motivo dos Clickable.
+	barra barraEstado
+	// disparaTeste substitui aplicaAcao nos testes de clique (ver dispara). Nil em produção.
+	disparaTeste func(domain.Action)
 
 	rend *render.Renderer
 
@@ -165,7 +172,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime, carregando: map[render.Chave]time.Time{}}
+	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime, carregando: map[render.Chave]time.Time{}, barra: novaBarra()}
 	// WHY goroutine aqui e não no layout: a leitura do sistema pode levar um instante; no quadro
 	// ela atrasaria a tela, e a trava do laço de quadros não pode esperar o sistema.
 	go e.observaAparencia()
@@ -203,7 +210,8 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	if ppd <= 0 {
 		ppd = ppdPadrao
 	}
-	// FOCO: sem a tag registrada e pedida como foco, Cmd+ e setas não chegam à janela.
+	// FOCO: sem a tag registrada e pedida como foco, Cmd+ e setas não chegam à janela. A tag da janela
+	// fica sem clip e cobre o teclado; ponteiro tem tag própria, abaixo (e.pagina).
 	event.Op(gtx.Ops, &e.raiz)
 
 	// WHY a paleta sai do cache atômico e não de uma leitura do sistema: o quadro não pode bloquear
@@ -235,18 +243,53 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 		src.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(copia))})
 	}
 	e.aplicaFocoJanela(src, campoAberto, pedeFoco)
-	if m == nil {
-		return e.telaSemDocumento(gtx, erro)
-	}
-	m.DefineViewport(float64(gtx.Constraints.Max.Y) / ppd)
-	// WHY Foco pelo campo: com o campo aberto, H/U/N viram texto; se o foco voltar à janela por
-	// engano, o keymap ainda recusa as teclas de documento (AC9.3).
-	e.tratarTeclas(src, busca.Foco(campoAberto))
-	e.tratarRolagem(src, ppd)
-	e.tratarPonteiro(src, ppd)
 
-	// WHY Flex: o painel é uma coluna lateral sempre visível; a página ocupa o resto. A largura
-	// que o clique usa para centralizar é a da coluna da página, não a da janela inteira.
+	// WHY a faixa é medida antes da Página: a altura dela desconta o viewport, o clique e a rolagem.
+	// Medir depois obrigaria a Página a desenhar com a altura errada. A faixa vai gravada numa macro e
+	// só entra no quadro no Flex, abaixo; o desenho é o mesmo, só muda a hora em que sai.
+	macro := op.Record(gtx.Ops)
+	dimsBarra := e.barraLayout(gtx, m)
+	faixa := macro.Stop()
+	alturaBarra := dimsBarra.Size.Y
+
+	// WHY clip só nesta tag: os ponteiros da Página valem abaixo da faixa. A tag da janela (e.raiz) é
+	// só para teclado. O clip é removido logo depois; se ficasse aberto, a faixa também sairia dele e
+	// os próprios botões deixariam de receber clique.
+	recortePagina := clip.Rect(image.Rect(0, alturaBarra, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)).Push(gtx.Ops)
+	event.Op(gtx.Ops, &e.pagina)
+	recortePagina.Pop()
+
+	if m != nil {
+		// WHY altura da área da Página e não da janela: com a faixa no topo, a Página ocupa a janela
+		// menos a faixa. Com a altura da janela, a última Página ficaria escondida embaixo da faixa.
+		m.DefineViewport(float64(gtx.Constraints.Max.Y-alturaBarra) / ppd)
+		// WHY Foco pelo campo: com o campo aberto, H/U/N viram texto; se o foco voltar à janela por
+		// engano, o keymap ainda recusa as teclas de documento (AC9.3).
+		e.tratarTeclas(src, busca.Foco(campoAberto))
+		e.tratarRolagem(src, ppd)
+		e.tratarPonteiro(src, ppd, float32(alturaBarra))
+	}
+
+	// WHY Flex vertical: a faixa fica no topo e a Página ocupa o resto. A faixa aparece também sem
+	// Documento, para Abrir, Salvar e Fechar continuarem visíveis.
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			faixa.Add(gtx.Ops)
+			return dimsBarra
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			if m == nil {
+				return e.telaSemDocumento(gtx, erro)
+			}
+			return e.desenhaAreaPagina(gtx, m, ppd, marcas, campoAberto, src, linhas)
+		}),
+	)
+}
+
+// desenhaAreaPagina é a área abaixo da faixa: a Página à esquerda e o painel de anotações à direita.
+// WHY Flex: o painel é uma coluna lateral sempre visível; a página ocupa o resto. A largura que o
+// clique usa para centralizar é a da coluna da página, não a da janela inteira.
+func (e *estado) desenhaAreaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, campoAberto bool, src input.Source, linhas []domain.PanelRow) layout.Dimensions {
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			e.mu.Lock()
@@ -263,13 +306,8 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 					}
 					return e.barraBusca(gtx, src)
 				}),
-				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-					// WHY SE: o indicador fica no canto inferior direito, como o do Preview; não
-					// cobre o texto da página porque é pequeno e sem fundo.
-					return layout.SE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Label(e.th, unit.Sp(13), m.Indicador()).Layout)
-					})
-				}),
+				// WHY sem indicador de canto: o P / N da faixa agora é o único indicador de Página (AC13.5).
+				// Dois números iguais na mesma tela só criariam dúvida sobre qual vale.
 			)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -414,6 +452,17 @@ func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 // aplicaAcao é o ponto único das ações: teclado e menu nativo passam por aqui, então Cmd+O
 // abre o diálogo igual em qualquer caminho. Ação ainda sem implementação na tela (salvar,
 // imprimir, buscar) cai no Aplica, que a ignora, e a janela só repinta.
+// dispara leva a ação ao aplicaAcao. WHY um campo de troca: o teste do clique da barra (e do menu)
+// precisa saber qual ação saiu sem abrir diálogo nem mexer no modelo; em produção o campo é nil e a
+// ação vai direto ao aplicaAcao.
+func (e *estado) dispara(act domain.Action) {
+	if e.disparaTeste != nil {
+		e.disparaTeste(act)
+		return
+	}
+	e.aplicaAcao(act)
+}
+
 func (e *estado) aplicaAcao(act domain.Action) {
 	if act == domain.ActOpen {
 		go e.abrirPeloDialogo()
@@ -491,7 +540,11 @@ func (e *estado) aplicaAcao(act domain.Action) {
 func (e *estado) callbacksMac() macbridge.Callbacks {
 	return macbridge.Callbacks{
 		OnOpenFile: func(caminho string) { go e.abreCaminho(caminho) },
-		OnAction:   e.aplicaAcao,
+		// WHY go: o AppKit chama o item de menu (e o atalho que ele tem, como Cmd+-) na main thread.
+		// aplicaAcao termina com e.w.Invalidate, que na main thread entra no laço de eventos do Gio e
+		// espera o mutex da janela, que o quadro em andamento segura: o app travava. Numa goroutine,
+		// o Invalidate só acorda o laço, como no caminho do teclado.
+		OnAction: func(a domain.Action) { go e.dispara(a) },
 		// WHY go: o clique do botão chega na main thread do AppKit, que não pode esperar a pergunta.
 		OnFechar: func() { go e.tentaFechar() },
 		OnSair:   func() { go e.tentaSair() },
@@ -559,7 +612,8 @@ func (e *estado) defineEditado(editado bool) {
 func (e *estado) tratarRolagem(src input.Source, ppd float64) {
 	faixa := pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30}
 	for {
-		ev, ok := src.Event(pointer.Filter{Target: &e.raiz, Kinds: pointer.Scroll, ScrollY: faixa})
+		// WHY Target da Página e não da janela: a rolagem sobre a faixa não pode rolar a Página (AC13.6).
+		ev, ok := src.Event(pointer.Filter{Target: &e.pagina, Kinds: pointer.Scroll, ScrollY: faixa})
 		if !ok {
 			return
 		}

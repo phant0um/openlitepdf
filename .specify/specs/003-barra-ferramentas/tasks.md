@@ -19,7 +19,7 @@ Checkpoint: `go test ./internal/domain/ ./internal/ui/` verde.
 
 ## Fase 2 — Tela
 
-- [ ] T203 → T201, T202. Barra no Gio: Flex vertical, barra também sem Documento, Tooltip,
+- [x] T203 → T201, T202. Barra no Gio: Flex vertical, barra também sem Documento, Tooltip,
   `itensQueCabem`, `pontoNaPagina`, viewport pela altura da coluna, ponteiro da página com
   clip. Testes das duas funções puras com negativo plantado. `trava_test.go` verde sem
   edição. internal/ui/barra.go, internal/ui/window.go. AC: AC13.6, AC13.8.

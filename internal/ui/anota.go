@@ -254,10 +254,12 @@ func localizaNaVista(m *viewer.Modelo, infos []engine.PageInfo, x, y, larguraDp 
 }
 
 // tratarPonteiro transforma pressionar, arrastar e soltar em gestos de edição. Coordenadas do Gio
-// vêm em px; dividir por ppd leva a dp, a unidade que o modelo usa.
-func (e *estado) tratarPonteiro(src input.Source, ppd float64) {
+// vêm em px; o desconto da faixa (pontoNaPagina) leva ao ponto da Página, e dividir por ppd leva a dp,
+// a unidade que o modelo usa.
+func (e *estado) tratarPonteiro(src input.Source, ppd float64, alturaBarra float32) {
 	for {
-		ev, ok := src.Event(pointer.Filter{Target: &e.raiz, Kinds: pointer.Press | pointer.Drag | pointer.Release})
+		// WHY Target da Página: a tag só existe abaixo da faixa (ver layout), então clique na faixa nunca chega aqui.
+		ev, ok := src.Event(pointer.Filter{Target: &e.pagina, Kinds: pointer.Press | pointer.Drag | pointer.Release})
 		if !ok {
 			return
 		}
@@ -265,8 +267,9 @@ func (e *estado) tratarPonteiro(src input.Source, ppd float64) {
 		if !ok {
 			continue
 		}
-		x := float64(pe.Position.X) / ppd
-		y := float64(pe.Position.Y) / ppd
+		p := pontoNaPagina(pe.Position, alturaBarra)
+		x := float64(p.X) / ppd
+		y := float64(p.Y) / ppd
 		switch pe.Kind {
 		case pointer.Press:
 			e.pressiona(x, y)

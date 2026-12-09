@@ -12,8 +12,8 @@ import (
 )
 
 // desenhaPainel desenha a coluna de anotações: uma lista rolável em que cada linha é clicável. O
-// clique leva à página da linha (vaiParaPagina). WHY a checagem de Clicked fica depois do desenho:
-// o Clickable só registra o clique depois que o quadro desenhou a área dele.
+// clique leva à página da linha (vaiParaPagina). O clique chega no quadro seguinte ao desenho da
+// área, e é lido antes do Layout do mesmo quadro (ver o WHY abaixo).
 func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) layout.Dimensions {
 	w := min(gtx.Dp(unit.Dp(painelLarguraDp)), gtx.Constraints.Max.X)
 	gtx.Constraints.Min.X = w
@@ -27,16 +27,8 @@ func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) lay
 	if len(linhas) == 0 {
 		return layout.UniformInset(unit.Dp(8)).Layout(gtx, material.Body2(e.th, Texto("painel_vazio")).Layout)
 	}
-	dims := material.List(e.th, &e.painelLista).Layout(gtx, len(linhas), func(gtx layout.Context, i int) layout.Dimensions {
-		// WHY o botão fica embaixo da linha e fora do Clickable dela: clicar em Copiar como citação não
-		// pode também levar a leitura à página.
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return e.linhaDoPainel(gtx, linhas[i], &e.painelBotoes[i])
-			}),
-			layout.Rigid(material.Button(e.th, &e.painelCitacoes[i], Texto("painel_copiar_citacao")).Layout),
-		)
-	})
+	// WHY os cliques são lidos ANTES do desenho: no Gio 0.10, Clickable.Layout consome os eventos
+	// pendentes e descarta os cliques não lidos; lidos depois da lista, eles já tinham sumido.
 	for i := range linhas {
 		if e.painelBotoes[i].Clicked(gtx) {
 			if p, ok := paginaDaLinha(linhas, i); ok {
@@ -49,6 +41,21 @@ func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) lay
 			go e.copiaCitacaoLinha(linhas[i])
 		}
 	}
+	// WHY o eixo é posto aqui: o valor zero de widget.List é horizontal (layout.Horizontal = 0), e a
+	// coluna saía com as Anotações lado a lado, cortadas na borda da janela.
+	e.painelLista.Axis = layout.Vertical
+	dims := material.List(e.th, &e.painelLista).Layout(gtx, len(linhas), func(gtx layout.Context, i int) layout.Dimensions {
+		// WHY o botão fica embaixo da linha e fora do Clickable dela: clicar em Copiar como citação não
+		// pode também levar a leitura à página.
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return e.linhaDoPainel(gtx, linhas[i], &e.painelBotoes[i])
+			}),
+			// WHY estiloBotao: o mesmo botão discreto da barra; o padrão escuro do Material repetido em
+			// cada linha pesava mais que o trecho da Anotação.
+			layout.Rigid(e.estiloBotao(material.Button(e.th, &e.painelCitacoes[i], Texto("painel_copiar_citacao"))).Layout),
+		)
+	})
 	return dims
 }
 
