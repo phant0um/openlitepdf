@@ -1,8 +1,8 @@
 # ADR 0008 — Impressão por raster do motor WASM
 
-- **Status:** Proposto
+- **Status:** Aprovado (2026-12-09)
 - **Data:** 2026-11-29
-- **Decisor:** Michel (aprovação pendente)
+- **Decisor:** Michel (aprovado em 2026-12-09)
 
 ## Contexto
 

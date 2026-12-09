@@ -1133,3 +1133,7 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **AC6.10, mensagem:** com o teto de memória do motor reduzido, o CLI mostrava "Erro interno inesperado". A recusa do wazero ("over limit of") sai de `newPool`/`GetInstance` em `Engine.start` e nunca passava por `classificaCarga`; além disso o `WithRecovery` do cache tratava a recusa como cache corrompido, apagava e recompilava. `recusaDoTeto` agora traduz a recusa para `domain.ErrEngineMemory` fora do `WithRecovery`. Teste `TestIntegAC610TetoDeMemoriaMensagemDoCatalogo`. Mutantes: voltar ao `return err` (forge) e `start` devolver nil em vez do sentinela (coordenador; o render entra em panic) reprovam.
 - **verify-report:** automático PASS 48, parcial 13, manual 2.
 - **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/engine/...` verde.
+
+## 2026-12-09 — ADR 0008 aprovada
+
+- Michel aprovou a ADR 0008 (impressão por raster do motor WASM). Status passou de Proposto para Aprovado.
