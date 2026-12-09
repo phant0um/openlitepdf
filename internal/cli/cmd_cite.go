@@ -19,6 +19,9 @@ import (
 // fluxo sem PDFium.
 type citeDeps struct {
 	open openFunc
+	// id calcula o ID curto de uma chave (AC11.8). Nil vira domain.IDCurto; o teste injeta uma
+	// função que colide para provar a ambiguidade sem precisar de duas chaves de mesmo prefixo.
+	id func(string) string
 }
 
 // citeOpts são as flags já lidas. WHY struct: a validação das flags roda antes de abrir o PDF,
@@ -48,7 +51,7 @@ func citeCommand(deps citeDeps) Command {
 		Flags: func(fs *flag.FlagSet) {
 			fs.IntVar(&o.page, "page", pageNaoInformada, "página do trecho, 1-based (com --quads)")
 			fs.StringVar(&o.quads, "quads", "", "coordenadas x1,y1,... em pontos, 8 valores por quad")
-			fs.StringVar(&o.annot, "annot", "", "chave de uma anotação, no lugar de --page e --quads")
+			fs.StringVar(&o.annot, "annot", "", "chave ou ID curto de uma anotação, no lugar de --page e --quads")
 			fs.StringVar(&o.format, "format", "simple", "formato da referência: simple ou obsidian")
 			fs.StringVar(&o.vault, "vault", "", "pasta do vault Obsidian (só com --format obsidian)")
 		},
@@ -82,7 +85,7 @@ func citaArquivo(ctx context.Context, env Env, deps citeDeps, pdf string, o cite
 
 	var c domain.Citacao
 	if o.annot != "" {
-		c, err = trechoDeAnotacao(doc, n, o.annot)
+		c, err = trechoDeAnotacao(doc, n, o.annot, deps.idCurto())
 	} else {
 		c, err = trechoDeQuads(doc, n, o.page, o.quads)
 	}
@@ -161,11 +164,22 @@ func trechoDeQuads(doc engine.Engine, n, page int, quads string) (domain.Citacao
 	return domain.Citacao{Trecho: domain.TextoCopia(raw), Pagina: page}, nil
 }
 
-// trechoDeAnotacao acha a anotação pela chave do painel e pega o texto e o comentário dela. A
-// chave é a forma canônica (domain.Canonical), a mesma que o painel e o export usam.
+// idCurto devolve a função de ID curto: a injetada, se houver, ou a real do domínio.
+// WHY o fallback aqui e não no construtor: o citeDeps de produção fica com zero valor e o teste
+// só preenche o campo quando precisa.
+func (d citeDeps) idCurto() func(string) string {
+	if d.id != nil {
+		return d.id
+	}
+	return domain.IDCurto
+}
+
+// trechoDeAnotacao acha a anotação pelo argumento do --annot (chave canônica ou ID curto de 8 hex,
+// AC10.5) e pega o texto e o comentário dela. A chave é a forma canônica (domain.Canonical), a
+// mesma que o painel e o export usam.
 // WHY reusar anotacoes.Linhas: a ordem, o teto e o trecho já estão montados lá; refazer aqui
 // daria dois jeitos de achar a mesma anotação.
-func trechoDeAnotacao(doc engine.Engine, n int, key string) (domain.Citacao, error) {
+func trechoDeAnotacao(doc engine.Engine, n int, arg string, id func(string) string) (domain.Citacao, error) {
 	paginas := make([]engine.PageInfo, 0, n)
 	for p := 1; p <= n; p++ {
 		pi, err := doc.PageInfo(p)
@@ -180,12 +194,20 @@ func trechoDeAnotacao(doc engine.Engine, n int, key string) (domain.Citacao, err
 	if err != nil && !errors.Is(err, engine.ErrAnnotsTruncated) {
 		return domain.Citacao{}, err
 	}
-	for _, r := range rows {
-		if r.Key == key {
-			return domain.Citacao{Trecho: r.Texto, Nota: r.Comment, Pagina: r.Page}, nil
-		}
+	// HOW: CasaAnotacoes devolve todas as linhas que o argumento identifica. Zero é "não achei" e
+	// mais de uma é ambiguidade; as duas saem com exit 2, mas a mensagem é outra, para a pessoa
+	// saber se erra o ID ou se precisa da chave inteira.
+	achadas := domain.CasaAnotacoes(rows, arg, id)
+	switch len(achadas) {
+	case 0:
+		return domain.Citacao{}, usageError("cite", "não há anotação com essa chave ou ID neste PDF")
+	case 1:
+		r := achadas[0]
+		return domain.Citacao{Trecho: r.Texto, Nota: r.Comment, Pagina: r.Page}, nil
 	}
-	return domain.Citacao{}, usageError("cite", "não há anotação com essa chave neste PDF")
+	// WHY recusar em vez de pegar a primeira: escolher uma Anotação no escuro cola a citação
+	// errada no documento. Com a chave inteira o usuário desambigua sem mudar nada no PDF.
+	return domain.Citacao{}, usageError("cite", "o ID curto é ambíguo: mais de uma anotação tem esse ID; use a chave completa do export")
 }
 
 // vaultEhPasta diz se o caminho do --vault existe e é diretório. WHY esta guarda é da CLI e não de

@@ -58,7 +58,11 @@ func tituloExport(fonte string) string {
 // comentário; em bloco separado a pessoa lê de onde cada um veio.
 func escreveSecao(b *strings.Builder, meta MetaExporta, r PanelRow) {
 	b.WriteString("## Página " + strconv.Itoa(r.Page) + " · " + tipoExport(r.Subtype) + "\n\n")
-	b.WriteString("Referência: " + referenciaSecao(meta, r.Page) + "\n\n")
+	// WHY o ID vai logo depois da Referência, no mesmo parágrafo: a pessoa lê Página, Referência e ID
+	// como cabeçalho da Anotação e acha o ID sem descer até a citação. Sem linha em branco entre
+	// os dois, o ID não vira um bloco solto no meio do texto do PDF.
+	b.WriteString("Referência: " + referenciaSecao(meta, r.Page) + "\n")
+	b.WriteString("ID: " + IDCurto(r.Key) + "\n\n")
 	// HOW: usa Texto, o trecho inteiro. Excerpt fica de fora: é o recorte de 80 runas do painel.
 	// Sem Texto (nota ou marca sem texto), a linha diz que o trecho não está disponível.
 	trecho := r.Texto

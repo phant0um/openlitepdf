@@ -36,7 +36,7 @@ reprovam.
   AC11.5.
 - [x] T107 → T105, T106. Registro dos comandos no `--help` e no dispatch; erros pelo
   catálogo. internal/cli/registry.go. AC: nota de verificação.
-- [ ] T116 → T106, T107. ID curto da Anotação: `domain.IDCurto(chave)` (8 hex do SHA-256),
+- [x] T116 → T106, T107. ID curto da Anotação: `domain.IDCurto(chave)` (8 hex do SHA-256),
   linha `ID:` em cada seção do export, `cite --annot` aceita chave canônica ou ID curto
   (ambíguo → exit 2). Golden do export regenerado para revisão humana. AC: AC10.5, AC11.8.
 
@@ -44,7 +44,7 @@ reprovam.
 
 - [x] T108 [P] → T102. `internal/vault`: `Acha` e `Relativo` com testes em diretório
   temporário (dentro, fora, `.obsidian` arquivo, link simbólico para fora). AC: AC10.7.
-- [ ] T109 → T102, T108. `ActCopyCitation` (Cmd+Shift+C) no keymap e no menu; item
+- [x] T109 → T102, T108. `ActCopyCitation` (Cmd+Shift+C) no keymap e no menu; item
   "Copiar como citação" no painel; clipboard só texto puro. internal/domain/keymap.go,
   internal/ui/copia.go, internal/ui/painel.go. AC: AC10.6, AC10.7.
 - [ ] T110 → T103, T104. Arquivo > Exportar Anotações…: `NSSavePanel` na ponte ObjC, nome
