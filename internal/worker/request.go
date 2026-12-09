@@ -23,6 +23,9 @@ type Request struct {
 	// Rewrite autoriza reescrever o PDF inteiro quando ele é anterior a 1.4 (sem incremento).
 	// WHY campo do pedido e não decisão do worker: reescrever perde o original como prefixo,
 	// então só acontece com consentimento explícito do usuário, vindo do pai.
+	// Cor é o índice de domain.CorDestaque do realce. Zero é "sem cor" e vira o amarelo padrão, para
+	// que um pedido antigo, sem o campo, grave a mesma cor de sempre.
+	Cor     int  `json:"cor"`
 	Rewrite bool `json:"rewrite"`
 	// Force autoriza reescrever mesmo um PDF assinado, que a reescrita invalida. Sem Rewrite
 	// não tem efeito, porque o worker só checa Force dentro do ramo de reescrita.
@@ -105,6 +108,12 @@ func (req Request) normalize() (Request, domain.AnnotType, error) {
 	// controle removido não conta. MultiLine mantém quebra, porque o texto da nota é multilinha.
 	text := domain.Sanitize(req.Text, domain.MultiLine)
 	if err := domain.ValidateText(text); err != nil {
+		return Request{}, 0, err
+	}
+
+	// WHY validar a cor aqui e não no PDF: a recusa vem antes de o arquivo ser aberto, como as
+	// outras da forma do pedido. Cor desconhecida ou em tipo que não é realce falha sem gravar nada.
+	if err := domain.ValidaCorDestaque(typ, domain.CorDestaque(req.Cor)); err != nil {
 		return Request{}, 0, err
 	}
 

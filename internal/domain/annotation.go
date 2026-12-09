@@ -157,6 +157,11 @@ type Annotation struct {
 	Type  AnnotType
 	Quads []Quad
 	Text  string
+	// Cor é a cor do realce. Zero é "sem cor": vale o padrão, e é o que sublinhado e nota levam.
+	// WHY fora da chave canônica: AnnotKeyFields recebe os campos um a um e não lê esta struct. A cor
+	// não entra no /NM, então duas marcas da mesma área com cores diferentes continuam duplicata. É
+	// a regra que quer o usuário: a mesma marca na mesma área é a mesma anotação, em qualquer cor.
+	Cor CorDestaque
 }
 
 // Validate aplica as regras de forma e conteúdo. Um tipo desconhecido é erro, e
@@ -179,6 +184,9 @@ func (a Annotation) Validate(pageCount int, media Rect) error {
 	}
 	if len(a.Quads) > MaxQuads {
 		return fmt.Errorf("%w: %d quads, máximo %d", ErrQuadTooMany, len(a.Quads), MaxQuads)
+	}
+	if err := ValidaCorDestaque(a.Type, a.Cor); err != nil {
+		return err
 	}
 	if err := ValidateText(a.Text); err != nil {
 		return err

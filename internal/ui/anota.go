@@ -383,6 +383,10 @@ func (e *estado) concluiArrasto(a *arrasto, info engine.PageInfo, f edicao.Ferra
 		return
 	}
 	ann := domain.Annotation{Page: a.pagina, Type: tipo, Quads: quads}
+	// WHY a cor só no realce: sublinhado e nota mantêm a cor fixa (AC17.5); o domínio recusa cor nos outros.
+	if tipo == domain.Highlight {
+		ann.Cor = e.corEscolhida()
+	}
 	if err := e.anota.ed.Adiciona(ann, len(e.anota.infos), info.MediaBox.Normalize()); err != nil {
 		log.Printf("anotação recusada: %v", err)
 		return

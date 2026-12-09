@@ -106,7 +106,9 @@ func pedidoDe(a domain.Annotation, agora time.Time) (worker.Request, error) {
 		Type:  tipo,
 		Quads: quads,
 		Text:  a.Text,
-		Date:  "D:" + agora.UTC().Format("20060102150405") + "Z",
+		// WHY a cor vai como índice: o pedido é JSON e o worker decide o RGB. Zero (sem cor) segue como zero.
+		Cor:  int(a.Cor),
+		Date: "D:" + agora.UTC().Format("20060102150405") + "Z",
 	}, nil
 }
 

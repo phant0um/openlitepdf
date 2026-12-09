@@ -84,6 +84,19 @@ func escreveSecao(b *strings.Builder, meta MetaExporta, r PanelRow) {
 	}
 }
 
+// NomeSubtipo é o nome em português do /Subtype para quem lê a tela. O painel usa esta função em vez
+// de mostrar o subtipo cru ("Highlight"), e o export usa a mesma tabela, para a tela e o .md não divergirem.
+func NomeSubtipo(subtipo string) string {
+	// WHY não reusar tipoExport inteiro: ele escapa Markdown para subtipo desconhecido, e o painel não
+	// é Markdown; a barra invertida apareceria na tela. HOW: nome conhecido vem da mesma tabela do
+	// export; o resto só passa por Sanitize, que tira quebra de linha e controle.
+	switch subtipo {
+	case "Highlight", "Underline", "Text":
+		return tipoExport(subtipo)
+	}
+	return Sanitize(subtipo, SingleLine)
+}
+
 // tipoExport traduz o /Subtype para o nome que a pessoa lê. Subtipo fora da lista vai escapado,
 // porque o PDF pode trazer qualquer nome.
 func tipoExport(subtipo string) string {

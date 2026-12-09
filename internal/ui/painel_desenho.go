@@ -63,7 +63,7 @@ func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) lay
 // próprio. WHY campos separados: o trecho é o texto marcado e o comentário é do autor; a tela não
 // pode juntar os dois numa frase que pareça um só texto.
 func (e *estado) linhaDoPainel(gtx layout.Context, r domain.PanelRow, b *widget.Clickable) layout.Dimensions {
-	cabeca := fmt.Sprintf("%s %d · %s", Texto("painel_pagina"), r.Page, domain.Sanitize(r.Subtype, domain.SingleLine))
+	cabeca := fmt.Sprintf("%s %d · %s", Texto("painel_pagina"), r.Page, domain.NomeSubtipo(r.Subtype))
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

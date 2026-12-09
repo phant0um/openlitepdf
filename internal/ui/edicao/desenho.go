@@ -27,10 +27,12 @@ const (
 	EstiloSublinhado
 )
 
-// Forma é um retângulo a desenhar sobre uma página, já em dp na exibição.
+// Forma é um retângulo a desenhar sobre uma página, já em dp na exibição. Cor só importa para realce:
+// é a cor que a pessoa escolheu, e o zero value cai no padrão.
 type Forma struct {
 	R      Retangulo
 	Estilo Estilo
+	Cor    domain.CorDestaque
 }
 
 // RetanguloTela devolve a caixa mínima, em dp, que cobre o quad na exibição. O quad é um retângulo
@@ -80,7 +82,9 @@ func FormasDaPagina(infos []engine.PageInfo, pagina int, pendentes []domain.Anno
 			r := RetanguloTela(info, q, zoom)
 			switch a.Type {
 			case domain.Highlight:
-				out = append(out, Forma{R: r, Estilo: EstiloRealce})
+				// WHY a cor da anotação e não fixa: a marca pendente tem de aparecer na cor que a pessoa
+				// escolheu, a mesma que o worker vai gravar em /C.
+				out = append(out, Forma{R: r, Estilo: EstiloRealce, Cor: a.Cor})
 			case domain.Underline:
 				out = append(out, Forma{R: LinhaBase(r), Estilo: EstiloSublinhado})
 			}

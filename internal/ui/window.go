@@ -65,6 +65,10 @@ type estado struct {
 	// painelVisivel diz se a coluna de anotações aparece (AC18.1). Atômico porque o botão, o menu e o
 	// laço de quadros o leem de goroutines diferentes. Começa true (ver run): o zero value seria false.
 	painelVisivel atomic.Bool
+	// corRealce é a cor escolhida para o realce, como domain.CorDestaque; zero é "ainda não escolheu",
+	// e corEscolhida trata como o padrão (AC17.3). Atômico: o clique escreve no laço de quadros e a
+	// criação da pendente lê numa goroutine.
+	corRealce atomic.Int32
 
 	rend *render.Renderer
 
@@ -859,12 +863,28 @@ func corDaForma(s edicao.Estilo) color.NRGBA {
 	return color.NRGBA{R: 0x3d, G: 0x8b, B: 0xff, A: 0x66}
 }
 
+// corDaFormaCor é a cor de uma forma, com a cor escolhida no realce. WHY só o realce: sublinhado,
+// seleção e busca têm cor fixa (AC17.5). Realce com cor que não está na lista cai na cor fixa de antes,
+// para a marca continuar visível em vez de sumir.
+func corDaFormaCor(f edicao.Forma) color.NRGBA {
+	if f.Estilo != edicao.EstiloRealce {
+		return corDaForma(f.Estilo)
+	}
+	c, ok := f.Cor.RGB()
+	if !ok {
+		return corDaForma(f.Estilo)
+	}
+	// WHY alfa 0x80 como antes: o realce é translúcido para o texto aparecer por baixo, qualquer que
+	// seja a cor. Só o matiz muda com a escolha.
+	return color.NRGBA{R: uint8(c.R*255 + 0.5), G: uint8(c.G*255 + 0.5), B: uint8(c.B*255 + 0.5), A: 0x80}
+}
+
 // preencheForma pinta uma forma já em dp, convertida para px pelo gtx. WHY a conversão aqui e não
 // na função pura: a densidade de tela (px por dp) só existe no contexto do Gio.
 func preencheForma(gtx layout.Context, f edicao.Forma) {
 	r := image.Rect(gtx.Dp(unit.Dp(f.R.X0)), gtx.Dp(unit.Dp(f.R.Y0)), gtx.Dp(unit.Dp(f.R.X1)), gtx.Dp(unit.Dp(f.R.Y1)))
 	recorte := clip.Rect(r).Push(gtx.Ops)
-	paint.ColorOp{Color: corDaForma(f.Estilo)}.Add(gtx.Ops)
+	paint.ColorOp{Color: corDaFormaCor(f)}.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	recorte.Pop()
 }

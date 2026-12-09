@@ -59,6 +59,11 @@ var UITexts = []UIText{
 	{"nota_pergunta", Message, "Digite o texto da nota."},
 	{"nota_adicionar", Button, "Adicionar nota"},
 	{"nota_cancelar", Button, "Cancelar"},
+	// Dicas das amostras de cor do realce (AC17.2): o nome da cor, lido pela dica e pelo leitor de tela.
+	{"cor_amarelo", Label, "Amarelo"},
+	{"cor_verde", Label, "Verde"},
+	{"cor_laranja", Label, "Laranja"},
+	{"cor_rosa", Label, "Rosa"},
 	{"salvar_falhou_botao", Button, "Voltar ao documento"},
 	{"botao_salvar_imprimir", Button, "Salvar e imprimir"},
 	// Imprimir com alteração não salva (AC8.7b): a pergunta diz que a impressão usa o arquivo gravado;

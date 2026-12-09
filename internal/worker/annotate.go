@@ -210,7 +210,15 @@ func firmado(x *model.XRefTable) bool {
 // está no PDF, e o /NM precisa refletir a geometria que foi de fato gravada. Por isso a chave
 // usa as coordenadas quantizadas pelo domínio, na mesma ordem do arquivo.
 func buildRenderer(typ domain.AnnotType, quads []domain.Quad, req Request, nm string) (model.AnnotationRenderer, error) {
-	yellow := &color.SimpleColor{R: 1, G: 1, B: 0}
+	// WHY a cor vem do pedido e não fixa: AC17.4. O zero value (pendente antiga) cai no amarelo
+	// padrão dentro de domain.CorDestaque.RGB. Sublinhado e nota não têm cor escolhida, então o
+	// normalize recusa Cor neles e a cor deles fica no padrão.
+	c, ok := domain.CorDestaque(req.Cor).RGB()
+	if !ok {
+		return nil, fmt.Errorf("%w: %d", domain.ErrCorDestaque, req.Cor)
+	}
+	// WHY float32: é o tipo que o pdfcpu usa em SimpleColor; a conversão é exata para 0, 0.55, 1 etc.
+	cor := &color.SimpleColor{R: float32(c.R), G: float32(c.G), B: float32(c.B)}
 	// WHY nm chega pronto: quem monta a chave é domain.AnnotKeyFields (o mesmo caminho que o store
 	// usa), e o sufixo de colisão é escolhido por escolheNM antes daqui.
 
@@ -220,17 +228,17 @@ func buildRenderer(typ domain.AnnotType, quads []domain.Quad, req Request, nm st
 		qp := toQuadPoints(quads)
 		box := boundingBox(coords)
 		if typ == domain.Highlight {
-			return model.NewHighlightAnnotation(box, 0, "", nm, req.Date, model.AnnPrint, yellow,
+			return model.NewHighlightAnnotation(box, 0, "", nm, req.Date, model.AnnPrint, cor,
 				0, 0, 1, author, nil, nil, "", "", qp), nil
 		}
-		return model.NewUnderlineAnnotation(box, 0, "", nm, req.Date, model.AnnPrint, yellow,
+		return model.NewUnderlineAnnotation(box, 0, "", nm, req.Date, model.AnnPrint, cor,
 			0, 0, 1, author, nil, nil, "", "", qp), nil
 
 	case domain.Note:
 		// A nota usa Rect (ADR 0005): o mesmo retângulo que entra na chave vai para o PDF.
 		rect := domain.NoteRect(quads[0])
 		r := types.Rectangle{LL: types.Point{X: rect[0], Y: rect[1]}, UR: types.Point{X: rect[2], Y: rect[3]}}
-		return model.NewTextAnnotation(r, 0, req.Text, nm, req.Date, model.AnnPrint, yellow,
+		return model.NewTextAnnotation(r, 0, req.Text, nm, req.Date, model.AnnPrint, cor,
 			author, nil, nil, "", "", 0, 0, 1, false, "Note"), nil
 	}
 	return nil, fmt.Errorf("%w: %v", domain.ErrAnnotType, typ)

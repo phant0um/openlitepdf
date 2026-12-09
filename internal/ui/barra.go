@@ -56,7 +56,13 @@ type barraEstado struct {
 	// já usa o endereço dele como tag de clique, e a dica precisa de Enter e Leave sem misturar os eventos.
 	tags []int
 	// sobre é o índice do botão sob o ponteiro, ou -1. Sob o quadro, só o laço de quadros o toca.
+	// Os índices de amostra vêm depois dos botões: len(itens) + k (ver barra_amostras.go).
 	sobre int
+	// amostras são os Clickable das amostras de cor, na ordem de domain.CoresDestaque (AC17.2).
+	amostras []widget.Clickable
+	// amostraX é a posição x, em px da faixa, onde cada amostra foi desenhada no último quadro. Quem
+	// precisa achar a amostra na tela (o teste de clique) lê daqui, em vez de repetir a conta da faixa.
+	amostraX []int
 }
 
 // novaBarra monta o estado da barra. WHY o keymap entra aqui: a dica (AC13.4) lê o atalho dele, e
@@ -76,12 +82,14 @@ func novaBarra() barraEstado {
 		icones[i] = ic
 	}
 	return barraEstado{
-		itens:  itens,
-		keymap: domain.DefaultKeymap(),
-		botoes: make([]widget.Clickable, len(itens)),
-		icones: icones,
-		tags:   make([]int, len(itens)),
-		sobre:  -1,
+		itens:    itens,
+		keymap:   domain.DefaultKeymap(),
+		botoes:   make([]widget.Clickable, len(itens)),
+		icones:   icones,
+		tags:     make([]int, len(itens)+len(domain.CoresDestaque)),
+		sobre:    -1,
+		amostras: make([]widget.Clickable, len(domain.CoresDestaque)),
+		amostraX: make([]int, len(domain.CoresDestaque)),
 	}
 }
 
@@ -115,6 +123,13 @@ func (e *estado) barraLayout(gtx layout.Context, m *viewer.Modelo) layout.Dimens
 			e.dispara(it.Action)
 		}
 	}
+	// WHY as amostras são lidas junto com os botões e antes do desenho, pela mesma razão: o Clickable só
+	// entrega o clique a quem o lê antes do Layout. Clique numa amostra escolhe a cor e dispara Destacar.
+	for k := range e.barra.amostras {
+		if deveDisparar(acaoHabilitadaEm(domain.ActHighlight, sa), e.barra.amostras[k].Clicked(gtx)) {
+			e.escolheCor(domain.CoresDestaque[k].Cor)
+		}
+	}
 	elems := e.elementosBarra(m, sa)
 	chamadas := make([]op.CallOp, len(elems))
 	dims := make([]layout.Dimensions, len(elems))
@@ -127,7 +142,8 @@ func (e *estado) barraLayout(gtx layout.Context, m *viewer.Modelo) layout.Dimens
 	}
 	// WHY os eventos de passagem são lidos antes do desenho: o quadro atual já usa o botão sob o
 	// ponteiro, e o Enter/Leave deste quadro entra no próximo.
-	for i := range e.barra.itens {
+	// WHY todas as tags, botões e amostras: a dica das amostras usa o mesmo sobre dos botões.
+	for i := range e.barra.tags {
 		for {
 			ev, ok := gtx.Event(pointer.Filter{Target: &e.barra.tags[i], Kinds: pointer.Enter | pointer.Leave})
 			if !ok {
@@ -146,6 +162,15 @@ func (e *estado) barraLayout(gtx layout.Context, m *viewer.Modelo) layout.Dimens
 	}
 
 	n := itensQueCabem(larguras, gtx.Constraints.Max.X)
+	// WHY a posição sai da mesma soma que o Flex usa: a Flex encaixa os filhos em sequência, sem espaço
+	// entre eles, então o x de cada elemento é a soma das larguras antes dele.
+	pos := 0
+	for k, el := range elems {
+		if el.item >= len(e.barra.itens) {
+			e.barra.amostraX[el.item-len(e.barra.itens)] = pos
+		}
+		pos += larguras[k]
+	}
 	filhos := make([]layout.FlexChild, n)
 	for k := range n {
 		filhos[k] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -162,7 +187,7 @@ func (e *estado) barraLayout(gtx layout.Context, m *viewer.Modelo) layout.Dimens
 		for _, l := range larguras[:k] {
 			x += l
 		}
-		e.desenhaDica(gtx, x, dimsFaixa.Size.Y, e.barra.itens[e.barra.sobre])
+		e.desenhaDica(gtx, x, dimsFaixa.Size.Y, e.textoDica(e.barra.sobre))
 	}
 
 	return dimsFaixa
@@ -184,6 +209,11 @@ func (e *estado) elementosBarra(m *viewer.Modelo, sa estadoAcoes) []elementoBarr
 			recuo = espacoGrupoDp
 		}
 		out = append(out, elementoBarra{item: i, desenha: e.botao(i, it, acaoHabilitadaEm(it.Action, sa), recuo)})
+		// WHY as amostras entram logo depois de Destacar: a escolha de cor é do realce, e o olho acha as
+		// cores ao lado do botão que as usa (AC17.2). Vêm na faixa, então itensQueCabem conta a largura delas.
+		if it.Action == domain.ActHighlight {
+			out = append(out, e.amostrasBarra(acaoHabilitadaEm(domain.ActHighlight, sa))...)
+		}
 	}
 	return out
 }
@@ -248,10 +278,10 @@ func (e *estado) desenhaBotaoIcone(gtx layout.Context, i int, it domain.ToolbarI
 // desenhaDica escreve o texto de dica (rótulo mais atalho) logo abaixo da faixa, na posição x do
 // botão. WHY op.Defer: a dica tem de ficar por cima da Página, que é desenhada depois da faixa; um
 // desenho comum seria pintado antes e sumiria atrás dela.
-func (e *estado) desenhaDica(gtx layout.Context, x, y int, it domain.ToolbarItem) {
+func (e *estado) desenhaDica(gtx layout.Context, x, y int, texto string) {
 	rec := op.Record(gtx.Ops)
 	off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-	layout.UniformInset(unit.Dp(4)).Layout(gtx, material.Label(e.th, unit.Sp(12), domain.DicaToolbar(it, e.barra.keymap)).Layout)
+	layout.UniformInset(unit.Dp(4)).Layout(gtx, material.Label(e.th, unit.Sp(12), texto).Layout)
 	off.Pop()
 	op.Defer(gtx.Ops, rec.Stop())
 }
