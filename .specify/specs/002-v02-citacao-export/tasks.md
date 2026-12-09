@@ -25,11 +25,11 @@ reprovam.
 
 ## Fase 2 — CLI
 
-- [ ] T105 → T102. `openlitepdf cite` (`--page/--quads` e `--annot`, `--format`,
+- [x] T105 → T102. `openlitepdf cite` (`--page/--quads` e `--annot`, `--format`,
   `--vault`); goldens `testdata/golden/cite-simples.md` e `cite-obsidian.md` com revisão
   humana; PDF fora do vault avisa e cai no simples; chave inexistente → exit 2.
   internal/cli/cmd_cite.go. AC: AC10.1, AC10.2, AC10.5.
-- [ ] T106 → T103, T104. `openlitepdf export-annots`; o teste anota uma cópia de
+- [x] T106 → T103, T104. `openlitepdf export-annots`; o teste anota uma cópia de
   `basic.pdf` com `annotate` (highlight, sublinhado, nota) e compara com o golden
   `testdata/golden/export-annots.md` (revisão humana); documento sem Anotações; teto de
   10.000 com fixture gerada. internal/cli/cmd_export.go. AC: AC11.1, AC11.3, AC11.4,
