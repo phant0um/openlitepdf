@@ -293,6 +293,7 @@ func (e *estado) pressiona(x, y float64) {
 	// WHY limpar aqui: um gesto novo substitui a seleção anterior, então o texto antigo não fica
 	// pintado enquanto o usuário arrasta outro.
 	e.selecao = nil
+	e.sincronizaAcoesLocked()
 	e.w.Invalidate()
 	pag, p, ok := localizaNaVista(e.modelo, e.anota.infos, x, y, e.larguraDp)
 	if !ok {
@@ -581,6 +582,7 @@ func (e *estado) marcasLocked() marcasTela {
 // limpa a seleção: um texto que não se pôde ler não pode ficar pintado como se fosse o certo.
 // Chamada com e.mu travado.
 func (e *estado) aplicaSelecaoLocked(pagina int, quads []domain.Quad, err error) {
+	defer e.sincronizaAcoesLocked()
 	if err != nil {
 		log.Printf("seleção: %v", err)
 		e.selPagina, e.selecao = 0, nil
@@ -592,6 +594,10 @@ func (e *estado) aplicaSelecaoLocked(pagina int, quads []domain.Quad, err error)
 // sincronizaEditadoLocked repassa ao macOS a marca de não salvo. Chamada com e.mu travado: lê a
 // view direto, porque defineEditado pega a mesma trava e travaria a chamada.
 func (e *estado) sincronizaEditadoLocked() {
+	// WHY aqui também: esta função roda em todo ponto que muda a pilha (Adiciona, Desfaz, Refaz, fim de
+	// save, descarte). Atualizar as flags de Desfazer e Refazer junto com a marca de não salvo evita
+	// uma segunda lista de pontos que pode ficar para trás.
+	e.sincronizaAcoesLocked()
 	if e.anota != nil {
 		macbridge.SetEdited(e.view, e.anota.ed.Editado())
 	}

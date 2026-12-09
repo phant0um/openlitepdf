@@ -10,7 +10,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
   ou em `acoesSoMenu` (no pacote `ui`, que vê os dois); dica contém `Key.String()`.
   Negativo plantado: item com ação fora dos dois reprova. internal/domain/toolbar.go.
   AC: AC13.1, AC13.2, AC13.4, AC13.5.
-- [ ] T202 [P] → none. `estadoAcoes`, `acaoHabilitadaEm` e os atômicos de Seleção e pilha;
+- [x] T202 [P] → none. `estadoAcoes`, `acaoHabilitadaEm` e os atômicos de Seleção e pilha;
   o menu passa a usar a regra nova. `menu_habilitado_test.go` verde sem edição. Negativo
   plantado: regra sempre ativa reprova. internal/ui/imprime.go, internal/ui/window.go.
   AC: AC13.3.

@@ -150,6 +150,13 @@ func (e *Editor) Desfaz() bool {
 	return e.pilha.Undo()
 }
 
+// PodeDesfazer diz se Desfaz teria efeito agora. Falso enquanto grava, pelo mesmo motivo de Desfaz
+// recusar: o botão não pode acender para um clique que o editor vai ignorar.
+func (e *Editor) PodeDesfazer() bool { return !e.gravando && e.pilha.PodeDesfazer() }
+
+// PodeRefazer diz se Refaz teria efeito agora. Falso enquanto grava, pelo mesmo motivo de PodeDesfazer.
+func (e *Editor) PodeRefazer() bool { return !e.gravando && e.pilha.PodeRefazer() }
+
 // Refaz desfaz o último Desfaz. Recusado enquanto gravando, pelo mesmo motivo de Desfaz.
 func (e *Editor) Refaz() bool {
 	if e.gravando {

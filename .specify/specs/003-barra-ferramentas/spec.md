@@ -57,7 +57,9 @@ Critérios de aceitação:
     Saída. Abrir, Salvar e Fechar continuam ativos, como no menu de hoje: o teste
     commitado `TestAcaoHabilitadaImprimirPedeDocumento` exige isso;
   - Desfazer sem pilha e Refazer sem pilha ficam desabilitados;
-  - Destacar, Sublinhar e Copiar como citação sem Seleção ficam desabilitados.
+  - Copiar como citação sem Seleção fica desabilitado. Destacar e Sublinhar só pedem
+    Documento: H e U trocam a ferramenta de arrasto, e a marca sai do gesto, não da
+    Seleção.
   O estado novo é lido de atômicos, como o `temDocumento` de hoje: o AppKit pergunta na
   main thread e não pode esperar a trava. Teste da função pura sobre os estados: sem
   Documento, com Documento sem Seleção, com Seleção, com e sem pilha. Negativo plantado:
@@ -119,5 +121,8 @@ Respondidas por Michel em 2026-12-09: aceitas as suposições do rascunho, item 
   dependência direta (explorer); não entra módulo novo.
 - AC13.3 mantém Salvar e Fechar ativos sem Documento, porque um teste commitado exige isso.
   A barra mostra o mesmo estado do menu → Nexus, ajuste ao código existente.
+- AC13.3 corrigido na T202: o rascunho exigia Seleção para Destacar e Sublinhar, mas no
+  código essas ações escolhem a ferramenta de arrasto. A regra antiga apagaria o botão
+  antes do gesto → Nexus, erro do rascunho, achado pelo forge.
 - A barra reaproveita `aplicaAcao` e a regra `Habilitada` do menu. Uma ação nunca tem
   dois caminhos de código; por isso a barra não ganha despacho próprio.

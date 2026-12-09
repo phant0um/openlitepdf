@@ -62,6 +62,14 @@ func (s *EditStack) Items() []Annotation {
 // sobra para salvar; a UI usa isso para a marca de não salvo no botão de fechar.
 func (s *EditStack) Dirty() bool { return len(s.items) > 0 }
 
+// PodeDesfazer diz se Undo teria efeito. WHY um getter e não a UI chamar Undo: Undo muda a pilha,
+// e a UI só quer saber se o botão deve acender. Ler sem efeito evita desfazer por engano.
+func (s *EditStack) PodeDesfazer() bool { return len(s.items) > 0 }
+
+// PodeRefazer diz se Redo teria efeito. O ramo de refazer não tem outro getter; sem este, a UI não
+// saberia se o botão Refazer deve estar ativo.
+func (s *EditStack) PodeRefazer() bool { return len(s.redo) > 0 }
+
 // Saved zera a pilha depois de gravar. WHY: depois do save a anotação já está no arquivo.
 // Desfazer além do save exigiria reescrever o PDF, e isso fica fora do escopo da v0.1.
 // Por isso o save limpa desfazer e refazer, e Items fica vazio: nada mais é pendente.

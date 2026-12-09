@@ -115,6 +115,12 @@ type estado struct {
 	// temDocumento fica true quando o primeiro documento abre. Atômico porque o menu pergunta da
 	// main thread do AppKit (Callbacks.Habilitada), que não pode esperar e.mu.
 	temDocumento atomic.Bool
+	// temSelecao, podeDesfazer e podeRefazer alimentam a regra de habilitação (acaoHabilitadaEm).
+	// Escritos por sincronizaAcoesLocked, sob e.mu, sempre que a Seleção ou a pilha mudam. Lidos
+	// pelo AppKit fora de e.mu, pelo mesmo motivo de temDocumento.
+	temSelecao   atomic.Bool
+	podeDesfazer atomic.Bool
+	podeRefazer  atomic.Bool
 	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
 	impressora Impressora
 	// escuro e reduzMovimento guardam a aparência do sistema (AC9.2, AC9.6). Escritos pela goroutine
@@ -490,9 +496,38 @@ func (e *estado) callbacksMac() macbridge.Callbacks {
 		OnFechar: func() { go e.tentaFechar() },
 		OnSair:   func() { go e.tentaSair() },
 		Habilitada: func(a domain.Action) bool {
-			return acaoHabilitada(a, e.temDocumento.Load())
+			return acaoHabilitadaEm(a, e.estadoAcoesAtomico())
 		},
 	}
+}
+
+// estadoAcoesAtomico lê as quatro flags sem e.mu. WHY sem trava: o Habilitada roda na main thread do
+// AppKit, que não pode esperar a trava (ver trava_test.go). As flags podem estar um passo atrás da
+// última mudança; o efeito é um botão aceso por um quadro a mais, nunca um clique que age sem estado.
+func (e *estado) estadoAcoesAtomico() estadoAcoes {
+	return estadoAcoes{
+		temDocumento: e.temDocumento.Load(),
+		temSelecao:   e.temSelecao.Load(),
+		podeDesfazer: e.podeDesfazer.Load(),
+		podeRefazer:  e.podeRefazer.Load(),
+	}
+}
+
+// sincronizaAcoesLocked grava as flags de habilitação a partir do estado real. Chamada com e.mu
+// travado, em todo ponto que muda a Seleção (selecao) ou a pilha de anotações (o editor). WHY uma
+// função só e não quatro Stores espalhados: esquecer um deles deixa o botão mentindo, e este é o
+// único ponto que o teste de atômicos precisa cobrir.
+// WHY chamar o editor aqui: PodeDesfazer e PodeRefazer só leem a pilha, não bloqueiam; a regra de
+// trava do trava_test.go não se aplica a leituras em memória.
+func (e *estado) sincronizaAcoesLocked() {
+	e.temSelecao.Store(len(e.selecao) > 0)
+	if e.anota == nil {
+		e.podeDesfazer.Store(false)
+		e.podeRefazer.Store(false)
+		return
+	}
+	e.podeDesfazer.Store(e.anota.ed.PodeDesfazer())
+	e.podeRefazer.Store(e.anota.ed.PodeRefazer())
 }
 
 // trataViewEvent guarda o handle da NSView quando o Gio a entrega. WHY aqui e não no layout:
@@ -608,6 +643,7 @@ func (e *estado) abreCaminho(caminho string) {
 		e.anota = a
 		e.erro = ""
 		e.selecao = nil
+		e.sincronizaAcoesLocked()
 		// WHY sobe aqui e não fora: a geração é da abertura que trocou o documento; a leitura do
 		// painel de antes da troca não pode entrar depois dela.
 		e.geracao++

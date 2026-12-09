@@ -340,10 +340,49 @@ func (c *cacheRaster) Tamanho() (itens int, bytes int64) {
 	return len(c.itens), c.usado
 }
 
-// acaoHabilitada decide se o item de menu da ação fica ativo. Imprimir sem documento não tem o
-// que imprimir, então o item fica cinza e o Cmd+P não dispara. WHY só Imprimir: as outras ações
-// sem documento já são no-op silencioso ou abrem algo (Abrir), e apagar o menu inteiro esconderia
-// atalhos que a pessoa usa para descobrir o app.
+// estadoAcoes é o que a regra de habilitação precisa saber do estado da janela. Quatro flags
+// bastam: a regra não depende do conteúdo do documento, só de haver um, de haver Seleção e de haver
+// algo para desfazer ou refazer.
+type estadoAcoes struct {
+	temDocumento bool
+	temSelecao   bool
+	podeDesfazer bool
+	podeRefazer  bool
+}
+
+// acaoHabilitadaEm decide se o item de menu e o botão da barra ficam ativos (AC13.3). Mesma regra
+// para os dois, para que um botão nunca esteja ativo onde o menu não está. Ação sem efeito possível
+// fica desabilitada e não dispara nada.
+// WHY Abrir, Salvar e Fechar sempre ativos: são as ações que fazem sentido sem documento; o teste
+// commitado TestAcaoHabilitadaImprimirPedeDocumento exige isso.
+// WHY Nota só pede documento, não Seleção: a nota é colocada no ponto clicado (pedeNota recebe um
+// Point, não quads), então não depende de texto selecionado.
+// WHY Destacar e Sublinhar só pedem documento: H e U trocam a ferramenta de arrasto (concluiArrasto
+// marca pelo gesto), e não marcam a Seleção. Exigir Seleção apagaria o botão justamente quando a
+// pessoa quer escolher a ferramenta antes de arrastar. Só Copiar como citação lê a Seleção.
+// As demais ações não mudam com o estado: ficam ativas, como hoje.
+func acaoHabilitadaEm(a domain.Action, s estadoAcoes) bool {
+	switch a {
+	case domain.ActOpen, domain.ActSave, domain.ActClose:
+		return true
+	case domain.ActUndo:
+		return s.temDocumento && s.podeDesfazer
+	case domain.ActRedo:
+		return s.temDocumento && s.podeRefazer
+	case domain.ActCopyCitation:
+		return s.temDocumento && s.temSelecao
+	case domain.ActPrevPage, domain.ActNextPage, domain.ActZoomOut, domain.ActZoomIn,
+		domain.ActHighlight, domain.ActUnderline, domain.ActNote, domain.ActFind, domain.ActExportAnnots, domain.ActPrint:
+		return s.temDocumento
+	}
+	return true
+}
+
+// acaoHabilitada é a regra antiga, de antes da Seleção e da pilha (AC8.7). A janela não a usa mais:
+// callbacksMac chama acaoHabilitadaEm. Fica só porque menu_habilitado_test.go a chama e o arquivo é
+// commitado (o hook guard-test-edit impede editá-lo). Não copiar para código novo.
+// WHY só Imprimir: as outras ações sem documento já são no-op silencioso ou abrem algo (Abrir), e
+// apagar o menu inteiro esconderia atalhos que a pessoa usa para descobrir o app.
 func acaoHabilitada(a domain.Action, temDocumento bool) bool {
 	if a == domain.ActPrint || a == domain.ActExportAnnots {
 		return temDocumento
