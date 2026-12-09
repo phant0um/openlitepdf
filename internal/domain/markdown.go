@@ -148,6 +148,28 @@ func AlvoWikilink(s string) (string, bool) {
 	return s, true
 }
 
+// marcasRotulo são as sequências que o Obsidian e o CommonMark leem como marcação quando caem
+// dentro do rótulo do wikilink: código, comentário, destaque, math, HTML e tachado. HOW: par
+// quando só o par tem sentido para o parser (%%, ==, ~~); caractere isolado quando qualquer
+// ocorrência já abre algo ($, <, >, *, `).
+// WHY recusar e não escapar: o rótulo é o nome que o leitor vê. Uma barra na frente mudaria o
+// texto mostrado; cair no formato simples mostra o nome exato, sem marcação.
+var marcasRotulo = []string{"`", "%%", "==", "$", "<", ">", "~~", "*"}
+
+// RotuloWikilinkSeguro diz se o nome pode ir como rótulo de [[ALVO#page=N|ROTULO]] sem virar
+// marcação. Recusa (false) se o nome contém alguma sequência de marcasRotulo.
+// WHY _ e % isolados passam: _ só abre ênfase na borda de palavra, então meu_arquivo.pdf não
+// vira itálico; % sozinho não é comentário do Obsidian, só %% é. Recusar esses nomes comuns
+// degradaria o link sem proteger nada.
+func RotuloWikilinkSeguro(s string) bool {
+	for _, m := range marcasRotulo {
+		if strings.Contains(s, m) {
+			return false
+		}
+	}
+	return true
+}
+
 // AspasYAML devolve o valor entre aspas duplas para uma linha "chave: VALOR". Aspas duplas
 // garantem que ":" e "#" dentro do valor não mudem a leitura do YAML.
 // WHY escapar e não tirar: um nome com quebra ou bidi aparece no frontmatter como \n ou

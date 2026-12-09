@@ -84,11 +84,15 @@ func referencia(c Citacao) (string, Formato) {
 
 // referenciaPagina é a regra de referência única do produto: citação e export usam esta função.
 // Devolve a referência sem travessão e o formato que de fato saiu. Pede Obsidian e cai no simples
-// quando o alvo ou o rótulo são recusados por AlvoWikilink (AC10.2).
+// quando o alvo ou o rótulo são recusados por AlvoWikilink (AC10.2), ou quando o rótulo tem
+// marca de Markdown (RotuloWikilinkSeguro).
 // WHY um helper só: o export e a citação escreviam o mesmo link por caminhos separados, e uma
 // mudança num deles deixaria o Obsidian mostrando rótulos diferentes para o mesmo PDF.
+// HOW: o teste de rótulo roda sobre o nome sem ".pdf", o mesmo texto que referenciaObsidian põe
+// no rótulo. WHY aqui e não dentro de referenciaObsidian: a recusa tem de cair no formato simples
+// e o Formato devolvido precisa dizer isso, para a UI e a CLI avisarem.
 func referenciaPagina(arquivo, alvo string, pagina int, f Formato) (string, Formato) {
-	if f == FormatoObsidian {
+	if f == FormatoObsidian && RotuloWikilinkSeguro(semExtPDF(arquivo)) {
 		if ref, ok := referenciaObsidian(arquivo, alvo, pagina); ok {
 			return ref, FormatoObsidian
 		}
