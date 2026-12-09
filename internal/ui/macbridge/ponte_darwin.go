@@ -3,7 +3,7 @@
 package macbridge
 
 /*
-#cgo LDFLAGS: -framework Cocoa
+#cgo LDFLAGS: -framework Cocoa -framework UniformTypeIdentifiers
 #include <stdint.h>
 #include <stdlib.h>
 

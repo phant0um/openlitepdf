@@ -6,6 +6,7 @@
 // @autoreleasepool: a goroutine do Go não tem pool, e o autorelease cairia num pool nunca drenado.
 
 #import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
 #include <string.h>
@@ -393,6 +394,14 @@ char *gioPonteSalvarComo(const char *nome) {
 			@autoreleasepool {
 				NSSavePanel *painel = [NSSavePanel savePanel];
 				[painel setNameFieldStringValue:n];
+				// WHY allowedContentTypes: sem ele o painel aceita qualquer extensão, e o Go só
+				// corrige depois. Com o tipo .md o painel impõe a extensão e pergunta antes de
+				// sobrescrever. WHY o nil check: se o sistema não reconhecer a extensão, o painel
+				// fica como estava e a checagem do Go (finalizaExport) continua valendo.
+				UTType *md = [UTType typeWithFilenameExtension:@"md"];
+				if (md != nil) {
+					[painel setAllowedContentTypes:@[md]];
+				}
 				if ([painel runModal] == NSModalResponseOK) {
 					const char *c = [[[painel URL] path] UTF8String];
 					escolhido = c ? strdup(c) : NULL;

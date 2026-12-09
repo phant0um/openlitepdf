@@ -55,7 +55,34 @@ func normalizaQuebras(s string) string {
 }
 
 func escapaBlocoEInline(ln string) string {
-	return escapaInicioDeBloco(escapaInline(ln))
+	return escapaInicioDeBloco(escapaAutolink(escapaInline(ln)))
+}
+
+// escapaAutolink quebra o gatilho de link automático (scheme:// e www.) e o de campo Dataview
+// (key:: valor). HOW: barra antes do ":" ou do "." é escape válido do CommonMark; o texto lido
+// fica igual e o parser deixa de reconhecer a URL.
+// WHY não é marcasInline: o escape geral deixaria "https\://" em todo ":" e "." do texto comum;
+// aqui só entra a sequência que dispara o link.
+func escapaAutolink(ln string) string {
+	ln = strings.ReplaceAll(ln, "://", `\://`)
+	ln = strings.ReplaceAll(ln, "www.", `www\.`)
+	return escapaDoisPontos(ln)
+}
+
+// escapaDoisPontos escapa cada ":" que vem logo depois de outro ":".
+// WHY o segundo e não o primeiro: "\::" ainda contém "::" cru, e é isso que o Dataview lê como
+// separador de campo. ":\:" quebra a sequência; ":::" vira ":\:\:".
+func escapaDoisPontos(ln string) string {
+	var b strings.Builder
+	b.Grow(len(ln) + 4)
+	for i := 0; i < len(ln); i++ {
+		// HOW: ":" é ASCII, então olhar byte a byte não corta caractere UTF-8 no meio.
+		if ln[i] == ':' && i > 0 && ln[i-1] == ':' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(ln[i])
+	}
+	return b.String()
 }
 
 // escapaInline põe barra antes de cada marca do conjunto marcasInline. Só ASCII entra no

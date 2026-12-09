@@ -93,7 +93,10 @@ func referenciaPagina(arquivo, alvo string, pagina int, f Formato) (string, Form
 			return ref, FormatoObsidian
 		}
 	}
-	return EscapaMarkdown(arquivo) + ", p. " + strconv.Itoa(pagina), FormatoSimples
+	// WHY SingleLine antes do escape: a referência é uma linha só. EscapaMarkdown mantém a quebra
+	// (é o que a citação de várias linhas precisa), então um nome com quebra sairia partido e a
+	// segunda parte fugiria do blockquote.
+	return EscapaMarkdown(Sanitize(arquivo, SingleLine)) + ", p. " + strconv.Itoa(pagina), FormatoSimples
 }
 
 // referenciaObsidian monta [[ALVO#page=N|ROTULO]]. Recusa se o alvo ou o rótulo não atravessam

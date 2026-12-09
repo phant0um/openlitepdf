@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -77,7 +80,7 @@ func gravaAtomico(caminho, texto string) error {
 // sobra, e isso não dá para forçar pelo caminho normal.
 // HOW em falha, o temporário é fechado e removido; o arquivo de destino não foi tocado.
 func gravaAtomicoCom(caminho string, escreve func(io.Writer) error) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(caminho), ".export-*.tmp")
+	tmp, err := criaTemporario(filepath.Dir(caminho))
 	if err != nil {
 		return err
 	}
@@ -97,10 +100,12 @@ func gravaAtomicoCom(caminho string, escreve func(io.Writer) error) (err error) 
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	// WHY 0644: CreateTemp cria em 0600, e o .md do export precisa ser legível como qualquer arquivo
-	// que a pessoa salva.
-	if err = os.Chmod(nome, 0o644); err != nil {
-		return err
+	// WHY Chmod só quando o destino existe: a substituição mantém o modo que a pessoa já tinha.
+	// Arquivo novo já nasceu com 0666 menos a umask (criaTemporario), sem Chmod fixo que a ignore.
+	if info, errStat := os.Stat(caminho); errStat == nil {
+		if err = os.Chmod(nome, info.Mode().Perm()); err != nil {
+			return err
+		}
 	}
 	return os.Rename(nome, caminho)
 }
@@ -114,7 +119,20 @@ func finalizaExport(pede func(nome string) (string, bool), nome, texto string, g
 	if !ok {
 		return false, nil
 	}
-	if err := grava(garantiaMd(caminho), texto); err != nil {
+	destino := garantiaMd(caminho)
+	// WHY esta checagem: o NSSavePanel só perguntou sobre o nome que a pessoa viu. Se garantiaMd
+	// trocou o caminho ("notas" -> "notas.md") e esse ".md" já existe, a pessoa nunca confirmou
+	// essa sobrescrita; o rename a faria em silêncio. Recusar aqui deixa o arquivo como está.
+	// HOW Lstat e não Stat: um link simbólico no destino também conta como existente, e o rename
+	// o trocaria sem avisar.
+	if destino != caminho {
+		if _, err := os.Lstat(destino); err == nil {
+			return false, errDestinoExiste
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	if err := grava(destino, texto); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -178,4 +196,32 @@ func (e *estado) leLinhasExport(infos []engine.PageInfo) ([]domain.PanelRow, boo
 		return linhas, true, nil
 	}
 	return linhas, false, err
+}
+
+// errDestinoExiste é o erro de finalizaExport quando garantiaMd trocou o caminho e o destino novo já
+// existe. WHY um erro próprio: a UI mostra o aviso de erro e a mensagem deixa claro que nada foi
+// sobrescrito.
+var errDestinoExiste = errors.New("exporta anotações: o arquivo .md já existe; nada foi sobrescrito")
+
+// criaTemporario cria ".export-<aleatório>.tmp" no diretório do destino com modo 0666.
+// WHY não os.CreateTemp: ele fixa 0600, e trocar depois exige saber a umask. Ler a umask em Go só
+// dá com syscall.Umask, que troca a umask do processo inteiro por um instante: outra goroutine que
+// criasse arquivo nesse instante sairia sem a proteção da umask. Com OpenFile(0666) o próprio kernel
+// aplica a umask na criação, sem janela nenhuma.
+// HOW O_EXCL garante que nunca abrimos um arquivo que já existe (nem um link plantado ali); em
+// colisão de nome, tenta outro aleatório.
+func criaTemporario(dir string) (*os.File, error) {
+	for range 100 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, err
+		}
+		nome := filepath.Join(dir, ".export-"+hex.EncodeToString(b[:])+".tmp")
+		f, err := os.OpenFile(nome, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return f, err
+	}
+	return nil, errors.New("exporta anotações: não achei nome livre para o temporário")
 }
