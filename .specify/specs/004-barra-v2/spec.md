@@ -1,7 +1,7 @@
 ---
 id: 004
 feature: barra-v2
-status: draft
+status: approved
 created: 2026-12-09
 updated: 2026-12-09
 ---
@@ -157,3 +157,6 @@ problemas:
 ## Decisões
 
 - Rascunho do Nexus, 2026-12-09, a pedido de Michel, depois do teste manual da spec 003.
+- Spec aprovada por Michel em 2026-12-09, com as suposições do rascunho: ícones copiados
+  como dado, botão só com ícone, Sublinhar com uma cor, excluir sem confirmação, atalho
+  Cmd+Option+A, ordem US14, US15, US16, US18, US17, US19.
