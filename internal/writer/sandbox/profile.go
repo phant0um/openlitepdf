@@ -37,7 +37,11 @@ import (
 //   - deny file-read-data com SIGKILL: a allowlist de leitura do A13. Leitura de conteúdo
 //     fora dela mata o worker, e o pai vê SIGKILL. O literal SELF é o próprio binário, senão
 //     o worker não carrega; /private/var/folders fica por exigência do runtime (risco aceito
-//     na Emenda 1).
+//     na Emenda 1). O literal do diagnosticd.filter.plist entrou no macOS 27.2.1: a libsystem
+//     passou a ler esse plist na partida do processo (filtro de log do sistema), e sem ele o
+//     worker morria com SIGKILL antes de ler o stdin (log do kernel: deny file-read-data desse
+//     caminho). É um literal, não subpath, porque só esse arquivo é necessário; o plist é
+//     configuração de log do sistema, sem dado do usuário.
 //
 // Caminho nunca entra no texto: o único caminho é (param "SELF"), preenchido por
 // sandbox-exec -D. Concatenar caminho aqui quebraria com aspas ou parênteses no nome.
@@ -63,6 +67,7 @@ const profileSBPL = `(version 1)
       (subpath "/private/var/db")
       (subpath "/private/var/folders")
       (subpath "/dev")
+      (literal "/Library/Preferences/Logging/com.apple.diagnosticd.filter.plist")
       (literal "/")
     )
   )
