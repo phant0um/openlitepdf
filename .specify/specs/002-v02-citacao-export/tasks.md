@@ -39,7 +39,7 @@ reprovam.
 
 ## Fase 3 — UI
 
-- [ ] T108 [P] → T102. `internal/vault`: `Acha` e `Relativo` com testes em diretório
+- [x] T108 [P] → T102. `internal/vault`: `Acha` e `Relativo` com testes em diretório
   temporário (dentro, fora, `.obsidian` arquivo, link simbólico para fora). AC: AC10.7.
 - [ ] T109 → T102, T108. `ActCopyCitation` (Cmd+Shift+C) no keymap e no menu; item
   "Copiar como citação" no painel; clipboard só texto puro. internal/domain/keymap.go,
