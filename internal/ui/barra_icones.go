@@ -25,4 +25,5 @@ var iconePorAcao = map[domain.Action][]byte{
 	domain.ActFind:         icones.ActionSearch,
 	domain.ActCopyCitation: icones.EditorFormatQuote,
 	domain.ActExportAnnots: icones.FileFileDownload,
+	domain.ActTogglePanel:  icones.ActionChromeReaderMode,
 }

@@ -191,6 +191,8 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 			// Ao lado do Buscar (AC15.3): caminhar pelos resultados é a sequência natural da busca.
 			itemAcao("menu_visualizar_proxima", domain.ActNextMatch, bs),
 			itemAcao("menu_visualizar_anterior", domain.ActPrevMatch, bs),
+			// Último item de Visualizar (AC18.1): mostra e esconde o painel, sem mexer no zoom nem na busca.
+			itemAcao("menu_visualizar_painel", domain.ActTogglePanel, bs),
 		}},
 		{Titulo: "menu_ir", Itens: []Item{
 			itemAcao("menu_ir_pagina_seguinte", domain.ActNextPage, bs),

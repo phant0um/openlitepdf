@@ -91,6 +91,9 @@ const (
 	// requiredActions: sem binding no keymap, o teclado nunca o dispara, e o item de menu não
 	// tem atalho. Assim a contagem de ações com tecla (keymap_test) continua a mesma.
 	ActExportAnnots
+	// ActTogglePanel mostra e esconde o painel de anotações (AC18.1), com o atalho Cmd+Option+A. Tem
+	// binding, então entra em requiredActions: acaoConhecida só aceita o que está nessa lista.
+	ActTogglePanel
 )
 
 // requiredActions é o conjunto obrigatório do AC9.3. Está numa lista própria, e não
@@ -100,7 +103,7 @@ var requiredActions = []Action{
 	ActNextPage, ActPrevPage, ActHome, ActEnd, ActScrollUp, ActScrollDown,
 	ActZoomIn, ActZoomOut, ActZoomActual, ActHighlight, ActUnderline, ActNote,
 	ActUndo, ActRedo, ActCancelSelection, ActBack, ActForward, ActCopy, ActPrint,
-	ActCopyCitation,
+	ActCopyCitation, ActTogglePanel,
 }
 
 // String devolve o nome estável em snake_case, usado em mensagens de erro e em
@@ -161,6 +164,8 @@ func (a Action) String() string {
 		return "copy_citation"
 	case ActExportAnnots:
 		return "export_annots"
+	case ActTogglePanel:
+		return "toggle_panel"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
 }
@@ -222,6 +227,10 @@ func DefaultKeymap() []Binding {
 		// Cmd+Shift+C é a citação (AC10.6). O Shift é o que separa do Cmd+C: sem ele, as duas ações
 		// disputariam a mesma tecla e ValidateKeymap reprovaria o mapa na montagem.
 		{Action: ActCopyCitation, Primary: Key{ModCmd | ModShift, "C"}, DocumentOnly: true},
+		// Cmd+Option+A (AC18.1). Option no macOS é o bit ModAlt, e o nome que String() mostra para ele é
+		// "Alt". Sem DocumentOnly: o painel não depende de foco, e a combinação não colide com nenhuma
+		// tecla de campo de texto.
+		{Action: ActTogglePanel, Primary: Key{ModCmd | ModAlt, "A"}},
 	}
 }
 

@@ -112,6 +112,8 @@ func TestItensCobremAcoesUmaVez(t *testing.T) {
 		domain.ActCopyCitation: true, domain.ActExportAnnots: true,
 		// v0.4 (AC15.3). Edição liberada por Michel em 2026-12-09.
 		domain.ActNextMatch: true, domain.ActPrevMatch: true,
+		// v0.4 (AC18.1). Edição liberada por Michel em 2026-12-09.
+		domain.ActTogglePanel: true,
 	}
 	seen := map[domain.Action]int{}
 	for _, m := range MenusDoApp(domain.DefaultKeymap()) {

@@ -363,7 +363,9 @@ type estadoAcoes struct {
 // As demais ações não mudam com o estado: ficam ativas, como hoje.
 func acaoHabilitadaEm(a domain.Action, s estadoAcoes) bool {
 	switch a {
-	case domain.ActOpen, domain.ActSave, domain.ActClose:
+	// WHY ActTogglePanel sempre ativo: o painel é layout e não depende de documento. Sem documento a
+	// coluna só mostra o convite vazio, e esconder ou mostrar não estraga nada.
+	case domain.ActOpen, domain.ActSave, domain.ActClose, domain.ActTogglePanel:
 		return true
 	case domain.ActUndo:
 		return s.temDocumento && s.podeDesfazer

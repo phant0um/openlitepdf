@@ -62,6 +62,9 @@ type estado struct {
 	barra barraEstado
 	// disparaTeste substitui aplicaAcao nos testes de clique (ver dispara). Nil em produção.
 	disparaTeste func(domain.Action)
+	// painelVisivel diz se a coluna de anotações aparece (AC18.1). Atômico porque o botão, o menu e o
+	// laço de quadros o leem de goroutines diferentes. Começa true (ver run): o zero value seria false.
+	painelVisivel atomic.Bool
 
 	rend *render.Renderer
 
@@ -177,6 +180,9 @@ func run() error {
 	e := &estado{w: w, th: material.NewTheme(), exp: explorer.NewExplorer(w), km: km, leitura: abreLeituraDoDisco(), impressora: macbridge.Imprime, carregando: map[render.Chave]time.Time{}, barra: novaBarra()}
 	// WHY goroutine aqui e não no layout: a leitura do sistema pode levar um instante; no quadro
 	// ela atrasaria a tela, e a trava do laço de quadros não pode esperar o sistema.
+	// WHY Store(true) aqui e não no literal: atomic.Bool tem zero value false, e o painel sumiria
+	// na primeira abertura. AC18.3 pede que o painel apareça ao abrir.
+	e.painelVisivel.Store(true)
 	go e.observaAparencia()
 	// WHY SingleLine e Submit: a busca é uma linha só, e Enter tem de virar SubmitEvent para disparar
 	// a busca em vez de quebrar linha dentro do campo.
@@ -292,30 +298,60 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 // WHY Flex: o painel é uma coluna lateral sempre visível; a página ocupa o resto. A largura que o
 // clique usa para centralizar é a da coluna da página, não a da janela inteira.
 func (e *estado) desenhaAreaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, campoAberto bool, src input.Source, linhas []domain.PanelRow) layout.Dimensions {
+	// WHY lido uma vez por quadro: o botão pode trocar o valor a qualquer momento, e o quadro inteiro
+	// precisa usar o mesmo valor para o Flex e para o painel não desenharem com visões diferentes.
+	visivel := e.painelVisivel.Load()
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			e.mu.Lock()
 			e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
 			e.mu.Unlock()
-			return layout.Stack{}.Layout(gtx,
-				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-					return e.desenhaPaginas(gtx, m, ppd, marcas)
-				}),
-				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-					// WHY Stacked com N: a barra de busca fica no topo, sobre a página, e só existe com o campo aberto.
-					if !campoAberto {
-						return layout.Dimensions{}
-					}
-					return e.barraBusca(gtx, src)
-				}),
-				// WHY sem indicador de canto: o P / N da faixa agora é o único indicador de Página (AC13.5).
-				// Dois números iguais na mesma tela só criariam dúvida sobre qual vale.
-			)
+			return recortaArea(gtx, func(gtx layout.Context) layout.Dimensions {
+				return e.pilhaPagina(gtx, m, ppd, marcas, campoAberto, src)
+			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return e.desenhaPainel(gtx, linhas)
+			return e.colunaPainel(gtx, visivel, linhas)
 		}),
 	)
+}
+
+// recortaArea desenha w com um recorte do tamanho da área. WHY: a Página rolada começa acima da área
+// (y negativo), e sem recorte ela era pintada por cima da barra de ferramentas, cobrindo os botões
+// (achado no teste da T404). HOW: o clip.Rect vale para tudo o que w desenha, inclusive as áreas de
+// clique, então o que passa da borda nem aparece nem recebe clique.
+func recortaArea(gtx layout.Context, w layout.Widget) layout.Dimensions {
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	return w(gtx)
+}
+
+// pilhaPagina empilha as Páginas e, por cima, a faixa da busca quando o campo está aberto.
+func (e *estado) pilhaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, campoAberto bool, src input.Source) layout.Dimensions {
+	return layout.Stack{}.Layout(gtx,
+		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+			return e.desenhaPaginas(gtx, m, ppd, marcas)
+		}),
+		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+			// WHY Stacked com N: a barra de busca fica no topo, sobre a página, e só existe com o campo aberto.
+			if !campoAberto {
+				return layout.Dimensions{}
+			}
+			return e.barraBusca(gtx, src)
+		}),
+		// WHY sem indicador de canto: o P / N da faixa agora é o único indicador de Página (AC13.5).
+		// Dois números iguais na mesma tela só criariam dúvida sobre qual vale.
+	)
+}
+
+// colunaPainel desenha a coluna do painel, ou nada quando ele está escondido. WHY Dimensions vazio e
+// não desenhar com largura zero: o Flexed da Página recebe o espaço que sobra, e com o painel
+// escondido esse espaço é a janela inteira (AC18.2). Método próprio para o teste medir a coluna
+// que o layout de fato usa.
+func (e *estado) colunaPainel(gtx layout.Context, visivel bool, linhas []domain.PanelRow) layout.Dimensions {
+	if !visivel {
+		return layout.Dimensions{}
+	}
+	return e.desenhaPainel(gtx, linhas)
 }
 
 // desenhaPaginas põe cada página visível na posição que o modelo calculou. Páginas sem
@@ -523,6 +559,13 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	// isso, e o fluxo sai de e.mu antes de pedir o caminho (AC11.7).
 	if act == domain.ActExportAnnots {
 		go e.exportaAnotacoes()
+		return
+	}
+	// WHY antes da edição e sem e.mu: mostrar o painel é só layout. O valor é atômico, então alternar não
+	// precisa da trava que o modelo usa (trava_test.go). Invalidate acorda o quadro para a mudança aparecer.
+	if act == domain.ActTogglePanel {
+		alternaPainel(&e.painelVisivel)
+		e.w.Invalidate()
 		return
 	}
 	e.mu.Lock()

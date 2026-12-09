@@ -24,6 +24,8 @@ func TestToolbarItemsOrdemEGrupos(t *testing.T) {
 		{GrupoSaida, ActFind, "menu_visualizar_buscar"},
 		{GrupoSaida, ActCopyCitation, "menu_editar_copiar_citacao"},
 		{GrupoSaida, ActExportAnnots, "menu_arquivo_exportar_anotacoes"},
+		// v0.4 (AC18.1). Edição liberada por Michel em 2026-12-09.
+		{GrupoSaida, ActTogglePanel, "menu_visualizar_painel"},
 	}
 	got := ToolbarItems()
 	if len(got) != len(quer) {

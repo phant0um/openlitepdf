@@ -58,6 +58,9 @@ func ToolbarItems() []ToolbarItem {
 		{GrupoSaida, ActFind, "menu_visualizar_buscar"},
 		{GrupoSaida, ActCopyCitation, "menu_editar_copiar_citacao"},
 		{GrupoSaida, ActExportAnnots, "menu_arquivo_exportar_anotacoes"},
+		// No fim do grupo Saída (AC18.1): o painel é a última coisa da barra, e o fim do grupo não muda
+		// a contiguidade de TestToolbarItemsGruposContiguos.
+		{GrupoSaida, ActTogglePanel, "menu_visualizar_painel"},
 	}
 }
 

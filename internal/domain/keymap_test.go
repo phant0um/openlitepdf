@@ -15,6 +15,8 @@ var todasAcoes = []Action{
 	ActUndo, ActRedo, ActCancelSelection, ActBack, ActForward, ActCopy, ActPrint,
 	// v0.2 (AC10.6): copiar como citação, Cmd+Shift+C. Liberado por Michel em 2026-12-09.
 	ActCopyCitation,
+	// v0.4 (AC18.1): mostrar e esconder o painel, Cmd+Option+A. Liberado por Michel em 2026-12-09.
+	ActTogglePanel,
 }
 
 // indiceDe acha a posição do binding de uma ação. Os negativos plantados mexem nele
@@ -48,16 +50,16 @@ func TestDefaultKeymapTemAsVinteESeisAcoes(t *testing.T) {
 	for _, b := range DefaultKeymap() {
 		presentes[b.Action] = true
 	}
-	if len(todasAcoes) != 26 {
-		t.Fatalf("lista de teste tem %d ações, quer 26", len(todasAcoes))
+	if len(todasAcoes) != 27 {
+		t.Fatalf("lista de teste tem %d ações, quer 27", len(todasAcoes))
 	}
 	for _, a := range todasAcoes {
 		if !presentes[a] {
 			t.Errorf("ação %v sem binding no default", a)
 		}
 	}
-	if len(presentes) != 26 {
-		t.Errorf("default tem %d ações distintas, quer 26", len(presentes))
+	if len(presentes) != 27 {
+		t.Errorf("default tem %d ações distintas, quer 27", len(presentes))
 	}
 }
 

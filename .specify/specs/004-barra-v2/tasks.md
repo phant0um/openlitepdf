@@ -9,7 +9,7 @@ ID na mensagem.
   o retângulo, cor da ocorrência atual, volta circular. AC15.1–AC15.6.
 - [x] T403 → none. US16: ícones IconVG em `internal/ui/icones`, botão só com ícone, dica
   mantida. AC16.1–AC16.4.
-- [ ] T404 → T403. US18: painel recolhível, botão, menu e Cmd+Option+A. AC18.1–AC18.4.
+- [x] T404 → T403. US18: painel recolhível, botão, menu e Cmd+Option+A. AC18.1–AC18.4.
 - [ ] T405 → T403. US17: quatro cores, amostras na barra, `/C` no worker. AC17.1–AC17.5.
 - [ ] T406 → T405. US19: botão Selecionar, seleção de Anotação, Delete, desfazer, remoção
   no worker com o Popup filho. AC19.1–AC19.7.
