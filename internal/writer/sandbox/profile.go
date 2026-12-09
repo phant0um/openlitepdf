@@ -37,11 +37,15 @@ import (
 //   - deny file-read-data com SIGKILL: a allowlist de leitura do A13. Leitura de conteúdo
 //     fora dela mata o worker, e o pai vê SIGKILL. O literal SELF é o próprio binário, senão
 //     o worker não carrega; /private/var/folders fica por exigência do runtime (risco aceito
-//     na Emenda 1). O literal do diagnosticd.filter.plist entrou no macOS 27.2.1: a libsystem
-//     passou a ler esse plist na partida do processo (filtro de log do sistema), e sem ele o
-//     worker morria com SIGKILL antes de ler o stdin (log do kernel: deny file-read-data desse
-//     caminho). É um literal, não subpath, porque só esse arquivo é necessário; o plist é
-//     configuração de log do sistema, sem dado do usuário.
+//     na Emenda 1). O literal do diagnosticd.filter.plist: a libsystem lê esse plist na partida
+//     do processo quando ele existe, e o diagnosticd só o cria quando alguém liga um filtro de
+//     log (Console, log stream). Nesta máquina ele nasceu em 2026-12-03, e daí em diante todo
+//     save morria com SIGKILL (log do kernel: deny file-read-data desse caminho). Não depende
+//     da versão do macOS: qualquer usuário com o arquivo perderia o save. Primeira camada é
+//     OS_ACTIVITY_MODE=disable no ambiente do worker (workerEnv), que evita a leitura (medido);
+//     este literal é a segunda, porque a variável é comportamento não documentado. Literal e
+//     não subpath (TestSandbox_LeituraVizinhaDoPlistDeLog); o plist é root:wheel, 644, só
+//     configuração de log, sem dado do usuário.
 //
 // Caminho nunca entra no texto: o único caminho é (param "SELF"), preenchido por
 // sandbox-exec -D. Concatenar caminho aqui quebraria com aspas ou parênteses no nome.

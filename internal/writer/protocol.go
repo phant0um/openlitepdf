@@ -132,7 +132,7 @@ var workerEnvPermitidas = []string{"PATH", "HOME", "TMPDIR", "PWD", "__CF_USER_T
 // WHY GOMEMLIMIT sempre no fim e sem herdar: o ambiente do pai pode trazer um GOMEMLIMIT próprio.
 // Duas entradas iguais, o Go usaria a última e o teto do filho deixaria de ser 768 MiB sem aviso.
 func workerEnv(base []string) []string {
-	out := make([]string, 0, len(workerEnvPermitidas)+1)
+	out := make([]string, 0, len(workerEnvPermitidas)+2)
 	for _, kv := range base {
 		for _, p := range workerEnvPermitidas {
 			if strings.HasPrefix(kv, p+"=") {
@@ -144,7 +144,13 @@ func workerEnv(base []string) []string {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "GOMEMLIMIT="+workerGoMemLimit)
+	// OS_ACTIVITY_MODE=disable fixo, como o GOMEMLIMIT, e nunca herdado (não está na lista de
+	// permitidas). WHY: com o log do sistema ligado, a libsystem lê
+	// /Library/Preferences/Logging/com.apple.diagnosticd.filter.plist na partida quando o
+	// arquivo existe, e a allowlist de leitura do sandbox mata o worker. O log não serve ao
+	// worker: mach-lookup com.apple.logd já é negado. O literal do plist no perfil fica como
+	// segunda camada, porque esta variável é comportamento não documentado da Apple.
+	return append(out, "GOMEMLIMIT="+workerGoMemLimit, "OS_ACTIVITY_MODE=disable")
 }
 
 // maxDetalheRunes limita o texto que o filho devolve no erro. WHY 200: o detalhe vai para o
