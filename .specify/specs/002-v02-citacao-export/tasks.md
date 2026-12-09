@@ -5,7 +5,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
 
 ## Fase 1 — Núcleo puro
 
-- [ ] T101 [P] → none. `EscapaMarkdown`, `EscapaAlvoWikilink`, `AspasYAML` com tabela de
+- [x] T101 [P] → none. `EscapaMarkdown`, `EscapaAlvoWikilink`, `AspasYAML` com tabela de
   casos hostis (quebra de linha, C0/C1/bidi, `[[`, `]]`, `|`, `#`, `<`, `>`, `"`, `\`, `:`);
   negativo plantado: função sem escape reprova. internal/domain/markdown.go. AC: AC10.3,
   AC11.2, AC11.6.
