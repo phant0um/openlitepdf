@@ -66,5 +66,5 @@ reprovam.
 
 - [x] T114 → T101–T113. Shield sobre o escape Markdown/YAML, `internal/vault` e a ponte do
   NSSavePanel.
-- [ ] T115 → T114. `docs/verify-report-v02.md` por AC, com checklist manual de AC10.6 e
+- [x] T115 → T114. `docs/verify-report-v02.md` por AC, com checklist manual de AC10.6 e
   AC11.7.

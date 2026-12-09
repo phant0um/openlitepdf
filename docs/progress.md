@@ -1137,3 +1137,16 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 ## 2026-12-09 — ADR 0008 aprovada
 
 - Michel aprovou a ADR 0008 (impressão por raster do motor WASM). Status passou de Proposto para Aprovado.
+
+## 2026-12-09 — v0.2 fechada: citação, export de Anotações e render progressivo (T115)
+
+- **Escopo:** spec 002 (`.specify/specs/002-v02-citacao-export/`), 20 AC: citação Markdown com Página (US10), export de Anotações para `.md` (US11) e render das Páginas vizinhas (US12). Commits `6c45ac8..2b619f8`, 18 commits, com T101–T116.
+- **Entregue:** `openlitepdf cite` (`--page/--quads`, `--annot` com ID curto) e `openlitepdf export-annots`, ambos só em stdout; formato Obsidian pela pasta `.obsidian/`; escape Markdown/YAML como fronteira para texto do PDF; Cmd+Shift+C e Arquivo > Exportar Anotações… na UI; render de k−1 e k+1 com prioridade para a visível.
+- **Revisão de segurança T114:** três commits (8b174e3, 3ee82df, 2b619f8) fecharam export sobrescrito em silêncio, quebra de linha no nome, autolink e campo Dataview, permissão do arquivo exportado, regra de lock do diálogo e marcas do Obsidian no rótulo do wikilink. Detalhe em `docs/verify-report-v02.md` §2.2.
+- **Verificação:** `docs/verify-report-v02.md` por AC: 17 automático PASS, 1 parcial (AC12.4), 2 manual pendente (AC10.6, AC11.7).
+- **Gates:** `make lint` 0 (0 issues); `make ci` 0; `make integration` 0; `go test -race ./... -count=1` 0.
+- **Pendências humanas:**
+  - Revisão dos goldens `cite-simples.md`, `cite-obsidian.md` e `export-annots.md` (pendente revisão humana, não aprovados).
+  - Checklist manual da UI: Cmd+Shift+C, "Copiar como citação", NSSavePanel real e nome padrão do arquivo.
+  - Render real dos escapes no Obsidian e teste com App Sandbox.
+  - AC12.4 parcial: 5 s por página e teto de memória das vizinhas não medidos (só 64 MP provado).
