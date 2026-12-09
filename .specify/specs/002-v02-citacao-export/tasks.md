@@ -9,7 +9,7 @@ sempre antes da implementação. Um commit por task, com o ID na mensagem.
   casos hostis (quebra de linha, C0/C1/bidi, `[[`, `]]`, `|`, `#`, `<`, `>`, `"`, `\`, `:`);
   negativo plantado: função sem escape reprova. internal/domain/markdown.go. AC: AC10.3,
   AC11.2, AC11.6.
-- [ ] T102 → T101. `Citacao` e `FormataCitacao`: formato simples e Obsidian, prefixo `> `
+- [x] T102 → T101. `Citacao` e `FormataCitacao`: formato simples e Obsidian, prefixo `> `
   em toda linha, corte em 4.096 runas com `…`, linha `> Nota: ...`. Página 1-based.
   internal/domain/citacao.go. AC: AC10.1, AC10.2, AC10.4, AC10.5.
 - [ ] T103 → T101. `ExportaAnotacoes`: frontmatter (`source`, `pages`, `exported`),
