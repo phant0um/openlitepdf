@@ -471,6 +471,7 @@ func (e *Engine) start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var memoria error
 	build := func(cacheDir string) error {
 		// Ctx novo a cada tentativa: o WithRecovery pode chamar build de novo, e um ctx
 		// cancelado numa tentativa derrubaria a seguinte.
@@ -478,24 +479,30 @@ func (e *Engine) start(ctx context.Context) error {
 		pool, err := newPool(instCtx, cacheDir)
 		if err != nil {
 			instCancel()
-			return err
+			return recusaDoTeto(err, &memoria)
 		}
 		inst, err := pool.GetInstance(instanceTimeout)
 		if err != nil {
 			_ = pool.Close()
 			instCancel()
-			return err
+			return recusaDoTeto(err, &memoria)
 		}
 		e.pool, e.inst, e.instCtx, e.instCancel = pool, inst, instCtx, instCancel
 		return nil
 	}
+	// WHY a recusa do teto fica fora do WithRecovery: ela não é cache corrompido. Sem isso o
+	// WithRecovery apagaria o cache, recompilaria e colaria a primeira falha na mensagem
+	// final. O sentinela sai por memoria e o start o devolve no fim, limpo.
+	var err error
 	if e.opt.CacheDir == "" {
-		return build("")
+		err = build("")
+	} else if err = cache.Ensure(e.opt.CacheDir); err == nil {
+		err = cache.WithRecoveryNotify(e.opt.CacheDir, build, e.opt.OnRecover)
 	}
-	if err := cache.Ensure(e.opt.CacheDir); err != nil {
+	if err != nil {
 		return err
 	}
-	return cache.WithRecoveryNotify(e.opt.CacheDir, build, e.opt.OnRecover)
+	return memoria
 }
 
 // dropInstance solta a instância sem fechar o documento: se ela já morreu, FPDF_CloseDocument
@@ -582,6 +589,22 @@ func classificaCarga(err error) error {
 		return fmt.Errorf("%w: %w", domain.ErrMalformed, err)
 	}
 	return err
+}
+
+// recusaDoTeto trata a recusa do wazero ao compilar o módulo quando a memória mínima do PDFium
+// passa do teto (WithMemoryLimitPages). Essa recusa sai de newPool e GetInstance, nunca passava
+// por classificaCarga, e sem tradução cai no CLI como "internal". Quando é a recusa, guarda o
+// sentinela em memoria e devolve nil, para o build não ser tratado como cache corrompido.
+// WHY só o sentinela, sem o texto do wazero: domain.Classify anexa ao catálogo o que sobra
+// depois do sentinela, e "section memory: min 289 pages..." é detalhe interno para o usuário.
+// WHY texto "over limit of": o wazero não expõe tipo de erro para essa recusa; é a frase fixa
+// do erro, o mesmo recurso que ehTrapWASM usa.
+func recusaDoTeto(err error, memoria *error) error {
+	if err == nil || memoryPages() == 0 || !strings.Contains(err.Error(), "over limit of") {
+		return err
+	}
+	*memoria = fmt.Errorf("%w", domain.ErrEngineMemory)
+	return nil
 }
 
 // ehTrapWASM reconhece o trap do wazero ("wasm error: unreachable", "out of bounds" etc.).

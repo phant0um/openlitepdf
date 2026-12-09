@@ -7,8 +7,8 @@
 
 ## Resumo
 
-- 47 AC com status "automático PASS".
-- 14 AC com status "parcial".
+- 48 AC com status "automático PASS".
+- 13 AC com status "parcial".
 - 2 AC com status "manual pendente".
 - 0 AC "não coberto".
 - Gates rodados hoje: `make perf`, `make size`, `make size-negative`, `make app`, `make app-negative`, e 178 testes Go por nome (`go test -tags integration -run`). Todos passaram.
@@ -61,11 +61,11 @@
 | AC6.3 | configuração de produção sem FS montado; negativo plantado | `TestConfigDeProducao` (`internal/engine/pdfium/config_default_test.go`, tag `!integration`; rodei separado, PASS); `TestIsolamentoEmProducao`, `TestIsolamentoNegativoPlantado` (`pdfium_integration_test.go`) | automático PASS |
 | AC6.4 | worker pdfcpu >1 GB RSS morto; app devolve exit 1 com mensagem | `TestSupervisor_RSSEstourado` (`internal/writer/writer_integration_test.go`) prova o kill no supervisor. `TestIntegAC64RSSEstouradoDevolveExit1ComMensagem` e negativo `TestIntegAC64SemTetoReduzidoSaiZero` (`internal/cli/ac64_teto_rss_integration_test.go`): exit 1, mensagem do catálogo, original intacto, sem temporário | automático PASS |
 | AC6.5 | render >5 s cancelado, exit 1; render seguinte funciona | `TestRenderEstouraPrazoEDepoisRecupera` (`pdfium_integration_test.go`); `TestRenderPesadoPassaComPrazoNormal` (mesmo arquivo) | automático PASS |
-| AC6.6 | allowlist: só GoTo interno e URI permitida acionáveis; OpenAction/AA nunca abrem URI; sem processo filho | `TestLinksActionsPdf` (`pdfium_integration_test.go`, 9 links, OpenAction e AA fora); `TestDecideAction` (`internal/domain/uri_test.go`). Falta: "nenhum processo filho" não testado | parcial |
+| AC6.6 | allowlist: só GoTo interno e URI permitida acionáveis; OpenAction/AA nunca abrem URI; sem processo filho | `TestLinksActionsPdf` (`pdfium_integration_test.go`, 9 links, OpenAction e AA fora); `TestDecideAction` (`internal/domain/uri_test.go`). "Nenhum processo filho": `TestAC66CaminhoDeLinkNaoCriaProcesso` (`internal/ui/sem_processo_filho_test.go`: sem `os/exec`, `syscall.ForkExec`, `os.StartProcess` em `internal/ui` e `internal/domain`; sem NSTask, posix_spawn, system( e popen( no ObjC; abrir URL por NSWorkspace) e `TestAC66VerificadorReprovaNegativosPlantados` | automático PASS |
 | AC6.7 | política de URI: javascript/file/smb bloqueados; https/http/mailto liberados; case-insensitive; espaço e tab | `TestURIAllowed` (`internal/domain/uri_test.go`). Casos de espaço/tab e caixa não conferidos linha a linha por mim; cobertura extra em `FuzzURIAllowed` (`domain/fuzz_test.go`) | automático PASS |
 | AC6.8 | sandbox SBPL: caso limpo sem SIGKILL; `/etc/hosts` com SIGKILL | `TestSandbox_Limpo`, `TestSandbox_ExternalRefs`, `TestSandbox_LeituraPlantada`, `TestSandbox_Escrita`, `TestSandbox_Exec`, `TestSandbox_Rede`, `TestSandbox_SandboxAusente` (`internal/writer/sandbox_integration_test.go`) | automático PASS |
 | AC6.9 | `info`, `render`, `search` não alteram sha de nenhuma fixture | `TestHygieneAC69SHAInalteradoTodasFixtures`, `TestHygieneAC69NegativoUmByteAlterado` (`internal/cli/hygiene_integration_test.go`) | automático PASS |
-| AC6.10 | teto de memória reduzido → exit 1 sem crash; negativo sem teto | `TestRenderTetoDeMemoriaDevolveErro`, `TestTetoDeMemoriaReduzidoDevolveErro`, `TestTetoDeMemoriaNegativoPlantado`, `TestRenderSemTetoPassaMesmoRender` (`pdfium_integration_test.go`). Prova no CLI: `TestIntegAC610TetoDeMemoriaReduzidoDevolveExit1` e negativo `TestIntegAC610SemTetoRenderSai0` (`internal/cli/ac610_teto_motor_integration_test.go`) | automático PASS |
+| AC6.10 | teto de memória reduzido → exit 1 sem crash; negativo sem teto | `TestRenderTetoDeMemoriaDevolveErro`, `TestTetoDeMemoriaReduzidoDevolveErro`, `TestTetoDeMemoriaNegativoPlantado`, `TestRenderSemTetoPassaMesmoRender` (`pdfium_integration_test.go`). Prova no CLI: `TestIntegAC610TetoDeMemoriaReduzidoDevolveExit1` e negativo `TestIntegAC610SemTetoRenderSai0` (`internal/cli/ac610_teto_motor_integration_test.go`); mensagem do catálogo `engine_memory` no CLI: `TestIntegAC610TetoDeMemoriaMensagemDoCatalogo` (`internal/cli/ac610_mensagem_teto_motor_integration_test.go`) | automático PASS |
 | AC6.11 | worker pdfcpu acima do timeout morto, exit 1 | `TestSupervisor_Timeout`, `TestSupervisor_KillPorTamanho` (`writer_integration_test.go`) | automático PASS |
 | AC6.12 | >10.000 anotações: lista para em 10.000 com aviso; timeout de 5 s por página | `TestAnotacoesTetoAC612` (`pdfium_integration_test.go`); `TestAnnotationsTetoDe10000ComAviso` (`internal/engine/fake/fake_test.go`). Prazo por página: `TestAnnotationsEstouraPrazoDePagina` e negativo `TestAnnotationsPrazoDeProducaoPassa` (`pdfium/annotations_prazo_integration_test.go`) | automático PASS |
 | AC7.1 | `doctor --json` com versões, WASM, cache, backup, 5 limites, `sandbox_exec` | `TestDoctorJSONReal` (`internal/cli/cmd_doctor_integration_test.go`); `TestDoctorTudoOK` (`cmd_doctor_test.go`) | automático PASS |
@@ -89,7 +89,7 @@
 | AC9.7 | (a) round trip de posição; arquivo 0600; sem caminho em claro; corrompido descartado → pág. 1. (b) pilha de saltos. | `TestRoundTripPreservaPosicao`, `TestArquivoTemModo0600`, `TestArquivoNaoContemCaminhoNemNome`, `TestEstadoCorrompidoDescartado`, `TestDiretorioCriadoCom0700` (`internal/readstate/state_test.go`); `TestNavStackVoltaEAvancaNaOrdem` (`internal/domain/navstack_test.go`); `TestSaltoEmpilhaEVoltaExata` (`internal/ui/leitura_test.go`) | automático PASS |
 | AC9.8 | (a) texto sob quads de Seleção em basic.pdf, com quebra de linha; (b) remove C0/C1/bidi, sem texto não altera clipboard; (c) Cmd+C manual | (a) `TestSelectionDuasLinhas`, `TestSelectionTermoConhecido` (`pdfium/selection_integration_test.go`); (b) `TestTextoParaCopiar` (`internal/domain/copia_test.go`), `TestDecideCopia` (`internal/ui/copia_test.go`). Falta: (c) Cmd+C com Obsidian (manual) | parcial |
 
-Contagem: automático PASS 47, parcial 14, manual pendente 2, não coberto 0.
+Contagem: automático PASS 48, parcial 13, manual pendente 2, não coberto 0.
 
 ## 2. Números medidos
 

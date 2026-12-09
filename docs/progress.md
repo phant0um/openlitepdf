@@ -1126,3 +1126,10 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **AC6.12:** `Annotations` já rodava sob `e.deadline`. `TestAnnotationsEstouraPrazoDePagina` e negativo. Mutante "sem prazo" reprova. O erro é `ErrWorkerTimeout`, o mesmo de Links e Outline.
 - **verify-report:** automático PASS 47, parcial 14, manual 2.
 - **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/cli/...` verde.
+
+## 2026-12-09 — AC6.6 sem processo filho e mensagem de memória do motor
+
+- **AC6.6 fechado:** `TestAC66CaminhoDeLinkNaoCriaProcesso` varre com go/parser os .go de produção de `internal/ui` (com subpacotes) e `internal/domain` e reprova `os/exec`, `syscall.ForkExec`, `syscall.Exec` e `os.StartProcess`; nos .m/.h, sem comentários, reprova NSTask, posix_spawn, system( e popen(, e exige o openURL do NSWorkspace em `ponte_darwin.m`. Piso de população (20 .go, 3 .m/.h) contra verde por diretório vazio. Negativos do verificador com fonte sintética. Mutantes: `os/exec` plantado em `internal/ui` (forge) e em `internal/ui/macbridge` (coordenador), NSTask num .m: reprovam.
+- **AC6.10, mensagem:** com o teto de memória do motor reduzido, o CLI mostrava "Erro interno inesperado". A recusa do wazero ("over limit of") sai de `newPool`/`GetInstance` em `Engine.start` e nunca passava por `classificaCarga`; além disso o `WithRecovery` do cache tratava a recusa como cache corrompido, apagava e recompilava. `recusaDoTeto` agora traduz a recusa para `domain.ErrEngineMemory` fora do `WithRecovery`. Teste `TestIntegAC610TetoDeMemoriaMensagemDoCatalogo`. Mutantes: voltar ao `return err` (forge) e `start` devolver nil em vez do sentinela (coordenador; o render entra em panic) reprovam.
+- **verify-report:** automático PASS 48, parcial 13, manual 2.
+- **Gates:** `make lint` 0; `make ci` 0; `make integration` 0; `go test -race ./internal/ui/... ./internal/engine/...` verde.
