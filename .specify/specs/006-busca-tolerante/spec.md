@@ -1,7 +1,7 @@
 ---
 id: 006
 feature: busca-tolerante
-status: draft
+status: approved
 created: 2026-12-10
 updated: 2026-12-10
 ---
@@ -135,3 +135,6 @@ Sonda com o motor real, num PDF de uma Página com quatro linhas: "a ação come
 - Rascunho do Nexus, 2026-12-10, a pedido de Michel, depois de analisar o pdf.js e o SumatraPDF.
   O SumatraPDF (GPLv3, C++, Win32 e MuPDF) não entra: a licença não combina com Apache 2.0 e o
   motor é outro.
+- Spec aprovada por Michel em 2026-12-10, com as suposições do rascunho: acento ignorado
+  sempre, hífen de fim de linha como "-" no trecho, `proto-tipo` não acha a palavra partida,
+  ligaduras depois, ordem US24, US26, US25.
