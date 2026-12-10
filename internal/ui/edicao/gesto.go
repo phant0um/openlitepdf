@@ -42,3 +42,15 @@ func TipoMarca(f Ferramenta) (domain.AnnotType, bool) {
 	}
 	return 0, false
 }
+
+// ArrastoMinimoPt é a distância, em pontos de PDF, abaixo da qual o gesto conta como clique e não
+// como arrasto. WHY: o motor devolve o quad do caractere sob o cursor mesmo com início igual ao
+// fim, então um clique simples com Destacar ou Sublinhar marcava a letra clicada. 3 pt é cerca de
+// meia letra em corpo 10: menor que qualquer arrasto intencional, maior que o tremor de um clique.
+const ArrastoMinimoPt = 3.0
+
+// ArrastoCurto diz se o gesto de de até ate é um clique (não deve criar marca).
+func ArrastoCurto(de, ate domain.Point) bool {
+	dx, dy := ate.X-de.X, ate.Y-de.Y
+	return dx*dx+dy*dy < ArrastoMinimoPt*ArrastoMinimoPt
+}

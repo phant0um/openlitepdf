@@ -375,6 +375,10 @@ func (e *estado) concluiArrasto(a *arrasto, info engine.PageInfo, f edicao.Ferra
 	if !ok {
 		return
 	}
+	// WHY: clique sem arrasto não marca nada; sem isto o caractere sob o cursor era realçado.
+	if edicao.ArrastoCurto(a.de, a.ate) {
+		return
+	}
 	if err != nil {
 		log.Printf("seleção: %v", err)
 		return
