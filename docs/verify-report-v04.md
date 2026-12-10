@@ -135,7 +135,7 @@ Pendente de revisão humana, fora do checklist acima:
 - **Popup de terceiro.** Um Popup de outro app com `/Open true` pode continuar visível. [hyp] Não testado.
 - **Fake engine.** O engine falso não honra Esconder. Os testes de exclusão no fake não provam esse caminho.
 - **Descarte por `versao` no render.** O caminho de descarte por `versao` não tem teste.
-- **Atalhos sem Cmd.** O keymap usa nomes como "Right", "Left", "Up", "Down", "Home", "End", "PageUp", "PageDown" e "Escape". O Gio manda símbolos ("→" etc.). Por isso, essas teclas sem Cmd provavelmente não funcionam pelo teclado. Escape pode funcionar pelo menu nativo. Fora da 004, não corrigido.
+- **Atalhos sem Cmd.** Corrigido depois deste relatório, em a00e08a. A UI traduz o nome-símbolo do Gio ("→", "⇱", "⎋") para o nome do keymap ("Right", "Home", "Escape"). O filtro da janela também passou a aceitar modificadores, e Cmd+↑ e Cmd+↓ chegam ao keymap. Teste: `TestTeclaEspecialDoGioChegaAoKeymap` (`internal/ui/teclado_setas_test.go`). Michel confirmou no app que setas, Home, End, PageUp/PageDown e Escape funcionam e que Cmd+O abre um diálogo só.
 - **TOCTOU do cache (achado 5 da T407).** Em `internal/ui/render/render.go`, o `cache.Put` roda fora de `r.mu`, depois da checagem de `versao`. Uma imagem velha pode entrar no cache logo após `Esconde` e mostrar uma marca já excluída até o próximo `Clear`. Afeta só a tela. Fix: fazer o Put sob a trava, com nova checagem, ou pôr a versão na chave do cache.
 - **Resíduos da revisão.** Ver seção 2.2: Popup removido sem casar com o pai, `/F` e cor das anotações que ficam não conferidos, marca transparente selecionável, worker sem `recover`.
 - **ADR 0006 Emenda 3.** O código já está commitado (ce031a6). A emenda ainda aguarda aprovação humana.
