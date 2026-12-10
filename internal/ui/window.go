@@ -500,7 +500,10 @@ func (e *estado) desenhaCarregando(gtx layout.Context, wPx, hPx int, pal paleta)
 // vai para o diálogo; o resto é da tela. A tecla que o keymap não conhece segue sem efeito.
 func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 	for {
-		ev, ok := src.Event(key.Filter{Focus: &e.raiz})
+		// WHY o FocusFilter: o Gio só mantém o foco numa tag que se declara focável. Sem ele, o
+		// roteador tira o foco da janela a cada quadro, o filtro abaixo nunca casa e toda tecla sem
+		// Cmd some (Backspace, setas, H, U, Esc). O FocusEvent que ele traz é ignorado pelo laço.
+		ev, ok := src.Event(key.FocusFilter{Target: &e.raiz}, key.Filter{Focus: &e.raiz})
 		if !ok {
 			return
 		}
@@ -512,7 +515,8 @@ func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 		if !ok {
 			continue
 		}
-		e.aplicaAcao(act)
+		// WHY dispara: em produção é o próprio aplicaAcao; no teste do roteador ele anota a ação.
+		e.dispara(act)
 	}
 }
 
