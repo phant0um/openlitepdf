@@ -138,3 +138,6 @@ Sonda com o motor real, num PDF de uma Página com quatro linhas: "a ação come
 - Spec aprovada por Michel em 2026-12-10, com as suposições do rascunho: acento ignorado
   sempre, hífen de fim de linha como "-" no trecho, `proto-tipo` não acha a palavra partida,
   ligaduras depois, ordem US24, US26, US25.
+- Medida da AC25.5 (T603, 2026-12-10), `perf-300p.pdf`, mediana de 7 buscas na mesma máquina:
+  "pagina" (300 ocorrências) caiu de 38 ms para 26 ms; "ausente" (0 ocorrências) caiu de 23 ms
+  para 20 ms. Ler o texto da Página uma vez custa menos que as chamadas de busca do PDFium.

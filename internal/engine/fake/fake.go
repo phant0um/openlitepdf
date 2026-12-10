@@ -138,19 +138,21 @@ func (f *Fake) Search(ctx context.Context, query string) ([]engine.SearchHit, er
 		var rects []domain.Rect
 		hit := engine.SearchHit{Page: i + 1}
 		for _, ln := range p.Lines {
-			k := strings.Index(strings.ToLower(ln.Text), strings.ToLower(query))
-			if k < 0 {
+			// WHY domain.Ocorrencias: o fake segue a mesma regra do motor real (acento, caixa, aspas,
+			// hífen de fim de linha), para os testes da UI verem o que a pessoa vê (AC25.6).
+			ocs := domain.Ocorrencias(ln.Text, query)
+			if len(ocs) == 0 {
 				continue
 			}
 			// WHY o trecho vem da primeira linha que casa: o fake junta as linhas da página numa
-			// ocorrência só, e a UI precisa de algum texto para desenhar a lista (AC20.4). O
-			// índice é em bytes, o que basta para os textos ASCII dos testes.
-			// WHY a checagem de tamanho: ToLower pode mudar o número de bytes de um texto não ASCII, e
-			// o índice do texto minúsculo cortaria o original no lugar errado ou fora dele.
-			if len(rects) == 0 && len(strings.ToLower(ln.Text)) == len(ln.Text) {
-				hit.Antes = ln.Text[:k]
-				hit.Termo = ln.Text[k : k+len(query)]
-				hit.Depois = ln.Text[k+len(query):]
+			// ocorrência só, e a UI precisa de algum texto para desenhar a lista (AC20.4). HOW em
+			// runes: os índices de Ocorrencias contam runes, então "ç" e "ã" não cortam no meio.
+			if len(rects) == 0 {
+				rs := []rune(ln.Text)
+				ini, n := ocs[0][0], ocs[0][1]
+				hit.Antes = string(rs[:ini])
+				hit.Termo = string(rs[ini : ini+n])
+				hit.Depois = string(rs[ini+n:])
 			}
 			rects = append(rects, quadBounds(ln.Quad))
 		}

@@ -36,9 +36,10 @@ func validQuery(q string) error {
 	return nil
 }
 
-// Search devolve uma ocorrência por entrada do resultado, em ordem de página. Busca sem
-// MATCHCASE (flags 0): o PDFium ignora caixa por padrão, o que cumpre AC3.2. Página sem o termo
-// não entra na lista, e termo ausente dá lista vazia sem erro (AC3.3).
+// Search devolve uma ocorrência por entrada do resultado, em ordem de página. A busca ignora
+// caixa (AC3.2), acento, aspas tipográficas e hífen de fim de linha (spec 006): o termo e o texto
+// passam por domain.Normaliza. Página sem o termo não entra na lista, e termo ausente dá lista
+// vazia sem erro (AC3.3).
 func (e *Engine) Search(ctx context.Context, query string) ([]engine.SearchHit, error) {
 	if e.doc == "" {
 		return nil, engine.ErrNotOpen
@@ -91,56 +92,47 @@ func (e *Engine) searchPage(page int, query string, room int) (hits []engine.Sea
 		}
 	}()
 
-	// Flags 0 = sem MATCHCASE: o PDFium casa sem diferenciar caixa (AC3.2). StartIndex 0 começa
-	// no primeiro caractere da página.
-	fs, err := e.inst.FPDFText_FindStart(&requests.FPDFText_FindStart{TextPage: tp.TextPage, Find: query, Flags: 0, StartIndex: 0})
-	if err != nil {
-		return nil, false, fmt.Errorf("iniciar busca na página %d: %w", page, err)
-	}
-	defer func() {
-		if _, cerr := e.inst.FPDFText_FindClose(&requests.FPDFText_FindClose{Search: fs.Search}); cerr != nil && err == nil {
-			err = fmt.Errorf("fechar busca na página %d: %w", page, cerr)
-		}
-	}()
-
-	// WHY contar uma vez por página: o total limita a janela do trecho de cada ocorrência, e é o
-	// mesmo para todas as ocorrências da página.
+	// WHY contar uma vez por página: o total limita a leitura do texto e a janela do trecho de cada
+	// ocorrência, e é o mesmo para todas as ocorrências da página.
 	cc, err := e.inst.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: tp.TextPage})
 	if err != nil {
 		return nil, false, fmt.Errorf("caracteres da página %d: %w", page, err)
 	}
-	for {
-		next, err := e.inst.FPDFText_FindNext(&requests.FPDFText_FindNext{Search: fs.Search})
-		if err != nil {
-			return nil, false, fmt.Errorf("próxima ocorrência na página %d: %w", page, err)
-		}
-		if !next.GotMatch {
-			return hits, false, nil
+	if cc.Count <= 0 {
+		return nil, false, nil
+	}
+	// WHY o texto inteiro e não FPDFText_FindStart: a busca do PDFium não tira acento, não junta a
+	// palavra partida no fim da linha e não iguala aspas curvas e retas (sonda da spec 006). Lida a
+	// página uma vez, a normalização e a busca rodam em Go (domain.Ocorrencias, AC25.1).
+	txt, err := e.inst.FPDFText_GetText(&requests.FPDFText_GetText{TextPage: tp.TextPage, StartIndex: 0, Count: cc.Count})
+	if err != nil {
+		return nil, false, fmt.Errorf("texto da página %d: %w", page, err)
+	}
+	for _, oc := range domain.Ocorrencias(txt.Text, query) {
+		// WHY pular a ocorrência fora da página: o índice vem do texto em runes, e o PDFium conta
+		// caracteres. Os dois só divergem com caractere fora do plano básico (emoji, por exemplo).
+		// Pedir retângulos fora da faixa faria o motor devolver -1 e derrubar a busca inteira.
+		if oc[0]+oc[1] > cc.Count {
+			continue
 		}
 		// O teto checa antes de ler a ocorrência: só marca corte se havia uma a mais.
 		if len(hits) == room {
 			return hits, true, nil
 		}
-		hit, err := e.readHit(tp.TextPage, fs.Search, page, cc.Count)
+		hit, err := e.readHit(tp.TextPage, page, cc.Count, oc[0], oc[1])
 		if err != nil {
 			return nil, false, err
 		}
 		hits = append(hits, hit)
 	}
+	return hits, false, nil
 }
 
-// readHit monta uma ocorrência: página e um rect por trecho da linha. Um termo que quebra
-// linha gera mais de um rect, porque o PDFium separa a ocorrência em retângulos por linha.
-func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, sch references.FPDF_SCHHANDLE, page, total int) (engine.SearchHit, error) {
-	idx, err := e.inst.FPDFText_GetSchResultIndex(&requests.FPDFText_GetSchResultIndex{Search: sch})
-	if err != nil {
-		return engine.SearchHit{}, fmt.Errorf("índice da ocorrência na página %d: %w", page, err)
-	}
-	cnt, err := e.inst.FPDFText_GetSchCount(&requests.FPDFText_GetSchCount{Search: sch})
-	if err != nil {
-		return engine.SearchHit{}, fmt.Errorf("tamanho da ocorrência na página %d: %w", page, err)
-	}
-	rc, err := e.inst.FPDFText_CountRects(&requests.FPDFText_CountRects{TextPage: tp, StartIndex: idx.Index, Count: cnt.Count})
+// readHit monta uma ocorrência que começa no caractere ini e tem n caracteres: página e um rect
+// por trecho da linha. Um termo que quebra linha gera mais de um rect, porque o PDFium separa a
+// faixa em retângulos por linha.
+func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, page, total, ini, n int) (engine.SearchHit, error) {
+	rc, err := e.inst.FPDFText_CountRects(&requests.FPDFText_CountRects{TextPage: tp, StartIndex: ini, Count: n})
 	if err != nil {
 		return engine.SearchHit{}, fmt.Errorf("retângulos da ocorrência na página %d: %w", page, err)
 	}
@@ -158,11 +150,11 @@ func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, sch references.FPDF_SCHHAN
 		// Coordenadas PDF (origem embaixo), como nas outras leituras do adapter.
 		hit.Rects = append(hit.Rects, domain.Rect{X0: r.Left, Y0: r.Bottom, X1: r.Right, Y1: r.Top})
 	}
-	if j, ok := janelaTrecho(idx.Index, cnt.Count, total, domain.ContextoBusca); ok {
+	if j, ok := janelaTrecho(ini, n, total, domain.ContextoBusca); ok {
 		if hit.Antes, err = e.textoTrecho(tp, j.antesIni, j.antesN, true); err != nil {
 			return engine.SearchHit{}, fmt.Errorf("texto antes da ocorrência na página %d: %w", page, err)
 		}
-		if hit.Termo, err = e.textoTrecho(tp, idx.Index, cnt.Count, false); err != nil {
+		if hit.Termo, err = e.textoTrecho(tp, ini, n, false); err != nil {
 			return engine.SearchHit{}, fmt.Errorf("texto da ocorrência na página %d: %w", page, err)
 		}
 		if hit.Depois, err = e.textoTrecho(tp, j.depoisIni, j.depoisN, true); err != nil {
