@@ -116,10 +116,23 @@ type estado struct {
 	// busca é o termo e as ocorrências da busca corrente (AC3.x). Lido e escrito sob e.mu; o desenho
 	// copia o valor sob a trava e pinta sem ela.
 	busca busca.Estado
-	// buscaAberta diz se o campo de busca está na tela; pedeFocoBusca pede o foco do teclado para ele
-	// no próximo quadro (ver aplicaFocoJanela). Ambos sob e.mu.
+	// buscaAberta diz se o painel de busca está na tela (AC21.1); pedeFocoBusca pede o foco do teclado
+	// para o campo no próximo quadro (ver aplicaFocoJanela). Ambos sob e.mu.
 	buscaAberta   bool
 	pedeFocoBusca bool
+	// campoFocado diz se o campo de busca tem o teclado. Gravado a cada quadro, sob e.mu. WHY separado de
+	// buscaAberta: com o painel, a busca fica na tela com o foco na Página, e aí H, U, N e Cmd+C são do
+	// Documento. Só o campo focado toma o teclado.
+	campoFocado bool
+	// buscaRealce diz se as ocorrências aparecem pintadas na Página. Sob e.mu. Esc no campo apaga o
+	// realce e deixa a lista (AC21.2); buscar, navegar ou clicar numa linha acende de novo.
+	buscaRealce bool
+	// buscaLista e buscaBotoes são a rolagem e os cliques da lista de resultados (AC22.3). Só o laço de
+	// quadros os toca, como painelLista. buscaUltimaAtual guarda a atual do quadro anterior, para a
+	// lista só rolar sozinha quando a atual muda (AC22.4) e não brigar com a rolagem da pessoa.
+	buscaLista       widget.List
+	buscaBotoes      []widget.Clickable
+	buscaUltimaAtual int
 	// campoBusca é o campo de texto do topo. Só o laço de quadros o toca (Update e Layout), pelo mesmo
 	// motivo de painelLista: widget.Editor não é seguro fora da goroutine do Gio.
 	campoBusca widget.Editor
@@ -265,6 +278,12 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 		src.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(copia))})
 	}
 	e.aplicaFocoJanela(src, campoAberto, pedeFoco)
+	// WHY depois de aplicaFocoJanela: o foco pedido neste quadro já vale na leitura. Gravado sob e.mu
+	// porque Cmd+C e Cmd+Shift+C chegam pelo menu, fora do quadro, e leem este valor.
+	campoFocado := campoAberto && src.Focused(&e.campoBusca)
+	e.mu.Lock()
+	e.campoFocado = campoFocado
+	e.mu.Unlock()
 
 	// WHY a faixa é medida antes da Página: a altura dela desconta o viewport, o clique e a rolagem.
 	// Medir depois obrigaria a Página a desenhar com a altura errada. A faixa vai gravada numa macro e
@@ -287,9 +306,11 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 		m.DefineViewport(float64(gtx.Constraints.Max.Y-alturaBarra) / ppd)
 		// WHY Foco pelo campo: com o campo aberto, H/U/N viram texto; se o foco voltar à janela por
 		// engano, o keymap ainda recusa as teclas de documento (AC9.3).
-		e.tratarTeclas(src, busca.Foco(campoAberto))
+		e.tratarTeclas(src, busca.Foco(campoFocado))
 		e.tratarRolagem(src, ppd)
-		e.tratarPonteiro(src, ppd, float32(alturaBarra))
+		// WHY a largura do painel de busca: o ponteiro vem em coordenadas da janela, mas a Página começa à
+		// direita do painel. Sem o desconto, a marcação saía deslocada 280 dp para a direita.
+		e.tratarPonteiro(src, ppd, float32(alturaBarra), float32(larguraColunaBusca(gtx, campoAberto)))
 	}
 
 	// WHY Flex vertical: a faixa fica no topo e a Página ocupa o resto. A faixa aparece também sem
@@ -308,20 +329,25 @@ func (e *estado) layout(gtx layout.Context, src input.Source) layout.Dimensions 
 	)
 }
 
-// desenhaAreaPagina é a área abaixo da faixa: a Página à esquerda e o painel de anotações à direita.
-// WHY Flex: o painel é uma coluna lateral sempre visível; a página ocupa o resto. A largura que o
-// clique usa para centralizar é a da coluna da página, não a da janela inteira.
-func (e *estado) desenhaAreaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, campoAberto bool, src input.Source, linhas []domain.PanelRow) layout.Dimensions {
+// desenhaAreaPagina é a área abaixo da faixa: o painel de busca à esquerda, a Página no meio e o
+// painel de anotações à direita. WHY Flex: os painéis são colunas de largura fixa e a Página ocupa o
+// resto (AC21.5). A largura que o clique usa para centralizar é a da coluna da Página, não a da janela.
+// buscaVisivel é o painel de busca; vem do quadro, lido sob e.mu junto com o resto.
+func (e *estado) desenhaAreaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, buscaVisivel bool, src input.Source, linhas []domain.PanelRow) layout.Dimensions {
 	// WHY lido uma vez por quadro: o botão pode trocar o valor a qualquer momento, e o quadro inteiro
 	// precisa usar o mesmo valor para o Flex e para o painel não desenharem com visões diferentes.
 	visivel := e.painelVisivel.Load()
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+		// WHY a busca é o primeiro filho: o Flex põe os filhos da esquerda para a direita (AC21.1).
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return e.colunaBusca(gtx, buscaVisivel, src)
+		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			e.mu.Lock()
 			e.larguraDp = float64(gtx.Constraints.Max.X) / ppd
 			e.mu.Unlock()
 			return recortaArea(gtx, func(gtx layout.Context) layout.Dimensions {
-				return e.pilhaPagina(gtx, m, ppd, marcas, campoAberto, src)
+				return e.desenhaPaginas(gtx, m, ppd, marcas)
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -337,24 +363,6 @@ func (e *estado) desenhaAreaPagina(gtx layout.Context, m *viewer.Modelo, ppd flo
 func recortaArea(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	return w(gtx)
-}
-
-// pilhaPagina empilha as Páginas e, por cima, a faixa da busca quando o campo está aberto.
-func (e *estado) pilhaPagina(gtx layout.Context, m *viewer.Modelo, ppd float64, marcas marcasTela, campoAberto bool, src input.Source) layout.Dimensions {
-	return layout.Stack{}.Layout(gtx,
-		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			return e.desenhaPaginas(gtx, m, ppd, marcas)
-		}),
-		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			// WHY Stacked com N: a barra de busca fica no topo, sobre a página, e só existe com o campo aberto.
-			if !campoAberto {
-				return layout.Dimensions{}
-			}
-			return e.barraBusca(gtx, src)
-		}),
-		// WHY sem indicador de canto: o P / N da faixa agora é o único indicador de Página (AC13.5).
-		// Dois números iguais na mesma tela só criariam dúvida sobre qual vale.
-	)
 }
 
 // colunaPainel desenha a coluna do painel, ou nada quando ele está escondido. WHY Dimensions vazio e
@@ -563,7 +571,14 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	// WHY a busca vem antes da edição: Cmd+F, Cmd+G, Cmd+Shift+G e Esc com a busca na tela são de
 	// navegação; a seleção só recebe o Esc quando a busca não está aberta.
 	if act == domain.ActFind {
-		e.abreBusca()
+		e.mu.Lock()
+		fecha := cmdFFecha(e.buscaAberta, e.campoFocado)
+		e.mu.Unlock()
+		if fecha {
+			e.fechaBusca()
+		} else {
+			e.abreBusca()
+		}
 		return
 	}
 	if act == domain.ActNextMatch || act == domain.ActPrevMatch {
@@ -580,8 +595,10 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		e.excluiAnotacaoSelecionada()
 		return
 	}
-	if act == domain.ActCancelSelection && e.fechaBuscaSeAberta() {
-		return
+	// WHY Esc na Página apaga o realce e segue: com o painel, a busca fica na tela (AC21.2), então o
+	// Esc não fecha mais nada e também volta à ferramenta Selecionar, como sem busca.
+	if act == domain.ActCancelSelection {
+		e.apagaRealceBusca()
 	}
 	// WHY go: Cmd+P pode esperar a pergunta de salvar e o save; o laço de quadros não espera nada disso.
 	// Antes da edição porque imprimir não é anotação e não mexe na pilha de desfazer.

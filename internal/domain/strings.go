@@ -76,6 +76,10 @@ var UITexts = []UIText{
 	// o contador "i / n" não tem texto aqui, sai de domain.FormataIndicadorPagina, como o P / N.
 	{"busca_anterior", Button, "Anterior"},
 	{"busca_proxima", Button, "Próxima"},
+	// Painel de busca (AC22.5): o aviso do fim da lista quando o teto cortou ocorrências, e o texto
+	// da lista vazia depois de uma busca sem resultado.
+	{"busca_fora", Label, "fora da lista; refine o termo"},
+	{"busca_vazia", Label, "Nenhuma ocorrência."},
 	{"botao_cancelar", Button, "Cancelar"},
 	{"botao_anotar_mesmo_assim", Button, "Anotar mesmo assim"},
 	// Reusa a constante do painel: o trecho ausente tem um texto só, e duas cópias

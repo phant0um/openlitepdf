@@ -9,8 +9,6 @@ import (
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -36,21 +34,41 @@ func (e *estado) abreBusca() {
 func (e *estado) fechaBusca() {
 	e.mu.Lock()
 	e.buscaAberta = false
+	e.buscaRealce = false
 	e.busca = busca.Estado{}
 	e.mu.Unlock()
 	e.w.Invalidate()
 }
 
-// fechaBuscaSeAberta é o Esc da tela: só age se a busca está na tela. Devolve true quando fechou,
-// para a ação de Esc não cair também na seleção.
-func (e *estado) fechaBuscaSeAberta() bool {
+// cmdFFecha decide o Cmd+F (e o botão de busca da barra). Painel escondido: mostra e foca o campo.
+// Painel aberto com o foco fora do campo: só devolve o foco ao campo (AC21.1). Painel aberto com o
+// campo focado: esconde o painel. WHY esconder nesse caso: a pessoa já está no campo, então um segundo
+// Cmd+F só pode querer sair; é o mesmo gesto que abriu, como no Obsidian.
+func cmdFFecha(aberto, campoFocado bool) bool {
+	return aberto && campoFocado
+}
+
+// apagaRealceBusca tira a pintura das ocorrências da Página e deixa a lista (AC21.2).
+func (e *estado) apagaRealceBusca() {
 	e.mu.Lock()
-	aberta := e.buscaAberta
+	mudou := e.buscaRealce
+	e.buscaRealce = false
 	e.mu.Unlock()
-	if aberta {
-		e.fechaBusca()
+	if mudou {
+		e.w.Invalidate()
 	}
-	return aberta
+}
+
+// escolheOcorrencia é o clique numa linha da lista: torna a ocorrência atual, acende o realce e salta
+// até ela pela mesma regra de Próxima (AC22.3, AC15.4).
+func (e *estado) escolheOcorrencia(i int) {
+	e.mu.Lock()
+	if e.busca.Escolhe(i) {
+		e.buscaRealce = true
+		e.rolaParaAtualLocked()
+	}
+	e.mu.Unlock()
+	e.w.Invalidate()
 }
 
 // navegaBusca avança ou recua a ocorrência e rola até ela. Sem busca feita, não faz nada.
@@ -61,6 +79,8 @@ func (e *estado) navegaBusca(proxima bool) {
 	} else {
 		e.busca.Anterior()
 	}
+	// WHY acende: navegar depois de um Esc no campo mostra de novo onde a ocorrência está.
+	e.buscaRealce = true
 	e.rolaParaAtualLocked()
 	e.mu.Unlock()
 	e.w.Invalidate()
@@ -170,6 +190,7 @@ func (e *estado) procuraNoMotor(termo string, gen uint64) {
 	e.mu.Lock()
 	if deveAplicarBusca(e.geracao, gen) {
 		e.busca.Define(termo, ocorrenciasDe(hits))
+		e.buscaRealce = true
 		e.rolaParaAtualLocked()
 	}
 	e.mu.Unlock()
@@ -192,17 +213,19 @@ func ocorrenciasDe(hits []engine.SearchHit) []busca.Ocorrencia {
 	return out
 }
 
-// barraBusca desenha o campo no topo e trata Enter e Esc dentro dele. WHY Esc aqui: o campo tem o
-// foco, então as teclas da janela não chegam; o filtro pega Esc direto do campo.
-func (e *estado) barraBusca(gtx layout.Context, src input.Source) layout.Dimensions {
+// topoBusca desenha o topo do painel de busca (campo, contador, Anterior e Próxima) e trata Enter e
+// Esc dentro do campo. WHY Esc aqui: o campo tem o foco, então as teclas da janela não chegam; o
+// filtro pega Esc direto do campo.
+func (e *estado) topoBusca(gtx layout.Context, src input.Source) layout.Dimensions {
 	for {
 		ev, ok := src.Event(key.Filter{Focus: &e.campoBusca, Name: key.NameEscape})
 		if !ok {
 			break
 		}
 		if ke, ok := ev.(key.Event); ok && ke.State == key.Press {
-			e.fechaBusca()
-			return layout.Dimensions{}
+			// AC21.2: Esc devolve o teclado à Página e apaga o realce; o painel e a lista ficam.
+			src.Execute(key.FocusCmd{Tag: &e.raiz})
+			e.apagaRealceBusca()
 		}
 	}
 	// Cmd+G e Cmd+Shift+G com o campo focado. WHY um filtro aqui: com foco no campo, o Gio entrega
@@ -259,32 +282,25 @@ func (e *estado) barraBusca(gtx layout.Context, src input.Source) layout.Dimensi
 	// WHY 0 / 0 sem resultado (AC15.1): o contador fica sempre na tela enquanto a busca está aberta,
 	// para a pessoa ver que a busca rodou mesmo sem achar nada.
 	contagem := domain.FormataIndicadorPagina(snap.Posicao(), snap.Total())
-	return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		// WHY fundo opaco: a faixa fica empilhada sobre a Página (Stacked). Sem fundo, o texto do campo
-		// e o contador caíam em cima do branco do PDF e sumiam. HOW: Background mede a faixa primeiro
-		// e pinta um retângulo da cor do tema com o mesmo tamanho, por baixo.
-		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			defer clip.Rect{Max: gtx.Constraints.Min}.Push(gtx.Ops).Pop()
-			paint.ColorOp{Color: e.th.Bg}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}, func(gtx layout.Context) layout.Dimensions {
-			return e.faixaBusca(gtx, contagem, temResultado)
-		})
-	})
+	return e.faixaBusca(gtx, contagem, temResultado)
 }
 
-// faixaBusca desenha o campo, o contador e os dois botões numa linha.
+// faixaBusca desenha o topo do painel em duas linhas: o campo em cima, e o contador com os dois
+// botões embaixo. WHY duas linhas: o painel tem a largura fixa do painel de Anotações (280 dp), e o
+// campo, o contador e dois botões numa linha só deixariam o campo estreito demais para ler o termo.
 func (e *estado) faixaBusca(gtx layout.Context, contagem string, temResultado bool) layout.Dimensions {
 	return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, material.Editor(e.th, &e.campoBusca, "Buscar").Layout),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-			layout.Rigid(material.Label(e.th, unit.Sp(13), contagem).Layout),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-			layout.Rigid(e.botaoBusca(&e.botoesBusca.anterior, "busca_anterior", temResultado)),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-			layout.Rigid(e.botaoBusca(&e.botoesBusca.proxima, "busca_proxima", temResultado)),
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(material.Editor(e.th, &e.campoBusca, "Buscar").Layout),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, material.Label(e.th, unit.Sp(13), contagem).Layout),
+					layout.Rigid(e.botaoBusca(&e.botoesBusca.anterior, "busca_anterior", temResultado)),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+					layout.Rigid(e.botaoBusca(&e.botoesBusca.proxima, "busca_proxima", temResultado)),
+				)
+			}),
 		)
 	})
 }
@@ -324,15 +340,18 @@ func (e *estado) enterNoCampo(shift bool) {
 	}
 }
 
-// aplicaFocoJanela decide quem recebe o teclado neste quadro. Com o campo aberto, o foco vai ao
-// campo só quando foi pedido; caso contrário a janela recupera o foco a cada quadro, como antes.
-func (e *estado) aplicaFocoJanela(src input.Source, campoAberto, pedeFoco bool) {
-	if !campoAberto {
-		src.Execute(key.FocusCmd{Tag: &e.raiz})
-		return
-	}
-	if pedeFoco {
+// aplicaFocoJanela decide quem recebe o teclado neste quadro. painelAberto é o painel de busca.
+// HOW: com o foco pedido (Cmd+F), o campo recebe o teclado. Fora isso, o campo só fica com o foco que
+// já tem (a pessoa clicou nele); em qualquer outro caso a janela recupera o foco, como antes.
+// WHY devolver à janela quando o campo não está focado: um clique na Página ou na barra tira o foco do
+// campo e não o dá a ninguém, e sem foco as teclas de Documento (setas, H, U, N) não chegariam.
+func (e *estado) aplicaFocoJanela(src input.Source, painelAberto, pedeFoco bool) {
+	switch {
+	case painelAberto && pedeFoco:
 		src.Execute(key.FocusCmd{Tag: &e.campoBusca})
+	case painelAberto && src.Focused(&e.campoBusca):
+	default:
+		src.Execute(key.FocusCmd{Tag: &e.raiz})
 	}
 }
 

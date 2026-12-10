@@ -46,14 +46,15 @@ func decideCopia(temSelecao bool, texto string, err error) (string, decisaoCopia
 
 // copiaSelecao começa o Cmd+C da Seleção. Roda no laço de teclas, com e.mu livre: a leitura do
 // texto passa pelo motor e espera a fila do render, então não pode ficar sob a trava.
-// WHY campo aberto sai antes: com a busca na tela, Cmd+C é do campo (o widget.Editor copia o
-// próprio texto). Esta função só cuida do Documento.
+// WHY campo focado sai antes: com o teclado no campo de busca, Cmd+C é do campo (o widget.Editor copia
+// o próprio texto). Só o foco conta: com o painel de busca aberto e o foco na Página, Cmd+C copia a
+// Seleção. Esta função só cuida do Documento.
 func (e *estado) copiaSelecao() {
 	e.mu.Lock()
-	campoAberto := e.buscaAberta
+	campoFocado := e.campoFocado
 	pagina, quads, gen := e.selPagina, e.selecao, e.geracao
 	e.mu.Unlock()
-	if campoAberto {
+	if campoFocado {
 		return
 	}
 	if len(quads) == 0 {

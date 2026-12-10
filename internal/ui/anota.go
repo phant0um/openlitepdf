@@ -2,10 +2,12 @@ package ui
 
 import (
 	"context"
+	"gioui.org/f32"
 	"log"
 	"strings"
 
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
 	"openlitepdf/internal/cli"
@@ -253,10 +255,19 @@ func localizaNaVista(m *viewer.Modelo, infos []engine.PageInfo, x, y, larguraDp 
 	return 0, domain.Point{}, false
 }
 
+// pontoNaArea leva um ponto da janela ao ponto da área da Página: desconta a faixa de cima
+// (pontoNaPagina) e o painel de busca da esquerda. HOW os dois descontos em px, antes da divisão
+// por ppd, porque o Gio entrega o ponteiro em px.
+func pontoNaArea(p f32.Point, alturaBarra, esquerda float32) f32.Point {
+	q := pontoNaPagina(p, alturaBarra)
+	q.X -= esquerda
+	return q
+}
+
 // tratarPonteiro transforma pressionar, arrastar e soltar em gestos de edição. Coordenadas do Gio
 // vêm em px; o desconto da faixa (pontoNaPagina) leva ao ponto da Página, e dividir por ppd leva a dp,
 // a unidade que o modelo usa.
-func (e *estado) tratarPonteiro(src input.Source, ppd float64, alturaBarra float32) {
+func (e *estado) tratarPonteiro(src input.Source, ppd float64, alturaBarra, esquerda float32) {
 	for {
 		// WHY Target da Página: a tag só existe abaixo da faixa (ver layout), então clique na faixa nunca chega aqui.
 		ev, ok := src.Event(pointer.Filter{Target: &e.pagina, Kinds: pointer.Press | pointer.Drag | pointer.Release})
@@ -267,11 +278,18 @@ func (e *estado) tratarPonteiro(src input.Source, ppd float64, alturaBarra float
 		if !ok {
 			continue
 		}
-		p := pontoNaPagina(pe.Position, alturaBarra)
+		p := pontoNaArea(pe.Position, alturaBarra, esquerda)
 		x := float64(p.X) / ppd
 		y := float64(p.Y) / ppd
 		switch pe.Kind {
 		case pointer.Press:
+			// WHY o foco volta à janela no clique da Página: com o painel de busca aberto, o campo
+			// guardava o foco depois do clique, e Backspace apagava o texto da busca em vez da
+			// Anotação escolhida. HOW só com x >= 0: clique no painel de busca (x negativo depois do
+			// desconto) é do painel e não pode tirar o foco do campo.
+			if p.X >= 0 {
+				src.Execute(key.FocusCmd{Tag: &e.raiz})
+			}
 			e.pressiona(x, y)
 		case pointer.Drag:
 			e.arrastaPonteiro(x, y)
@@ -285,9 +303,11 @@ func (e *estado) tratarPonteiro(src input.Source, ppd float64, alturaBarra float
 func (e *estado) pressiona(x, y float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// WHY x < 0: o painel de busca fica à esquerda da Página; clique nele dá x negativo depois do
+	// desconto (pontoNaArea) e não começa gesto de página.
 	// WHY a checagem de x: o painel fica à direita da área de páginas e recebe os mesmos
 	// eventos do ponteiro (a tag é a janela inteira). Clique no painel não começa gesto de página.
-	if x > e.larguraDp {
+	if x < 0 || x > e.larguraDp {
 		return
 	}
 	if e.anota == nil || e.modelo == nil || edicao.GestoDe(e.anota.ed.Ferramenta()) == edicao.GestoNenhum {
@@ -586,7 +606,11 @@ type marcasTela struct {
 
 // marcasLocked copia o que o desenho precisa. Chamada com e.mu travado.
 func (e *estado) marcasLocked() marcasTela {
-	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao, ocorrencias: e.busca.Todas(), atual: e.busca.Indice(), sel: e.anotSel}
+	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao, sel: e.anotSel}
+	// WHY só com realce: depois de Esc no campo a lista fica, mas a Página volta limpa (AC21.2).
+	if e.buscaRealce {
+		m.ocorrencias, m.atual = e.busca.Todas(), e.busca.Indice()
+	}
 	if e.anota != nil {
 		m.infos = e.anota.infos
 		// WHY filtrar Excluir: a exclusão pendente já saiu da tela (AC19.3); o desenho só pinta criações.

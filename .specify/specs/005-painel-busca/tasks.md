@@ -7,7 +7,7 @@ ID na mensagem.
   saneamento no adapter; fake preenche. AC20.1–AC20.4.
 - [x] T502 → T501. US22: `busca.MontaLista` pura, com grupos, marca da atual e teto.
   AC22.1, AC22.5, AC22.6.
-- [ ] T503 → T502. US21 e US22 na tela: painel à esquerda, campo e botões no topo, lista
+- [x] T503 → T502. US21 e US22 na tela: painel à esquerda, campo e botões no topo, lista
   clicável, rolagem até a linha atual, largura com dois painéis. AC21.1–AC21.7,
   AC22.2–AC22.4.
 - [ ] T504 → T503. US23: `ActToggleSearchPanel`, Cmd+Shift+F, item de menu. AC23.1–AC23.2.

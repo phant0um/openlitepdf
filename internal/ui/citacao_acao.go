@@ -9,14 +9,14 @@ import (
 )
 
 // copiaCitacaoSelecao começa Cmd+Shift+C sobre a Seleção (AC10.6). Roda no laço de teclas com e.mu
-// livre. WHY o campo aberto sai antes: com a busca na tela, a tecla é do campo, como no Cmd+C.
+// livre. WHY o campo focado sai antes: com o teclado no campo de busca, a tecla é do campo, como no Cmd+C.
 func (e *estado) copiaCitacaoSelecao() {
 	e.mu.Lock()
-	campoAberto := e.buscaAberta
+	campoFocado := e.campoFocado
 	pagina, quads, gen := e.selPagina, e.selecao, e.geracao
 	caminho := e.caminhoDoDocumentoLocked()
 	e.mu.Unlock()
-	if campoAberto || len(quads) == 0 || caminho == "" {
+	if campoFocado || len(quads) == 0 || caminho == "" {
 		return
 	}
 	go e.leCitacaoSelecao(caminho, pagina, quads, gen)
