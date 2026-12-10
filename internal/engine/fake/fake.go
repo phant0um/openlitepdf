@@ -136,13 +136,27 @@ func (f *Fake) Search(ctx context.Context, query string) ([]engine.SearchHit, er
 	var hits []engine.SearchHit
 	for i, p := range f.Pages {
 		var rects []domain.Rect
+		hit := engine.SearchHit{Page: i + 1}
 		for _, ln := range p.Lines {
-			if strings.Contains(strings.ToLower(ln.Text), strings.ToLower(query)) {
-				rects = append(rects, quadBounds(ln.Quad))
+			k := strings.Index(strings.ToLower(ln.Text), strings.ToLower(query))
+			if k < 0 {
+				continue
 			}
+			// WHY o trecho vem da primeira linha que casa: o fake junta as linhas da página numa
+			// ocorrência só, e a UI precisa de algum texto para desenhar a lista (AC20.4). O
+			// índice é em bytes, o que basta para os textos ASCII dos testes.
+			// WHY a checagem de tamanho: ToLower pode mudar o número de bytes de um texto não ASCII, e
+			// o índice do texto minúsculo cortaria o original no lugar errado ou fora dele.
+			if len(rects) == 0 && len(strings.ToLower(ln.Text)) == len(ln.Text) {
+				hit.Antes = ln.Text[:k]
+				hit.Termo = ln.Text[k : k+len(query)]
+				hit.Depois = ln.Text[k+len(query):]
+			}
+			rects = append(rects, quadBounds(ln.Quad))
 		}
 		if len(rects) > 0 {
-			hits = append(hits, engine.SearchHit{Page: i + 1, Rects: rects})
+			hit.Rects = rects
+			hits = append(hits, hit)
 		}
 	}
 	return hits, nil

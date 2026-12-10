@@ -3,7 +3,7 @@
 Legenda: `→` = depende de. Teste sempre antes da implementação. Um commit por task, com o
 ID na mensagem.
 
-- [ ] T501 → none. US20: `Antes`, `Termo` e `Depois` em `SearchHit`; `janelaTrecho` pura;
+- [x] T501 → none. US20: `Antes`, `Termo` e `Depois` em `SearchHit`; `janelaTrecho` pura;
   saneamento no adapter; fake preenche. AC20.1–AC20.4.
 - [ ] T502 → T501. US22: `busca.MontaLista` pura, com grupos, marca da atual e teto.
   AC22.1, AC22.5, AC22.6.

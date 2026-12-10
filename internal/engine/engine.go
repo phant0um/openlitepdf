@@ -71,6 +71,13 @@ type RenderOptions struct {
 type SearchHit struct {
 	Page  int
 	Rects []domain.Rect
+	// Antes, Termo e Depois são o texto em volta da ocorrência, para a lista do painel de busca
+	// (AC20.1). Termo tem a caixa do PDF, não a do termo buscado. Antes e Depois têm até
+	// domain.ContextoBusca caracteres e não atravessam para outra página. Os três já chegam
+	// saneados (domain.Sanitize, SingleLine): o texto vem de arquivo hostil.
+	Antes  string
+	Termo  string
+	Depois string
 }
 
 // AnnotFlags são os bits de /F de uma anotação (PDF 32000-1 §12.5.3, Table 165).

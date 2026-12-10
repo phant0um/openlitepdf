@@ -48,6 +48,10 @@ const (
 	// saída que um arquivo com muitas anotações consegue produzir.
 	MaxAnnotsListed = 10000
 
+	// Caracteres de contexto de cada lado de uma ocorrência da busca (AC20.1). 40 cabe numa
+	// linha do painel de busca junto com o termo; mais que isso seria cortado no desenho.
+	ContextoBusca = 40
+
 	// Decimal (10^6) porque megapixel é a unidade que o usuário lê em medidores de câmera.
 	// Pixels, não bytes: o custo de renderizar cresce com a área.
 	MaxRenderPixels int64 = 64_000_000

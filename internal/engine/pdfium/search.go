@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/klippa-app/go-pdfium/references"
@@ -102,6 +103,12 @@ func (e *Engine) searchPage(page int, query string, room int) (hits []engine.Sea
 		}
 	}()
 
+	// WHY contar uma vez por página: o total limita a janela do trecho de cada ocorrência, e é o
+	// mesmo para todas as ocorrências da página.
+	cc, err := e.inst.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: tp.TextPage})
+	if err != nil {
+		return nil, false, fmt.Errorf("caracteres da página %d: %w", page, err)
+	}
 	for {
 		next, err := e.inst.FPDFText_FindNext(&requests.FPDFText_FindNext{Search: fs.Search})
 		if err != nil {
@@ -114,7 +121,7 @@ func (e *Engine) searchPage(page int, query string, room int) (hits []engine.Sea
 		if len(hits) == room {
 			return hits, true, nil
 		}
-		hit, err := e.readHit(tp.TextPage, fs.Search, page)
+		hit, err := e.readHit(tp.TextPage, fs.Search, page, cc.Count)
 		if err != nil {
 			return nil, false, err
 		}
@@ -124,7 +131,7 @@ func (e *Engine) searchPage(page int, query string, room int) (hits []engine.Sea
 
 // readHit monta uma ocorrência: página e um rect por trecho da linha. Um termo que quebra
 // linha gera mais de um rect, porque o PDFium separa a ocorrência em retângulos por linha.
-func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, sch references.FPDF_SCHHANDLE, page int) (engine.SearchHit, error) {
+func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, sch references.FPDF_SCHHANDLE, page, total int) (engine.SearchHit, error) {
 	idx, err := e.inst.FPDFText_GetSchResultIndex(&requests.FPDFText_GetSchResultIndex{Search: sch})
 	if err != nil {
 		return engine.SearchHit{}, fmt.Errorf("índice da ocorrência na página %d: %w", page, err)
@@ -151,5 +158,83 @@ func (e *Engine) readHit(tp references.FPDF_TEXTPAGE, sch references.FPDF_SCHHAN
 		// Coordenadas PDF (origem embaixo), como nas outras leituras do adapter.
 		hit.Rects = append(hit.Rects, domain.Rect{X0: r.Left, Y0: r.Bottom, X1: r.Right, Y1: r.Top})
 	}
+	if j, ok := janelaTrecho(idx.Index, cnt.Count, total, domain.ContextoBusca); ok {
+		if hit.Antes, err = e.textoTrecho(tp, j.antesIni, j.antesN, true); err != nil {
+			return engine.SearchHit{}, fmt.Errorf("texto antes da ocorrência na página %d: %w", page, err)
+		}
+		if hit.Termo, err = e.textoTrecho(tp, idx.Index, cnt.Count, false); err != nil {
+			return engine.SearchHit{}, fmt.Errorf("texto da ocorrência na página %d: %w", page, err)
+		}
+		if hit.Depois, err = e.textoTrecho(tp, j.depoisIni, j.depoisN, true); err != nil {
+			return engine.SearchHit{}, fmt.Errorf("texto depois da ocorrência na página %d: %w", page, err)
+		}
+	}
 	return hit, nil
+}
+
+// janela guarda os índices do texto antes e depois de uma ocorrência.
+type janela struct {
+	antesIni, antesN, depoisIni, depoisN int
+}
+
+// janelaTrecho calcula onde ler o texto em volta de uma ocorrência que começa em inicio e tem
+// tamanho caracteres, numa página de total caracteres. Cada lado tem até contexto caracteres.
+// HOW: o lado de antes começa em inicio-contexto, preso em 0; o de depois termina em
+// fim+contexto, preso em total. Assim o trecho nunca atravessa para outra página (AC20.1).
+// WHY ok falso para índice estranho: o índice vem do PDFium lendo arquivo hostil. Uma janela
+// fora de [0, total] pediria texto fora da página; sem janela, a ocorrência fica sem trecho,
+// mas continua com página e retângulos (o salto funciona).
+func janelaTrecho(inicio, tamanho, total, contexto int) (janela, bool) {
+	if inicio < 0 || tamanho <= 0 || total <= 0 || contexto < 0 || inicio > total-tamanho {
+		return janela{}, false
+	}
+	fim := inicio + tamanho
+	ai := max(0, inicio-contexto)
+	df := min(total, fim+contexto)
+	return janela{antesIni: ai, antesN: inicio - ai, depoisIni: fim, depoisN: df - fim}, true
+}
+
+// textoTrecho lê n caracteres a partir de ini e saneia o texto. n zero devolve vazio sem chamar
+// o motor. WHY Sanitize aqui, no adapter: o texto do PDF pode trazer controle bidi (U+202E) ou
+// quebra de linha; saneado na origem, nenhuma tela recebe o texto cru (AC20.2).
+// bordas diz se o espaço das pontas conta: vale para Antes e Depois, não para o Termo.
+func (e *Engine) textoTrecho(tp references.FPDF_TEXTPAGE, ini, n int, bordas bool) (string, error) {
+	if n <= 0 {
+		return "", nil
+	}
+	r, err := e.inst.FPDFText_GetText(&requests.FPDFText_GetText{TextPage: tp, StartIndex: ini, Count: n})
+	if err != nil {
+		return "", err
+	}
+	if bordas {
+		return saneiaComBordas(r.Text), nil
+	}
+	return domain.Sanitize(r.Text, domain.SingleLine), nil
+}
+
+// saneiaComBordas saneia o texto e devolve um espaço em cada ponta que tinha espaço ou quebra.
+// WHY: Sanitize em SingleLine apara as pontas, e a lista junta Antes + Termo + Depois. Sem o
+// espaço, "termo-conhecido" e "na pagina" virariam "termo-conhecidona pagina". Só um espaço volta,
+// nunca o caractere original: uma quebra ou um tab da ponta também viram espaço, como no meio.
+func saneiaComBordas(raw string) string {
+	meio := domain.Sanitize(raw, domain.SingleLine)
+	rs := []rune(raw)
+	if len(rs) == 0 {
+		return meio
+	}
+	ini, fim := unicode.IsSpace(rs[0]), unicode.IsSpace(rs[len(rs)-1])
+	if meio == "" {
+		// Só espaço ou controle: no máximo um espaço, que ainda separa o termo do vizinho.
+		if ini || fim {
+			return " "
+		}
+		return ""
+	}
+	if ini {
+		meio = " " + meio
+	}
+	if fim {
+		meio += " "
+	}
+	return meio
 }
