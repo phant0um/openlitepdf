@@ -413,6 +413,16 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		}
 		// WHY depois da imagem: seleção e marcas ficam por cima do render, sem entrar no cache.
 		for _, f := range edicao.FormasDaPagina(marcas.infos, n, marcas.pendentes, marcas.selPagina, marcas.selecao, m.Zoom()) {
+			// WHY realce à parte: ele multiplica o pixel da página (texto continua preto); as outras
+			// formas (seleção, sublinhado) são camadas por cima e não mudam.
+			if f.Estilo == edicao.EstiloRealce {
+				var pix *image.RGBA
+				if ok {
+					pix = img
+				}
+				pintaRealce(gtx, pix, wPx, f)
+				continue
+			}
 			preencheForma(gtx, f)
 		}
 		// WHY depois da seleção: o realce da busca fica por cima do texto, mas a seleção que o usuário
