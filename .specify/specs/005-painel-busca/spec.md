@@ -1,7 +1,7 @@
 ---
 id: 005
 feature: painel-busca
-status: draft
+status: approved
 created: 2026-12-10
 updated: 2026-12-10
 ---
@@ -132,3 +132,6 @@ pular.
 ## Decisões
 
 - Rascunho do Nexus, 2026-12-10, a pedido de Michel, depois do teste manual da spec 004.
+- Spec aprovada por Michel em 2026-12-10, com as suposições do rascunho: painel começa
+  escondido, Cmd+Shift+F alterna, trecho de 40 caracteres, Esc só tira o foco, ordem US20,
+  US22, US21, US23.
