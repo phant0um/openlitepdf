@@ -74,10 +74,10 @@ func Excluir(in io.Reader, out io.ReadWriteSeeker, req Request) (Outcome, error)
 		return Outcome{}, err
 	}
 
-	// WHY pdfcpu.RemoveAnnotations e não api.RemoveAnnotationsAsIncrement: a remoção do pdfcpu só
-	// atua sobre números que estão em /Annots, e o Popup não está lá. Ele o ignora sem erro (o
-	// preflight pula o que não acha), então o Popup sairia de fora e ficaria no arquivo. Por isso a
-	// anotação sai pela API e o Popup sai por DeleteObject do contexto.
+	// WHY pdfcpu.RemoveAnnotations e não api.RemoveAnnotationsAsIncrement: a remoção recebe a lista de
+	// números (alvos) e tira de /Annots as entradas que casam com ela. Só entra na lista o Popup que está
+	// em /Annots (achaAnotacao confere). Um Popup fora de /Annots nunca é passado: o pdfcpu não o acha
+	// pelo array e cairia no fallback por /NM, que pode remover outra anotação (T407-3).
 	// WHY contar antes e depois: o PDFium conta o Popup como anotação, e o pai precisa saber quantas
 	// entradas saíram de /Annots (1 ou 2) para o delta da conferência. Contar o array é a verdade.
 	antes, err := contaAnnots(ctx, rc, req.Page)
@@ -166,7 +166,13 @@ func achaAnotacao(ctx context.Context, rc *model.Context, page int, want domain.
 			// do pdfcpu aceite. Excluir por outro caminho seria inventar uma remoção nova.
 			return alvoExclusao{}, fmt.Errorf("página %d: anotação sem objeto próprio, não dá para excluir", page)
 		}
-		achados = append(achados, alvoExclusao{anotacao: ir.ObjectNumber.Value(), popup: popupDaAnotacao(rc, ad, ir)})
+		// WHY o Popup só entra se estiver em /Annots: o pdfcpu acha o que remover pelo array, e um Popup
+		// fora dele cai no fallback por /NM, que pode acertar outra anotação (T407-3).
+		pop := popupDaAnotacao(rc, ad, ir)
+		if pop != nil && !emAnnots(arr, pop.ObjectNumber.Value()) {
+			pop = nil
+		}
+		achados = append(achados, alvoExclusao{anotacao: ir.ObjectNumber.Value(), popup: pop})
 	}
 
 	switch len(achados) {
@@ -236,7 +242,7 @@ func decodificaTexto(s string) string {
 }
 
 // popupDaAnotacao devolve a referência do Popup filho da anotação, ou nil quando não há um. O Popup só
-// entra na remoção se o /Parent dele aponta para a própria anotação: um Popup de outra anotação, que
+// entra na remoção se for /Subtype /Popup e o /Parent dele aponta para a própria anotação: um Popup de outra anotação, que
 // um arquivo hostil tenha apontado para cá, não pode ser apagado junto.
 func popupDaAnotacao(rc *model.Context, ad types.Dict, anotacao types.IndirectRef) *types.IndirectRef {
 	pr := ad.IndirectRefEntry("Popup")
@@ -245,6 +251,12 @@ func popupDaAnotacao(rc *model.Context, ad types.Dict, anotacao types.IndirectRe
 	}
 	pd, err := rc.DereferenceDict(*pr)
 	if err != nil {
+		return nil
+	}
+	// WHY /Subtype /Popup também: um /Popup que aponta para um realce (com /Parent de volta para a
+	// anotação) passaria só pelo /Parent, e a exclusão levaria o realce junto. O subtipo diz o que o
+	// objeto é; o /Parent só diz de quem ele é filho.
+	if sub := pd.NameEntry("Subtype"); sub == nil || *sub != "Popup" {
 		return nil
 	}
 	parent := pd.IndirectRefEntry("Parent")
@@ -269,4 +281,16 @@ func contaAnnots(ctx context.Context, rc *model.Context, page int) (int, error) 
 		return 0, fmt.Errorf("página %d Annots: %w", page, err)
 	}
 	return len(arr), nil
+}
+
+// emAnnots diz se o número de objeto nr é uma das referências do array /Annots da página.
+// WHY conferir o array e não só o /Popup: o /Popup de uma anotação pode apontar para qualquer objeto;
+// só o que está em /Annots é entrada da página que a remoção do pdfcpu enxerga.
+func emAnnots(arr []types.Object, nr int) bool {
+	for _, item := range arr {
+		if ir, ok := item.(types.IndirectRef); ok && ir.ObjectNumber.Value() == nr {
+			return true
+		}
+	}
+	return false
 }

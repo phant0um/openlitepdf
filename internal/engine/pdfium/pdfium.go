@@ -256,19 +256,14 @@ func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOpti
 		return nil, err
 	}
 	instAntes := e.instCtx
-	img, rerr := e.renderPagina(ctx, page, opt)
+	img, err := comRestauro(restaura, func() (*image.RGBA, error) { return e.renderPagina(ctx, page, opt) })
+	if err != nil {
+		return nil, err
+	}
 	// WHY comparar a instância: se o prazo estourou no meio do render, o wazero derrubou a instância
 	// e renderPagina subiu outra a partir dos bytes originais. Essa nova veio COM a marca, então a
 	// imagem sairia errada sem aviso. Recusar é o único jeito honesto.
-	reiniciou := e.instCtx != instAntes
-	rst := restaura()
-	if rerr != nil {
-		return nil, errors.Join(rerr, rst)
-	}
-	if rst != nil {
-		return nil, rst
-	}
-	if reiniciou {
+	if e.instCtx != instAntes {
 		return nil, fmt.Errorf("renderizar página %d escondida: motor reiniciado no meio do render, a marca poderia voltar", page)
 	}
 	return img, nil
@@ -738,3 +733,17 @@ func newPool(ctx context.Context, cacheDir string) (gopdfium.Pool, error) {
 }
 
 var _ engine.Engine = (*Engine)(nil)
+
+// comRestauro roda o render e devolve as bandeiras de oculto ao estado de antes, aconteça o que
+// acontecer. WHY defer (achado T407-6): sem ele, um panic no render pulava a restauração e a marca
+// ficava escondida na instância; a impressão usa o mesmo motor e a marca sumiria do papel. O defer
+// roda também durante o panic, que depois segue subindo normalmente. O erro do render e o da
+// restauração saem juntos (errors.Join) para nenhum dos dois se perder.
+func comRestauro(restaura func() error, render func() (*image.RGBA, error)) (img *image.RGBA, err error) {
+	defer func() {
+		if rst := restaura(); rst != nil {
+			img, err = nil, errors.Join(err, rst)
+		}
+	}()
+	return render()
+}

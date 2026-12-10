@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 
+	"openlitepdf/internal/domain"
+	"openlitepdf/internal/engine"
 	"openlitepdf/internal/worker"
 )
 
@@ -101,4 +103,115 @@ func leContagem(lista AnnotLister, pagina int) (contagem, error) {
 		return contagem{}, fmt.Errorf("ler anotações da página %d: %w", pagina, err)
 	}
 	return contagem{paginas: n, anotacoes: len(anots)}, nil
+}
+
+// verificaChavesExclusao confere QUAL anotação saiu, não só quantas. Achado T407-1: com a contagem
+// sozinha, um temporário que tira a nota errada e declara Removidas=1 passa, porque 2 -> 1 bate.
+// Esta checagem roda só na exclusão e compara as chaves canônicas das anotações da página no original
+// e no temporário (domain.Canonical de KeyFields, o mesmo que o ADR 0005 fixa).
+//
+// WHY a chave do pedido vem de worker.DedupFields e não do que o worker declarou: o worker é o
+// processo que a conferência fiscaliza, então quem diz qual anotação é a pedida é o pedido + a MediaBox
+// lida pelo PDFium, nunca o relato do worker.
+func verificaChavesExclusao(ctx context.Context, insp Inspector, orig io.ReadSeeker, tmpPath string, req worker.Request) error {
+	if _, err := orig.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("voltar original para verificação de chaves: %w", err)
+	}
+	listaOrig, fechaOrig, err := insp(ctx, orig)
+	if err != nil {
+		return fmt.Errorf("%w: abrir original: %w", ErrVerificacaoTemporario, err)
+	}
+	antes, pi, err := leAnotacoes(listaOrig, req.Page)
+	if cerr := fechaOrig(); cerr != nil && err == nil {
+		err = fmt.Errorf("fechar original da verificação: %w", cerr)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: original: %w", ErrVerificacaoTemporario, err)
+	}
+	alvo, err := worker.DedupFields(req, pi.MediaBox)
+	if err != nil {
+		return fmt.Errorf("%w: chave do pedido: %w", ErrVerificacaoTemporario, err)
+	}
+
+	f, err := os.Open(tmpPath)
+	if err != nil {
+		return fmt.Errorf("abrir temporário para verificação de chaves: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	listaTmp, fechaTmp, err := insp(ctx, f)
+	if err != nil {
+		return fmt.Errorf("%w: abrir temporário: %w", ErrVerificacaoTemporario, err)
+	}
+	depois, _, err := leAnotacoes(listaTmp, req.Page)
+	if cerr := fechaTmp(); cerr != nil && err == nil {
+		err = fmt.Errorf("fechar temporário da verificação: %w", cerr)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: temporário: %w", ErrVerificacaoTemporario, err)
+	}
+	return confereChavesExclusao(antes, depois, alvo)
+}
+
+// leAnotacoes lê as anotações da página e a MediaBox. Erro (inclusive lista truncada) reprova: sem a
+// lista inteira não há prova de qual anotação saiu.
+func leAnotacoes(lista AnnotLister, page int) ([]engine.AnnotInfo, engine.PageInfo, error) {
+	pi, err := lista.PageInfo(page)
+	if err != nil {
+		return nil, engine.PageInfo{}, fmt.Errorf("página %d: %w", page, err)
+	}
+	anots, err := lista.Annotations(page)
+	if err != nil {
+		return nil, engine.PageInfo{}, fmt.Errorf("ler anotações da página %d: %w", page, err)
+	}
+	return anots, pi, nil
+}
+
+// confereChavesExclusao decide, pelas chaves, se a diferença entre antes e depois é só a exclusão
+// pedida. Regras:
+//   - nenhuma chave nova no temporário (multiconjunto: o que sobra em depois é erro);
+//   - do original sai exatamente uma anotação com a chave do pedido (SameFields);
+//   - pode sair, no máximo, uma anotação de subtipo Popup (o filho que o pai leva junto);
+//   - qualquer outra saída é erro.
+//
+// WHY multiconjunto e não conjunto: duas notas idênticas na página são duas entradas. Com conjunto, a
+// perda de uma das duas ficaria escondida pela outra.
+//
+// WHY o Popup não é casado com o pai: o engine não expõe /Parent. A regra fica no subtipo, e o que
+// sai de fora do subtipo Popup já é reprovado.
+func confereChavesExclusao(antes, depois []engine.AnnotInfo, alvo domain.KeyFields) error {
+	naTmp := map[string]int{}
+	for _, a := range depois {
+		naTmp[domain.Canonical(a.KeyFields())]++
+	}
+	var saiu []engine.AnnotInfo
+	for _, a := range antes {
+		c := domain.Canonical(a.KeyFields())
+		if naTmp[c] > 0 {
+			naTmp[c]--
+			continue
+		}
+		saiu = append(saiu, a)
+	}
+	for c, n := range naTmp {
+		if n > 0 {
+			return fmt.Errorf("%w: anotação nova no temporário (%s)", ErrVerificacaoTemporario, c)
+		}
+	}
+
+	pedida, popups := 0, 0
+	for _, a := range saiu {
+		switch {
+		case a.Subtype == "Popup":
+			popups++
+		case domain.SameFields(a.KeyFields(), alvo):
+			pedida++
+		default:
+			return fmt.Errorf("%w: a exclusão tirou anotação que não é a pedida (%s)", ErrVerificacaoTemporario, a.Subtype)
+		}
+	}
+	if pedida != 1 || popups > 1 {
+		return fmt.Errorf("%w: exclusão tirou %d da chave pedida e %d Popup (esperado 1 e no máximo 1)",
+			ErrVerificacaoTemporario, pedida, popups)
+	}
+	return nil
 }

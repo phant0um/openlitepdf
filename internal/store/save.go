@@ -256,6 +256,13 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 		if err = verificaTemporario(ctx, s.Verify, orig, tmpPath, req, delta); err != nil {
 			return Result{}, err
 		}
+		// WHY a chave só na exclusão: a contagem acima não diz qual anotação saiu. Gravação nova já
+		// é provada pela contagem +1 e pela duplicata, então o custo extra fica só onde a troca passa.
+		if req.Excluir {
+			if err = verificaChavesExclusao(ctx, s.Verify, orig, tmpPath, req); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	if err = os.Rename(tmpPath, canon); err != nil {
 		return Result{}, fmt.Errorf("publicar gravação: %w", err)

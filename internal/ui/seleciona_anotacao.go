@@ -78,6 +78,13 @@ func acertoGravado(anots []engine.AnnotInfo, pagina int, p domain.Point) *selAno
 		if a.Page != pagina {
 			continue
 		}
+		// WHY pular a oculta por bandeira (Hidden, Invisible, NoView): ela não aparece na tela, então o clique
+		// não pode selecioná-la. Usa só as bandeiras e não Visible(): Visible() também exige CA e área, e
+		// fixtures de teste sem esses campos ficariam invisíveis (ver relatório T407-4).
+		// Sem isto, uma marca Hidden por cima de uma visível ganhava a seleção (T407-4).
+		if a.Flags&(engine.FlagHidden|engine.FlagInvisible|engine.FlagNoView) != 0 {
+			continue
+		}
 		tipo, ok := tipoDaSubtipo(a.Subtype)
 		if !ok {
 			continue
