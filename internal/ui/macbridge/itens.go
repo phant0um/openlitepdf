@@ -182,6 +182,8 @@ func MenusDoApp(bs []domain.Binding) []Menu {
 			itemAcao("menu_editar_copiar", domain.ActCopy, bs),
 			// Ao lado do Copiar (AC10.6): a citação é uma cópia com outro formato, e o menu a mostra junto.
 			itemAcao("menu_editar_copiar_citacao", domain.ActCopyCitation, bs),
+			// Depois do copiar (AC19.3): a exclusão é da Anotação escolhida, e o atalho é Delete, sem keyEquivalent.
+			itemAcao("menu_editar_excluir_anotacao", domain.ActDeleteAnnot, bs),
 		}},
 		{Titulo: "menu_visualizar", Itens: []Item{
 			itemAcao("menu_visualizar_zoom_mais", domain.ActZoomIn, bs),

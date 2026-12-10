@@ -59,6 +59,10 @@ type RenderOptions struct {
 	// Print liga o modo de impressão do PDFium (FPDF_PRINTING), conforme ADR 0008. Esse ADR
 	// ainda está "Proposto"; a regra de quais anotações saem na impressão cabe ao motor.
 	Print bool
+	// Esconder lista anotações (chave canônica do app) que o render deixa de pintar, sem tocar no
+	// documento. Vazia = render normal. WHY campo e não método novo: a UI já chama RenderPage, e a
+	// lista vazia mantém o comportamento de hoje sem mudar a assinatura da interface.
+	Esconder []domain.KeyFields
 }
 
 // SearchHit é uma OCORRÊNCIA do termo, não uma página: a mesma página pode ter várias. Rects

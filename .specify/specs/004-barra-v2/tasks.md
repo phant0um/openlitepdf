@@ -11,7 +11,7 @@ ID na mensagem.
   mantida. AC16.1–AC16.4.
 - [x] T404 → T403. US18: painel recolhível, botão, menu e Cmd+Option+A. AC18.1–AC18.4.
 - [x] T405 → T403. US17: quatro cores, amostras na barra, `/C` no worker. AC17.1–AC17.5.
-- [ ] T406 → T405. US19: botão Selecionar, seleção de Anotação, Delete, desfazer, remoção
+- [x] T406 → T405. US19: botão Selecionar, seleção de Anotação, Delete, desfazer, remoção
   no worker com o Popup filho. AC19.1–AC19.7.
 - [ ] T407 → T406. Revisão de segurança (shield) do diff da 004 e verify-report com o
   checklist manual.

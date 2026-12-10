@@ -93,6 +93,10 @@ type estado struct {
 	// Ficam até o próximo gesto ou a abertura de outro PDF; o desenho os pinta sobre a página.
 	selPagina int
 	selecao   []domain.Quad
+	// anotSel é a Anotação escolhida com a ferramenta Selecionar (AC19.2). Sob e.mu; nil sem seleção.
+	anotSel *selAnota
+	// selVista é a mesma seleção, lida pelo laço de quadros (painel) sem e.mu. Escrita junto com anotSel.
+	selVista atomic.Pointer[selAnota]
 	// copiaPendente é o texto que um Cmd+C já leu do motor e espera o próximo quadro para ir ao
 	// clipboard (ver leCopia). Sob e.mu; o layout o zera ao emitir o comando.
 	copiaPendente string
@@ -135,6 +139,7 @@ type estado struct {
 	// Escritos por sincronizaAcoesLocked, sob e.mu, sempre que a Seleção ou a pilha mudam. Lidos
 	// pelo AppKit fora de e.mu, pelo mesmo motivo de temDocumento.
 	temSelecao   atomic.Bool
+	temAnotSel   atomic.Bool
 	podeDesfazer atomic.Bool
 	podeRefazer  atomic.Bool
 	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
@@ -367,6 +372,9 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 	for _, n := range visiveis {
 		vivas[render.Chave{Page: n, ScaleMilli: int(m.EscalaRender(n, ppd) * 1000)}] = true
 	}
+	// WHY antes de Imagem: se a lista de exclusões mudou, o cache velho ainda tem a marca pintada, e
+	// Esconde o limpa para a Imagem abaixo já pedir o render novo neste quadro.
+	e.rend.Esconde(marcas.esconder)
 	// Cancela renders de páginas que saíram da tela, para o motor não gastar tempo com elas.
 	e.rend.Mantem(vivas)
 
@@ -429,6 +437,13 @@ func (e *estado) desenhaPaginas(gtx layout.Context, m *viewer.Modelo, ppd float6
 		// acabou de fazer continua visível dentro dele.
 		for _, f := range formasBuscaDaPagina(marcas, n, m.Zoom()) {
 			preencheForma(gtx, f)
+		}
+		// WHY contorno por cima de tudo: a Anotação escolhida tem de se achar na página mesmo sob o
+		// realce dela (AC19.2). Só a página da seleção desenha.
+		if marcas.sel != nil && marcas.sel.pagina == n && n <= len(marcas.infos) {
+			for _, q := range marcas.sel.quads {
+				preencheContorno(gtx, edicao.RetanguloTela(marcas.infos[n-1], q, m.Zoom()))
+			}
 		}
 		pagina.Pop()
 		off.Pop()
@@ -540,6 +555,16 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		e.navegaBusca(act == domain.ActNextMatch)
 		return
 	}
+	// WHY antes da busca: Escape é "Selecionar" (AC19.1), e a seleção de Anotação sai com ele mesmo
+	// quando a busca está aberta.
+	if act == domain.ActCancelSelection {
+		e.limpaSelecaoAnotacao()
+	}
+	// WHY antes da edição: Delete é da Anotação escolhida, e o editor recusa a exclusão enquanto grava.
+	if act == domain.ActDeleteAnnot {
+		e.excluiAnotacaoSelecionada()
+		return
+	}
 	if act == domain.ActCancelSelection && e.fechaBuscaSeAberta() {
 		return
 	}
@@ -591,6 +616,11 @@ func (e *estado) aplicaAcao(act domain.Action) {
 		e.modelo.Aplica(act)
 	}
 	e.mu.Unlock()
+	// WHY relê o painel após Desfaz e Refaz: uma exclusão desfeita (AC19.4) volta à lista, e uma refeita
+	// sai dela. Fora da trava, porque atualizaPainel a pega por conta própria.
+	if act == domain.ActUndo || act == domain.ActRedo {
+		go e.atualizaPainel()
+	}
 	e.w.Invalidate()
 }
 
@@ -620,6 +650,7 @@ func (e *estado) estadoAcoesAtomico() estadoAcoes {
 	return estadoAcoes{
 		temDocumento: e.temDocumento.Load(),
 		temSelecao:   e.temSelecao.Load(),
+		temAnotSel:   e.temAnotSel.Load(),
 		podeDesfazer: e.podeDesfazer.Load(),
 		podeRefazer:  e.podeRefazer.Load(),
 	}
@@ -633,6 +664,7 @@ func (e *estado) estadoAcoesAtomico() estadoAcoes {
 // trava do trava_test.go não se aplica a leituras em memória.
 func (e *estado) sincronizaAcoesLocked() {
 	e.temSelecao.Store(len(e.selecao) > 0)
+	e.temAnotSel.Store(e.anotSel != nil)
 	if e.anota == nil {
 		e.podeDesfazer.Store(false)
 		e.podeRefazer.Store(false)

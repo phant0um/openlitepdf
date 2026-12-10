@@ -107,6 +107,8 @@ var UITexts = []UIText{
 	{"menu_editar_refazer", Label, "Refazer"},
 	{"menu_editar_copiar", Label, "Copiar"},
 	{"menu_editar_copiar_citacao", Label, "Copiar como citação"},
+	{"menu_editar_excluir_anotacao", Label, "Excluir Anotação"},
+	{"barra_selecionar", Label, "Selecionar"},
 	{"menu_visualizar", Label, "Visualizar"},
 	{"menu_visualizar_zoom_mais", Label, "Zoom mais"},
 	{"menu_visualizar_zoom_menos", Label, "Zoom menos"},

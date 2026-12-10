@@ -48,6 +48,9 @@ func ToolbarItems() []ToolbarItem {
 		{GrupoZoom, ActZoomOut, "barra_zoom_menos"},
 		{GrupoZoom, ActZoomIn, "barra_zoom_mais"},
 
+		// Selecionar vem primeiro no grupo (AC19.1): é a ferramenta de escolher, antes de marcar. Mesma
+		// ação do Escape, então o botão e a tecla não divergem.
+		{GrupoAnotacao, ActCancelSelection, "barra_selecionar"},
 		{GrupoAnotacao, ActHighlight, "barra_destacar"},
 		{GrupoAnotacao, ActUnderline, "barra_sublinhar"},
 		{GrupoAnotacao, ActNote, "barra_nota"},

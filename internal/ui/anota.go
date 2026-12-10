@@ -577,14 +577,26 @@ type marcasTela struct {
 	// ocorrencias e atual são a busca corrente: a lista inteira e a posição da atual (base 0).
 	ocorrencias []busca.Ocorrencia
 	atual       int
+	// sel é a Anotação escolhida (contorno na página); nil sem seleção.
+	sel *selAnota
+	// esconder são as chaves das Anotações gravadas com exclusão pendente. O motor as pinta na imagem
+	// da página; o render recebe a lista para escondê-las antes do save (AC19.3).
+	esconder []domain.KeyFields
 }
 
 // marcasLocked copia o que o desenho precisa. Chamada com e.mu travado.
 func (e *estado) marcasLocked() marcasTela {
-	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao, ocorrencias: e.busca.Todas(), atual: e.busca.Indice()}
+	m := marcasTela{selPagina: e.selPagina, selecao: e.selecao, ocorrencias: e.busca.Todas(), atual: e.busca.Indice(), sel: e.anotSel}
 	if e.anota != nil {
 		m.infos = e.anota.infos
-		m.pendentes = e.anota.ed.Pendentes()
+		// WHY filtrar Excluir: a exclusão pendente já saiu da tela (AC19.3); o desenho só pinta criações.
+		for _, a := range e.anota.ed.Pendentes() {
+			if !a.Excluir {
+				m.pendentes = append(m.pendentes, a)
+				continue
+			}
+			m.esconder = append(m.esconder, domain.AnnotKeyFields(a.Page, a.Type, a.Quads, a.Text))
+		}
 	}
 	return m
 }

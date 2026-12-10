@@ -9,8 +9,11 @@ package render
 import (
 	"context"
 	"image"
+	"sort"
+	"strings"
 	"sync"
 
+	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
 	"openlitepdf/internal/pagecache"
 )
@@ -51,9 +54,15 @@ type Renderer struct {
 	// falhou marca as páginas cujo render deu erro real neste documento. WHY marca: sem ela, Imagem
 	// pediria a mesma página a cada quadro e a janela nunca saberia que o render não vai chegar.
 	falhou map[Chave]bool
-	acorda chan struct{} // sinal de um item: buffer 1, para o envio nunca bloquear a janela
-	fecha  chan struct{}
-	pronto chan struct{} // fechado quando o dono sai do laço
+	// esconder são as Anotações gravadas que o render não pinta (exclusão pendente, AC19.3), e
+	// assinatura é a forma canônica delas, para Esconde saber se a lista mudou sem comparar campo a campo.
+	// versao sobe a cada mudança: um render que começou com a lista velha não grava a imagem no cache.
+	esconder   []domain.KeyFields
+	assinatura string
+	versao     uint64
+	acorda     chan struct{} // sinal de um item: buffer 1, para o envio nunca bloquear a janela
+	fecha      chan struct{}
+	pronto     chan struct{} // fechado quando o dono sai do laço
 
 	eng engine.Engine
 }
@@ -170,7 +179,18 @@ func (r *Renderer) novoRender(chave Chave, pagina int, escala float64, vizinha b
 	ctx, cancela := context.WithCancel(context.Background())
 	t := &trabalho{ctx: ctx, cancela: cancela, chave: &chave, vizinha: vizinha}
 	t.executa = func(ctx context.Context, eng engine.Engine) {
-		img, err := eng.RenderPage(ctx, pagina, engine.RenderOptions{Scale: escala, Annotations: true})
+		r.mu.Lock()
+		esconder, versao := r.esconder, r.versao
+		r.mu.Unlock()
+		img, err := eng.RenderPage(ctx, pagina, engine.RenderOptions{Scale: escala, Annotations: true, Esconder: esconder})
+		r.mu.Lock()
+		velha := r.versao != versao
+		r.mu.Unlock()
+		if velha {
+			// WHY descartar sem marcar falha: a lista de exclusões mudou durante o render, então esta imagem
+			// mostra (ou esconde) a marca errada. Fora do cache, a página é pedida de novo no próximo quadro.
+			return
+		}
 		if err != nil {
 			// WHY só marca com contexto vivo: página que sai da tela cancela o próprio render, e marcá-la
 			// como falha a deixaria sem imagem até trocar o documento. Vale para vizinha cancelada pela
@@ -353,5 +373,31 @@ func (r *Renderer) descarta() {
 	r.falhou = map[Chave]bool{}
 	r.fila = nil
 	r.vizinhas = nil
+	r.cache.Clear()
+}
+
+// Esconde troca a lista de Anotações gravadas que o render não pinta (exclusão pendente, AC19.3).
+// Chamada a cada quadro pela janela; só age quando a lista muda.
+//
+// HOW: compara a forma canônica das chaves com a última vista. Mudou: guarda a lista, sobe a versão
+// e limpa o cache. WHY limpar o cache inteiro: a imagem guardada tem a marca pintada (ou escondida)
+// conforme a lista antiga, e qualquer página pode ter uma exclusão. Excluir é ação rara, e só as
+// páginas visíveis voltam a ser renderizadas na hora.
+func (r *Renderer) Esconde(chaves []domain.KeyFields) {
+	partes := make([]string, len(chaves))
+	for i, k := range chaves {
+		partes[i] = domain.Canonical(k)
+	}
+	sort.Strings(partes)
+	assinatura := strings.Join(partes, "\n")
+	r.mu.Lock()
+	if assinatura == r.assinatura {
+		r.mu.Unlock()
+		return
+	}
+	r.esconder = append([]domain.KeyFields(nil), chaves...)
+	r.assinatura = assinatura
+	r.versao++
+	r.mu.Unlock()
 	r.cache.Clear()
 }

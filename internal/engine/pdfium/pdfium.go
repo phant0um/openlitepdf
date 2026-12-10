@@ -238,6 +238,45 @@ func rodaComPrazo(d time.Duration, cancelInst context.CancelFunc, fn func() erro
 // página, escala, teto de pixels, e só então o motor. WHY nessa ordem: tudo que recusa
 // com erro barato roda antes do WASM, e o teto roda antes da alocação do bitmap.
 func (e *Engine) RenderPage(ctx context.Context, page int, opt engine.RenderOptions) (*image.RGBA, error) {
+	// WHY lista vazia vai direto: sem pedido de esconder o documento nem é tocado, e o caminho de
+	// sempre continua exatamente o mesmo.
+	if len(opt.Esconder) == 0 {
+		return e.renderPagina(ctx, page, opt)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// WHY ensure antes de esconder: as flags são escritas no objeto da instância atual; sem
+	// instância viva não há o que escrever.
+	if err := e.ensure(ctx); err != nil {
+		return nil, err
+	}
+	restaura, err := e.escondeAnotacoes(page, opt.Esconder)
+	if err != nil {
+		return nil, err
+	}
+	instAntes := e.instCtx
+	img, rerr := e.renderPagina(ctx, page, opt)
+	// WHY comparar a instância: se o prazo estourou no meio do render, o wazero derrubou a instância
+	// e renderPagina subiu outra a partir dos bytes originais. Essa nova veio COM a marca, então a
+	// imagem sairia errada sem aviso. Recusar é o único jeito honesto.
+	reiniciou := e.instCtx != instAntes
+	rst := restaura()
+	if rerr != nil {
+		return nil, errors.Join(rerr, rst)
+	}
+	if rst != nil {
+		return nil, rst
+	}
+	if reiniciou {
+		return nil, fmt.Errorf("renderizar página %d escondida: motor reiniciado no meio do render, a marca poderia voltar", page)
+	}
+	return img, nil
+}
+
+// renderPagina é o render de sempre, sem nada escondido. Separado para o RenderPage poder
+// embrulhar o esconder em volta dele sem mudar uma linha deste caminho.
+func (e *Engine) renderPagina(ctx context.Context, page int, opt engine.RenderOptions) (*image.RGBA, error) {
 	// Chamador já cancelado: não sobe nem derruba instância por uma chamada que já perdeu.
 	if err := ctx.Err(); err != nil {
 		return nil, err

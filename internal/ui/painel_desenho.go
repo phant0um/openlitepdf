@@ -4,6 +4,9 @@ import (
 	"fmt"
 
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -64,7 +67,11 @@ func (e *estado) desenhaPainel(gtx layout.Context, linhas []domain.PanelRow) lay
 // pode juntar os dois numa frase que pareça um só texto.
 func (e *estado) linhaDoPainel(gtx layout.Context, r domain.PanelRow, b *widget.Clickable) layout.Dimensions {
 	cabeca := fmt.Sprintf("%s %d · %s", Texto("painel_pagina"), r.Page, domain.NomeSubtipo(r.Subtype))
-	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	// WHY gravar e depois pintar: o fundo tem de ficar ATRÁS do texto, mas só se conhece o tamanho da
+	// linha depois do layout. Grava-se o conteúdo, mede-se, pinta-se o fundo e só então se encaixa o
+	// conteúdo gravado. A linha marcada leva o fundo da seleção de Anotação (AC19.2); lido sem e.mu.
+	rec := op.Record(gtx.Ops)
+	dims := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(material.Label(e.th, unit.Sp(13), cabeca).Layout),
@@ -78,6 +85,12 @@ func (e *estado) linhaDoPainel(gtx layout.Context, r domain.PanelRow, b *widget.
 			)
 		})
 	})
+	conteudo := rec.Stop()
+	if sel := e.selVista.Load(); sel != nil && sel.chave == r.Key {
+		paint.FillShape(gtx.Ops, misturaCor(e.th.Bg, e.th.Fg, 0.15), clip.Rect{Max: dims.Size}.Op())
+	}
+	conteudo.Add(gtx.Ops)
+	return dims
 }
 
 // vaiParaPagina rola a leitura até o topo da página. Usa o Modelo (Topo e Rola), como as teclas de

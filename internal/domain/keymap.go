@@ -94,6 +94,9 @@ const (
 	// ActTogglePanel mostra e esconde o painel de anotações (AC18.1), com o atalho Cmd+Option+A. Tem
 	// binding, então entra em requiredActions: acaoConhecida só aceita o que está nessa lista.
 	ActTogglePanel
+	// ActDeleteAnnot exclui a Anotação escolhida com Selecionar (AC19.3): Delete e Backspace, e o item
+	// Editar > Excluir Anotação. Tem binding, então entra em requiredActions.
+	ActDeleteAnnot
 )
 
 // requiredActions é o conjunto obrigatório do AC9.3. Está numa lista própria, e não
@@ -103,7 +106,7 @@ var requiredActions = []Action{
 	ActNextPage, ActPrevPage, ActHome, ActEnd, ActScrollUp, ActScrollDown,
 	ActZoomIn, ActZoomOut, ActZoomActual, ActHighlight, ActUnderline, ActNote,
 	ActUndo, ActRedo, ActCancelSelection, ActBack, ActForward, ActCopy, ActPrint,
-	ActCopyCitation, ActTogglePanel,
+	ActCopyCitation, ActTogglePanel, ActDeleteAnnot,
 }
 
 // String devolve o nome estável em snake_case, usado em mensagens de erro e em
@@ -166,6 +169,8 @@ func (a Action) String() string {
 		return "export_annots"
 	case ActTogglePanel:
 		return "toggle_panel"
+	case ActDeleteAnnot:
+		return "delete_annot"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
 }
@@ -231,6 +236,9 @@ func DefaultKeymap() []Binding {
 		// "Alt". Sem DocumentOnly: o painel não depende de foco, e a combinação não colide com nenhuma
 		// tecla de campo de texto.
 		{Action: ActTogglePanel, Primary: Key{ModCmd | ModAlt, "A"}},
+		// Delete e Backspace (AC19.3). Os nomes são os do Gio: a tecla "apagar para trás" é "⌫" e a "apagar
+		// para frente" é "⌦". DocumentOnly: num campo de texto a tecla tem de apagar o caractere do campo.
+		{Action: ActDeleteAnnot, Primary: Key{Name: "⌫"}, Aliases: []Key{{Name: "⌦"}}, DocumentOnly: true},
 	}
 }
 

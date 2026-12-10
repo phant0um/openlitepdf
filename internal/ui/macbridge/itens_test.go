@@ -114,6 +114,8 @@ func TestItensCobremAcoesUmaVez(t *testing.T) {
 		domain.ActNextMatch: true, domain.ActPrevMatch: true,
 		// v0.4 (AC18.1). Edição liberada por Michel em 2026-12-09.
 		domain.ActTogglePanel: true,
+		// v0.4 (AC19.3). Edição liberada por Michel em 2026-12-09.
+		domain.ActDeleteAnnot: true,
 	}
 	seen := map[domain.Action]int{}
 	for _, m := range MenusDoApp(domain.DefaultKeymap()) {

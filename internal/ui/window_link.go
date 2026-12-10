@@ -68,6 +68,12 @@ func (e *estado) cliqueSelecao(a *arrasto, info engine.PageInfo, f edicao.Ferram
 	d := decideClique(links, a.de, total)
 	switch d.acao {
 	case linkNada:
+		// WHY antes da seleção de texto: um clique sobre a marca escolhe a Anotação (AC19.2) e não
+		// começa uma seleção de texto por baixo dela. Fora da marca, o clique tira a Anotação escolhida.
+		if e.selecionaMarcaEm(a.pagina, a.de, gen) {
+			return
+		}
+		e.limpaSelecaoAnotacao()
 		e.concluiArrasto(a, info, f, gen)
 	case linkIrPagina:
 		e.rolaParaPaginaDeLink(d.pagina, gen)

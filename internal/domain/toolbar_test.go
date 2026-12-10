@@ -16,6 +16,8 @@ func TestToolbarItemsOrdemEGrupos(t *testing.T) {
 		{GrupoNavegacao, ActNextPage, "menu_ir_pagina_seguinte"},
 		{GrupoZoom, ActZoomOut, "barra_zoom_menos"},
 		{GrupoZoom, ActZoomIn, "barra_zoom_mais"},
+		// v0.4 (AC19.1): Selecionar abre o grupo. Liberado por Michel em 2026-12-09.
+		{GrupoAnotacao, ActCancelSelection, "barra_selecionar"},
 		{GrupoAnotacao, ActHighlight, "barra_destacar"},
 		{GrupoAnotacao, ActUnderline, "barra_sublinhar"},
 		{GrupoAnotacao, ActNote, "barra_nota"},

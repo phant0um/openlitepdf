@@ -75,9 +75,17 @@ func Linhas(eng engine.Engine, paginas []engine.PageInfo, pend []domain.Annotati
 func Monta(doc []engine.AnnotInfo, pend []domain.Annotation, paginas []engine.PageInfo, leitura Leitura) ([]domain.PanelRow, bool) {
 	rows := make([]domain.PanelRow, 0, min(len(doc)+len(pend), domain.MaxAnnotsListed))
 	cortou := false
+	// WHY as chaves das exclusões pendentes: a anotação do arquivo que tem exclusão na fila some do painel
+	// até o Salvar (AC19.3). Casa-se pela chave canônica, não pelo índice em /Annots (AC19.6).
+	excluidas := map[string]bool{}
+	for _, p := range pend {
+		if p.Excluir && len(p.Quads) > 0 {
+			excluidas[domain.Canonical(domain.AnnotKeyFields(p.Page, p.Type, p.Quads, p.Text))] = true
+		}
+	}
 	for _, a := range doc {
 		// WHY antes do teto: a linha descartada não deve contar nem cortar as que ficam (AC14.3).
-		if !entraNoPainel(a.Subtype) {
+		if !entraNoPainel(a.Subtype) || excluidas[domain.Canonical(a.KeyFields())] {
 			continue
 		}
 		if len(rows) == domain.MaxAnnotsListed {
@@ -106,7 +114,8 @@ func Monta(doc []engine.AnnotInfo, pend []domain.Annotation, paginas []engine.Pa
 		}
 		// WHY pular sem quads: AnnotKeyFields lê quads[0] em nota e a chave não existe sem ele.
 		// Pendente validada sempre tem quad; a guarda só impede um pânico se a regra mudar.
-		if len(p.Quads) == 0 {
+		// WHY pular exclusão: ela não é uma linha nova; a anotação do arquivo já saiu acima.
+		if p.Excluir || len(p.Quads) == 0 {
 			continue
 		}
 		subtipo := domain.PDFSubtype(p.Type)

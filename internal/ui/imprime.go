@@ -348,6 +348,8 @@ type estadoAcoes struct {
 	temSelecao   bool
 	podeDesfazer bool
 	podeRefazer  bool
+	// temAnotSel diz se há uma Anotação escolhida com Selecionar (AC19.3): só ela pode ser excluída.
+	temAnotSel bool
 }
 
 // acaoHabilitadaEm decide se o item de menu e o botão da barra ficam ativos (AC13.3). Mesma regra
@@ -373,6 +375,8 @@ func acaoHabilitadaEm(a domain.Action, s estadoAcoes) bool {
 		return s.temDocumento && s.podeRefazer
 	case domain.ActCopyCitation:
 		return s.temDocumento && s.temSelecao
+	case domain.ActDeleteAnnot:
+		return s.temDocumento && s.temAnotSel
 	case domain.ActPrevPage, domain.ActNextPage, domain.ActZoomOut, domain.ActZoomIn,
 		domain.ActHighlight, domain.ActUnderline, domain.ActNote, domain.ActFind, domain.ActExportAnnots, domain.ActPrint,
 		domain.ActNextMatch, domain.ActPrevMatch:
