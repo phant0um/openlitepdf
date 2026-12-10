@@ -51,3 +51,12 @@ func TestSaneiaComBordas(t *testing.T) {
 		}
 	}
 }
+
+// TestHifenVisivel: o U+FFFE do hífen de fim de linha vira "-" no trecho (AC26.1), sem passar pelo
+// motor. Negativo plantado: devolver o texto sem troca reprova.
+func TestHifenVisivel(t *testing.T) {
+	in := "proto" + string(rune(0xFFFE)) + "tipo"
+	if got := hifenVisivel(in); got != "proto-tipo" {
+		t.Fatalf("hifenVisivel(%q) = %q; quer \"proto-tipo\"", in, got)
+	}
+}

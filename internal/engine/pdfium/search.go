@@ -206,10 +206,19 @@ func (e *Engine) textoTrecho(tp references.FPDF_TEXTPAGE, ini, n int, bordas boo
 	if err != nil {
 		return "", err
 	}
+	txt := hifenVisivel(r.Text)
 	if bordas {
-		return saneiaComBordas(r.Text), nil
+		return saneiaComBordas(txt), nil
 	}
-	return domain.Sanitize(r.Text, domain.SingleLine), nil
+	return domain.Sanitize(txt, domain.SingleLine), nil
+}
+
+// hifenVisivel troca o U+FFFE, que o PDFium põe no lugar do hífen de fim de linha, por "-"
+// (AC26.1). WHY "-" e não juntar a palavra: o trecho mostra o que está impresso na Página, e lá
+// há um hífen. WHY antes do Sanitize: U+FFFE não é controle nem bidi, então o Sanitize o deixa
+// passar, e a lista desenharia um caractere inválido no meio da palavra.
+func hifenVisivel(s string) string {
+	return strings.ReplaceAll(s, string(rune(0xFFFE)), "-")
 }
 
 // saneiaComBordas saneia o texto e devolve um espaço em cada ponta que tinha espaço ou quebra.

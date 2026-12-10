@@ -38,6 +38,7 @@ var fixtures = []fixture{
 	{"hostile-giant-page.pdf", buildGiantPage},
 	{"hostile-many-pages.pdf", buildManyPages},
 	{"perf-300p.pdf", buildPerf300P},
+	{"acentos.pdf", buildAcentos},
 }
 
 // chaveDe calcula a chave de duplicata do ADR 0005 (página|subtipo|geometria|texto). Aqui
@@ -252,4 +253,25 @@ func buildManyPages() []byte {
 		kids = append(kids, p)
 	}
 	return d.finish(kids, "", "/MediaBox [0 0 1 1]")
+}
+
+// buildAcentos: uma página com acento, hífen de fim de linha e aspas curvas, para a busca
+// tolerante (spec 006, AC25.3). WHY /WinAnsiEncoding: sem /Encoding, a Helvetica padrão usa o
+// StandardEncoding, que não tem "ç" e "ã" num byte só. No WinAnsi, 0xE7 é "ç", 0xE3 é "ã", 0x93 e
+// 0x94 são as aspas duplas curvas. HOW os bytes vão escapados (\x..) porque o stream é Latin-1 e
+// o fonte Go é UTF-8; textContent escreveria o UTF-8 do Go, que o PDF leria errado.
+// WHY T* e TL: cada linha vira uma linha de texto de verdade, então o PDFium vê o "proto-" no fim
+// de uma linha e o "tipo" no começo da outra, e troca o hífen por U+FFFE.
+func buildAcentos() []byte {
+	d := newPDF()
+	d.set(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+	linhas := []string{"a a\xe7\xe3o comeca aqui", "proto-", "tipo de papel", "\x93aspas\x94 e fim"}
+	var c strings.Builder
+	c.WriteString("BT /F1 14 Tf 72 760 Td 18 TL\n")
+	for _, l := range linhas {
+		fmt.Fprintf(&c, "(%s) Tj T*\n", l)
+	}
+	c.WriteString("ET")
+	kids := []int{d.addPage(595, 842, []byte(c.String()), "")}
+	return d.finish(kids, "", "")
 }
