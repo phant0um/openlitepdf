@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"io"
 	"log"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -142,6 +143,10 @@ type estado struct {
 	temAnotSel   atomic.Bool
 	podeDesfazer atomic.Bool
 	podeRefazer  atomic.Bool
+	// ferramenta guarda a ferramenta ativa do editor (edicao.Ferramenta) para a barra destacar o botão
+	// dela. WHY atômico: a barra lê o estado das ações uma vez por quadro, fora de e.mu, e esta flag
+	// entra no mesmo retrato. Zero = sem documento, nenhum botão destacado.
+	ferramenta atomic.Int32
 	// impressora entrega o job ao painel nativo (AC8.7). Fixa em run; o teste troca por um fake.
 	impressora Impressora
 	// escuro e reduzMovimento guardam a aparência do sistema (AC9.2, AC9.6). Escritos pela goroutine
@@ -644,6 +649,9 @@ func (e *estado) callbacksMac() macbridge.Callbacks {
 		// espera o mutex da janela, que o quadro em andamento segura: o app travava. Numa goroutine,
 		// o Invalidate só acorda o laço, como no caminho do teclado.
 		OnAction: func(a domain.Action) { go e.dispara(a) },
+		// WHY go, pelo mesmo motivo de OnAction. A ordem entre goroutines não importa: cada passo multiplica
+		// o zoom, e a multiplicação dá o mesmo resultado em qualquer ordem (a não ser no limite do zoom).
+		OnPinca: func(v float64) { go e.aplicaPinca(v) },
 		// WHY go: o clique do botão chega na main thread do AppKit, que não pode esperar a pergunta.
 		OnFechar: func() { go e.tentaFechar() },
 		OnSair:   func() { go e.tentaSair() },
@@ -663,6 +671,7 @@ func (e *estado) estadoAcoesAtomico() estadoAcoes {
 		temAnotSel:   e.temAnotSel.Load(),
 		podeDesfazer: e.podeDesfazer.Load(),
 		podeRefazer:  e.podeRefazer.Load(),
+		ferramenta:   edicao.Ferramenta(e.ferramenta.Load()),
 	}
 }
 
@@ -678,8 +687,12 @@ func (e *estado) sincronizaAcoesLocked() {
 	if e.anota == nil {
 		e.podeDesfazer.Store(false)
 		e.podeRefazer.Store(false)
+		e.ferramenta.Store(0)
 		return
 	}
+	// WHY aqui: trocar de ferramenta passa por aplicaEdicao, que termina em sincronizaEditadoLocked e
+	// portanto nesta função. Um ponto só de escrita, como as outras flags.
+	e.ferramenta.Store(int32(e.anota.ed.Ferramenta()))
 	e.podeDesfazer.Store(e.anota.ed.PodeDesfazer())
 	e.podeRefazer.Store(e.anota.ed.PodeRefazer())
 }
@@ -968,4 +981,27 @@ func preencheForma(gtx layout.Context, f edicao.Forma) {
 	paint.ColorOp{Color: corDaFormaCor(f)}.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	recorte.Pop()
+}
+
+// aplicaPinca aplica um passo da pinça do trackpad e pede um quadro novo.
+func (e *estado) aplicaPinca(variacao float64) {
+	e.mu.Lock()
+	mudou := e.aplicaPincaLocked(variacao)
+	e.mu.Unlock()
+	if mudou {
+		e.w.Invalidate()
+	}
+}
+
+// aplicaPincaLocked multiplica o zoom pelo fator da pinça. Devolve falso quando não há o que fazer.
+// HOW: variação 0.02 vira fator 1.02; DefineZoom limita o resultado e mantém a página no topo.
+// WHY separada de aplicaPinca: o teste chama esta sem janela (e.w é nil no teste).
+// WHY recusar variação <= -1, NaN e infinito: o fator seria zero, negativo ou inválido; o zoom não
+// pode virar zero nem trocar de sinal por um evento estranho do sistema.
+func (e *estado) aplicaPincaLocked(variacao float64) bool {
+	if e.modelo == nil || math.IsNaN(variacao) || math.IsInf(variacao, 0) || variacao <= -1 || variacao == 0 {
+		return false
+	}
+	e.modelo.DefineZoom(e.modelo.Zoom() * (1 + variacao))
+	return true
 }

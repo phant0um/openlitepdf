@@ -95,6 +95,25 @@ static BOOL gioDragSolta(id self, SEL _cmd, id<NSDraggingInfo> info) {
 	return YES;
 }
 
+// gioPinca recebe a pinça do trackpad (magnifyWithEvent:) e repassa a variação ao Go. HOW: o AppKit
+// manda um evento por passo do gesto, com magnification = variação relativa desde o passo anterior
+// (0.02 = 2% maior). Só o número atravessa: a regra de zoom é do Go.
+static void gioPinca(id self, SEL _cmd, NSEvent *ev) {
+	gioPontePinca([ev magnification]);
+}
+
+// ponte_pinca_registra liga a pinça do trackpad na view do Gio. WHY class_addMethod, como no drop:
+// o GioView não implementa magnifyWithEvent: (conferido em os_macos.m do Gio v0.10.3), então o
+// evento subia pela cadeia de responders e se perdia. Somar o método não troca nada que o Gio usa.
+void ponte_pinca_registra(uintptr_t view) {
+	@autoreleasepool {
+		NSView *v = (NSView *)(void *)view;
+		gioNaMain(^{
+			class_addMethod(object_getClass(v), @selector(magnifyWithEvent:), (IMP)gioPinca, "v@:@");
+		});
+	}
+}
+
 // ponte_drop_registra habilita o drop na view do Gio sem trocar nenhum método existente.
 // WHY class_addMethod e não swizzle: o GioView não implementa nenhum seletor de arrasto
 // (conferido em os_macos.m), então acrescentar método é só somar. Swizzle trocaria uma

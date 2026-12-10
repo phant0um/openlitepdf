@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget/material"
 
 	"openlitepdf/internal/domain"
+	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/viewer"
 )
 
@@ -208,7 +209,7 @@ func (e *estado) elementosBarra(m *viewer.Modelo, sa estadoAcoes) []elementoBarr
 		if i > 0 && e.barra.itens[i-1].Group != it.Group {
 			recuo = espacoGrupoDp
 		}
-		out = append(out, elementoBarra{item: i, desenha: e.botao(i, it, acaoHabilitadaEm(it.Action, sa), recuo)})
+		out = append(out, elementoBarra{item: i, desenha: e.botao(i, it, acaoHabilitadaEm(it.Action, sa), botaoAtivo(it.Action, sa.ferramenta), recuo)})
 		// WHY as amostras entram logo depois de Destacar: a escolha de cor é do realce, e o olho acha as
 		// cores ao lado do botão que as usa (AC17.2). Vêm na faixa, então itensQueCabem conta a largura delas.
 		if it.Action == domain.ActHighlight {
@@ -222,11 +223,11 @@ func (e *estado) elementosBarra(m *viewer.Modelo, sa estadoAcoes) []elementoBarr
 // é barrado em barraLayout, não aqui. A tag de passagem cobre só a área do botão: a dica do botão
 // vizinho não pode aparecer por ele estar encostado. O nome do rótulo do catálogo vira a descrição
 // de acessibilidade, porque sem texto visível o leitor de tela não teria o que anunciar.
-func (e *estado) botao(i int, it domain.ToolbarItem, habilitado bool, recuoDp int) layout.Widget {
+func (e *estado) botao(i int, it domain.ToolbarItem, habilitado, ativo bool, recuoDp int) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		// WHY +2: com o fundo claro, botões encostados viram uma faixa só; 2 dp separam um do outro.
 		return layout.Inset{Left: unit.Dp(recuoDp + 2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			dims := e.desenhaBotaoIcone(gtx, i, it, habilitado)
+			dims := e.desenhaBotaoIcone(gtx, i, it, habilitado, ativo)
 			// WHY PassOp: a área da dica fica por cima do botão. Sem PassOp ela tapa a área do Clickable
 			// e o Gio entrega o clique só a ela, que só quer Enter e Leave: o botão não recebia clique.
 			passa := pointer.PassOp{}.Push(gtx.Ops)
@@ -245,7 +246,7 @@ func (e *estado) botao(i int, it domain.ToolbarItem, habilitado bool, recuoDp in
 // WHY alfa e não gtx.Disabled: o Disabled do Gio só troca o fundo dos widgets do material; este
 // desenho é nosso, então o esmaecido é o alfa do ícone. Desabilitado, o clique continua sendo lido e
 // descartado por deveDisparar, então o botão não dispara.
-func (e *estado) desenhaBotaoIcone(gtx layout.Context, i int, it domain.ToolbarItem, habilitado bool) layout.Dimensions {
+func (e *estado) desenhaBotaoIcone(gtx layout.Context, i int, it domain.ToolbarItem, habilitado, ativo bool) layout.Dimensions {
 	lado := gtx.Dp(unit.Dp(tamanhoIconeDp + 2*paddingBotaoDp))
 	tamanho := image.Pt(lado, lado)
 	cor := e.th.Fg
@@ -259,7 +260,7 @@ func (e *estado) desenhaBotaoIcone(gtx layout.Context, i int, it domain.ToolbarI
 		// Fundo: o clip de cantos arredondados vale só para o preenchimento; depois do Pop o ícone entra
 		// sem recorte.
 		fundo := clip.UniformRRect(image.Rectangle{Max: tamanho}, gtx.Dp(unit.Dp(raioBotaoDp))).Push(gtx.Ops)
-		paint.Fill(gtx.Ops, misturaCor(e.th.Bg, e.th.Fg, 0.08))
+		paint.Fill(gtx.Ops, corFundoBotao(e.th.Bg, e.th.Fg, e.th.ContrastBg, ativo))
 		fundo.Pop()
 		// WHY o deslocamento de paddingBotaoDp: o ícone desenha no canto de origem; sem o deslocamento ele
 		// ficaria colado no canto superior esquerdo, fora do centro do botão.
@@ -381,4 +382,24 @@ func (e *estado) estiloBotao(b material.ButtonStyle) material.ButtonStyle {
 func misturaCor(a, b color.NRGBA, t float32) color.NRGBA {
 	m := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
 	return color.NRGBA{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: m(a.A, b.A)}
+}
+
+// botaoAtivo diz se o botão da ação é o da ferramenta em uso, para a barra destacá-lo. HOW: usa a
+// mesma tabela ação→ferramenta de aplicaEdicao (ferramentaDeAcao); assim o destaque nunca discorda
+// do que o clique faz. Ação que não escolhe ferramenta (zoom, salvar) nunca fica ativa.
+// WHY f != 0: sem documento a ferramenta é zero, e nenhum botão pode parecer escolhido.
+func botaoAtivo(a domain.Action, f edicao.Ferramenta) bool {
+	alvo, ok := ferramentaDeAcao(a)
+	return ok && f != 0 && alvo == f
+}
+
+// corFundoBotao escolhe o fundo do botão. Ativo, mistura a cor de destaque do tema com o fundo: o
+// botão fica tingido sem perder o contraste do ícone. Inativo, o cinza discreto de antes.
+// WHY 0.35 e não a cor cheia: o ícone usa a cor do texto; sobre o destaque puro ele sumiria no
+// tema escuro.
+func corFundoBotao(bg, fg, destaque color.NRGBA, ativo bool) color.NRGBA {
+	if ativo {
+		return misturaCor(bg, destaque, 0.35)
+	}
+	return misturaCor(bg, fg, 0.08)
 }

@@ -10,6 +10,7 @@ package macbridge
 // Declarações das funções do ponte_darwin.m. Só protótipos aqui: este preâmbulo também vai
 // para _cgo_export.h, e definição neste arquivo duplicaria o símbolo na ligação.
 void ponte_drop_registra(uintptr_t view);
+void ponte_pinca_registra(uintptr_t view);
 void ponte_janela_edita(uintptr_t view, int editado);
 long ponte_pergunta(const char *texto, const char *b1, const char *b2, const char *b3);
 void ponte_menu_comeca(void);
@@ -60,6 +61,7 @@ func Attach(view uintptr, cb Callbacks) {
 	// guardado; senão a entrega cairia no nil e o arquivo se perderia de novo.
 	ProntaArquivo(cb.OnOpenFile)
 	C.ponte_drop_registra(C.uintptr_t(view))
+	C.ponte_pinca_registra(C.uintptr_t(view))
 	C.ponte_fecha_intercepta(C.uintptr_t(view))
 	montaMenu(MenusDoApp(domain.DefaultKeymap()))
 }
@@ -218,6 +220,16 @@ func gioPonteSair() {
 //export gioPonteHabilitada
 func gioPonteHabilitada(acao C.int) C.int {
 	return boolC(AcaoHabilitada(atual.Load(), domain.Action(acao)))
+}
+
+// gioPontePinca recebe um passo da pinça do trackpad. Chamado na main thread do AppKit: só repassa,
+// e o callback do Go leva o trabalho para uma goroutine, como OnAction.
+//
+//export gioPontePinca
+func gioPontePinca(variacao C.double) {
+	if cb := atual.Load(); cb != nil && cb.OnPinca != nil {
+		cb.OnPinca(float64(variacao))
+	}
 }
 
 //export gioPonteArquivos

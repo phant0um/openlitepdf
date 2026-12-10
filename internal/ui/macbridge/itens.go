@@ -17,6 +17,9 @@ import (
 type Callbacks struct {
 	OnOpenFile func(caminho string)
 	OnAction   func(a domain.Action)
+	// OnPinca recebe cada passo da pinça do trackpad: a variação relativa do zoom (0.02 = 2% maior,
+	// -0.02 = 2% menor). Vem na main thread do AppKit, então quem recebe não pode travar.
+	OnPinca func(variacao float64)
 	// OnFechar é chamado quando o botão vermelho da janela é clicado. Não fecha nada sozinho: quem
 	// decide (com ou sem pendência) é o Go, que pede a ponte para fechar quando puder.
 	OnFechar func()

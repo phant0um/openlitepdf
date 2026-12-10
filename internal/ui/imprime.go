@@ -12,6 +12,7 @@ import (
 
 	"openlitepdf/internal/domain"
 	"openlitepdf/internal/engine"
+	"openlitepdf/internal/ui/edicao"
 	"openlitepdf/internal/ui/macbridge"
 )
 
@@ -350,6 +351,9 @@ type estadoAcoes struct {
 	podeRefazer  bool
 	// temAnotSel diz se há uma Anotação escolhida com Selecionar (AC19.3): só ela pode ser excluída.
 	temAnotSel bool
+	// ferramenta é a ferramenta ativa do editor; zero quando não há documento. Só a barra usa: decide
+	// qual botão de ferramenta aparece destacado (botaoAtivo).
+	ferramenta edicao.Ferramenta
 }
 
 // acaoHabilitadaEm decide se o item de menu e o botão da barra ficam ativos (AC13.3). Mesma regra
