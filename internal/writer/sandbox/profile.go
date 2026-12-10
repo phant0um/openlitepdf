@@ -16,24 +16,32 @@ import (
 // produção carrega a regra junto, e ninguém troca o perfil mexendo em disco.
 //
 // Cada linha tem um motivo:
+//
 //   - (allow default): o runtime Go precisa de quase tudo; o perfil só fecha o que importa.
+//
 //   - deny network*: parser hostil não fala com a rede (AC6.8).
+//
 //   - deny file-write*, sem exceção de caminho: o worker grava só no fd 5 herdado. Medido:
 //     a escrita pelo fd herdado passa (TestSandbox_Limpo), e criar arquivo por caminho é
 //     negado (TestSandbox_Escrita).
+//
 //   - deny mach-lookup: o worker não fala com serviços do launchd (F-11). Sem allow, o teste de
 //     integração mostra o que o runtime precisa; cada serviço aceito entra abaixo com a medida.
+//
 //   - deny signal + allow signal (target self): o worker não manda sinal a outro processo, nem
 //     ao pai. Medido: (deny signal (target others)) sozinho NÃO barrava o kill ao pai neste
 //     macOS (TestSandbox_SinalAoPaiNegado vermelho); o deny geral com exceção de self barra, e
 //     o runtime Go segue podendo sinalizar a si mesmo (testes de sandbox e supervisor verdes).
+//
 //   - deny iokit-open: o worker não abre driver de hardware pelo IOKit.
+//
 //   - deny process-fork e deny process-exec*: o worker não cria processo. Mas o próprio
 //     sandbox-exec faz exec do worker depois de aplicar o perfil; medido: com deny puro o
 //     exec falha com EPERM (exit 71). Por isso a regra de allow para SELF vem depois: no
 //     SBPL a última regra que casa vence. O deny de exec sozinho barra o exec do worker
 //     (TestSandbox_ExecIsolado); /usr/bin/true também cai no deny de leitura, então o
 //     exec de um binário de fora da allowlist não isola a regra de exec.
+//
 //   - deny file-read-data com SIGKILL: a allowlist de leitura do A13. Leitura de conteúdo
 //     fora dela mata o worker, e o pai vê SIGKILL. O literal SELF é o próprio binário, senão
 //     o worker não carrega; /private/var/folders fica por exigência do runtime (risco aceito
@@ -46,6 +54,15 @@ import (
 //     este literal é a segunda, porque a variável é comportamento não documentado. Literal e
 //     não subpath (TestSandbox_LeituraVizinhaDoPlistDeLog); o plist é root:wheel, 644, só
 //     configuração de log, sem dado do usuário.
+//
+//   - bundleSBPL (Emenda 3, 2026-12-09), somado em Command: a partida do processo passou a ler
+//     a pasta do executável e, dentro de um .app, a pasta .app, Contents e Contents/Info.plist
+//     (descoberta do bundle principal do CoreFoundation), e o save morria com SIGKILL. Medido
+//     com o perfil sem SIGKILL, que faz o kernel registrar cada negação. O gatilho foi estado
+//     do macOS (o filtro de log mudou no mesmo dia), não código: o build de a58cc47, que
+//     salvava de manhã, também morria. /etc/passwd e a pasta atual também apareceram negados,
+//     mas o worker salva sem eles (medido no CLI e no app), então ficam fora: allowlist só
+//     com o que o save precisa. TestSandbox_BinarioForaDaPastaTemporaria cobre.
 //
 // Caminho nunca entra no texto: o único caminho é (param "SELF"), preenchido por
 // sandbox-exec -D. Concatenar caminho aqui quebraria com aspas ou parênteses no nome.
@@ -75,6 +92,19 @@ const profileSBPL = `(version 1)
       (literal "/")
     )
   )
+)
+`
+
+// bundleSBPL libera a leitura que a descoberta do bundle principal faz na partida (Emenda 3).
+// WHY bloco à parte, somado só em Command: ele usa parâmetros (-D EXEDIR e os outros), e um
+// (param) sem -D faz o sandbox-exec recusar o perfil inteiro. Quem roda Profile() sozinho com
+// -D SELF (a sonda de sinal) continua funcionando. HOW: no SBPL a última regra que casa vence,
+// então este allow, vindo depois do deny com SIGKILL, abre só estes quatro literais.
+const bundleSBPL = `(allow file-read-data
+  (literal (param "EXEDIR"))
+  (literal (param "APPDIR"))
+  (literal (param "CONTENTS"))
+  (literal (param "INFOPLIST"))
 )
 `
 
@@ -120,7 +150,25 @@ func Command(exe string, args ...string) (*exec.Cmd, error) {
 
 	// WHY -D e não concatenação: o valor entra como parâmetro, então aspas e ) no nome do
 	// diretório não mudam a sintaxe do perfil (Emenda 1, negativo plantado).
-	argv := []string{"-D", "SELF=" + real, "-p", currentProfile(), real}
+	argv := append(paramsDeBundle(real), "-D", "SELF="+real, "-p", currentProfile()+bundleSBPL, real)
 	argv = append(argv, args...)
-	return exec.Command(bin, argv...), nil
+	cmd := exec.Command(bin, argv...)
+	return cmd, nil
+}
+
+// paramsDeBundle devolve os -D que o perfil usa para a descoberta do bundle principal: a pasta
+// do executável e, se ele mora em X.app/Contents/MacOS, a pasta X.app, Contents e Info.plist.
+// HOW fora de um .app: os três apontam para a própria pasta do executável, então o perfil não
+// libera nada além dela. WHY sempre passar os quatro: um (param) sem -D faz o sandbox-exec
+// recusar o perfil, e o perfil é texto fixo, sem regra condicional.
+func paramsDeBundle(real string) []string {
+	exeDir := filepath.Dir(real)
+	appDir, contents, info := exeDir, exeDir, exeDir
+	if filepath.Base(exeDir) == "MacOS" && filepath.Base(filepath.Dir(exeDir)) == "Contents" &&
+		filepath.Ext(filepath.Dir(filepath.Dir(exeDir))) == ".app" {
+		contents = filepath.Dir(exeDir)
+		appDir = filepath.Dir(contents)
+		info = filepath.Join(contents, "Info.plist")
+	}
+	return []string{"-D", "EXEDIR=" + exeDir, "-D", "APPDIR=" + appDir, "-D", "CONTENTS=" + contents, "-D", "INFOPLIST=" + info}
 }
