@@ -55,6 +55,15 @@ var (
 	// (context.WithCancelCause), e o Save a devolve no lugar de "context canceled" para o
 	// chamador dizer ao usuário o que aconteceu.
 	ErrInterrupted = errors.New("gravação interrompida por sinal")
+	// ErrAnotacaoNaoEncontrada: nenhuma anotação da página casa com a chave do pedido de exclusão.
+	// Pode acontecer se o arquivo mudou por fora; o PDF fica intacto e o usuário reabre.
+	ErrAnotacaoNaoEncontrada = errors.New("anotação não encontrada pela chave")
+	// ErrChaveAmbigua: a chave casa com mais de uma anotação. Excluir uma delas seria escolher
+	// no escuro, então nenhuma sai (a chave vem do arquivo, que é entrada hostil).
+	ErrChaveAmbigua = errors.New("chave casa com mais de uma anotação")
+	// ErrExcluirVersao: exclusão incremental exige PDF 1.4 ou mais novo. Sem reescrita para excluir,
+	// versão antiga recusa com a causa em vez de gravar algo que o leitor não aceita.
+	ErrExcluirVersao = errors.New("exclusão exige PDF 1.4 ou mais novo")
 )
 
 // entry liga um sentinela ao erro que o usuário vê. Campo embutido: UserError
@@ -103,6 +112,9 @@ var catalog = []entry{
 	{ErrSandboxMissing, UserError{"sandbox_missing", "O sandbox-exec, necessário para ler PDFs, não foi encontrado.", "Rode `openlitepdf doctor`; leitura e busca continuam disponíveis.", ExitDependency}},
 	{ErrCacheInsecure, UserError{"cache_insecure", "A pasta de cache tem permissão insegura e foi recusada.", "Deixe a pasta de cache acessível só ao seu usuário e rode de novo.", ExitFail}},
 	{ErrInterrupted, UserError{"interrupted", "A gravação foi interrompida antes de terminar.", "Nada foi gravado no arquivo original; rode de novo.", ExitFail}},
+	{ErrAnotacaoNaoEncontrada, UserError{"annot_not_found", "A anotação não está mais no arquivo.", "Reabra o arquivo para ver o estado atual; nada foi alterado.", ExitFail}},
+	{ErrChaveAmbigua, UserError{"annot_ambiguous", "Mais de uma anotação casa com esta, então nenhuma foi excluída.", "Remova as duplicadas pelo leitor original e reabra o arquivo.", ExitFail}},
+	{ErrExcluirVersao, UserError{"delete_version", "O PDF é anterior a 1.4 e não aceita exclusão sem reescrita.", "Exclusão em PDF antigo ainda não é suportada; nada foi alterado.", ExitFail}},
 
 	// Mapa de teclas: defeito do código, não da entrada. O app não sobe com atalho em conflito.
 	{ErrKeymap, UserError{"keymap", "Atalho duplicado no mapa de teclas.", "Corrija DefaultKeymap; cada tecla serve a uma ação só.", ExitFail}},

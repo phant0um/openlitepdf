@@ -23,6 +23,10 @@ type Outcome struct {
 	// Rewritten é true quando o temporário é o PDF inteiro reescrito, e não um incremento. O
 	// store usa isto para pular a prova de prefixo, que não vale numa reescrita.
 	Rewritten bool
+	// Removidas é quantas entradas de /Annots a exclusão tirou (1, ou 2 com o Popup). Zero na
+	// gravação. WHY no Outcome: o pai usa o número para o delta da conferência com o PDFium, que conta
+	// o Popup como anotação; um -1 fixo reprovaria a exclusão de anotação com Popup.
+	Removidas int
 }
 
 // response é a resposta JSON que o pai lê no stdout. O nonce volta sempre, para o pai
@@ -37,6 +41,8 @@ type response struct {
 	Code string `json:"code,omitempty"`
 	// Rewritten avisa o pai que o worker reescreveu o PDF. O pai confere se havia consentimento.
 	Rewritten bool `json:"rewritten,omitempty"`
+	// Removidas leva o Outcome.Removidas ao pai (ver Outcome).
+	Removidas int `json:"removidas,omitempty"`
 }
 
 // Main roda o worker e devolve o exit code. Recebe os fds já abertos pelo chamador, para
@@ -62,13 +68,13 @@ func Main(stdin io.Reader, stdout, stderr io.Writer, fd3, fd4, fd5 *os.File) int
 	req, err := DecodeRequest(stdin)
 	var out Outcome
 	if err == nil {
-		out, err = Annotate(fd4, fd5, req)
+		out, err = despacha(fd4, fd5, req)
 	}
 	if err != nil {
 		writeResponse(stdout, response{OK: false, Nonce: nonce, Error: err.Error(), Code: domain.CodeFor(err)})
 		return 1
 	}
-	writeResponse(stdout, response{OK: true, Nonce: nonce, Rewritten: out.Rewritten})
+	writeResponse(stdout, response{OK: true, Nonce: nonce, Rewritten: out.Rewritten, Removidas: out.Removidas})
 	return 0
 }
 

@@ -35,7 +35,7 @@ type contagem struct {
 // WHY erro de leitura reprova (fail closed): se o motor não conseguiu contar, não há prova de
 // nada. Lista truncada (ErrAnnotsTruncated) também reprova, porque a diferença de contagem
 // perderia o sentido no teto.
-func verificaTemporario(ctx context.Context, insp Inspector, orig io.ReadSeeker, tmpPath string, req worker.Request) error {
+func verificaTemporario(ctx context.Context, insp Inspector, orig io.ReadSeeker, tmpPath string, req worker.Request, delta int) error {
 	// WHY Seek: a checagem de duplicata e o backup já moveram o cursor do original.
 	if _, err := orig.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("voltar original para verificação: %w", err)
@@ -60,9 +60,12 @@ func verificaTemporario(ctx context.Context, insp Inspector, orig io.ReadSeeker,
 	if depois.paginas != antes.paginas {
 		return fmt.Errorf("%w: páginas %d no original e %d no temporário", ErrVerificacaoTemporario, antes.paginas, depois.paginas)
 	}
-	if depois.anotacoes != antes.anotacoes+1 {
-		return fmt.Errorf("%w: anotações na página %d foram de %d para %d (esperado +1)",
-			ErrVerificacaoTemporario, req.Page, antes.anotacoes, depois.anotacoes)
+	// WHY o delta chega de fora: gravação espera +1; exclusão espera -N, com N as entradas de /Annots que
+	// o worker tirou (1, ou 2 com o Popup, que o PDFium também conta). Um -1 fixo reprovaria a exclusão
+	// de anotação com Popup, e um +1 deixaria passar um worker que não excluiu nada.
+	if depois.anotacoes != antes.anotacoes+delta {
+		return fmt.Errorf("%w: anotações na página %d foram de %d para %d (esperado %+d)",
+			ErrVerificacaoTemporario, req.Page, antes.anotacoes, depois.anotacoes, delta)
 	}
 	return nil
 }

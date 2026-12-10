@@ -120,7 +120,9 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	// Passo 4b. Duplicata roda depois do sha (o que foi conferido é o que será lido) e antes do
 	// backup: se já existe, não há nada a gravar, e backup ou temporário seriam lixo. WHY o
 	// AllowDuplicate pula a checagem por inteiro: a decisão já foi tomada pelo usuário.
-	if s.Inspect != nil && !s.AllowDuplicate {
+	// WHY exclusão pula a duplicata: duplicata é "a anotação já existe, não grave outra". Excluir não
+	// grava anotação nova, então a checagem não se aplica e uma exclusão nunca cairia nela.
+	if s.Inspect != nil && !s.AllowDuplicate && !req.Excluir {
 		dup, derr := duplicata(ctx, orig, s.Inspect, req)
 		if derr != nil {
 			return Result{}, derr
@@ -246,7 +248,12 @@ func (s Saver) Save(ctx context.Context, path, openSHA string, req worker.Reques
 	// sem motor) a conferência fica desligada; a produção sempre passa um.
 	// Erro aqui deixa o original intacto: o temporário sai pelo defer, porque published segue false.
 	if s.Verify != nil {
-		if err = verificaTemporario(ctx, s.Verify, orig, tmpPath, req); err != nil {
+		var delta int
+		delta, err = deltaEsperado(req, outcome)
+		if err != nil {
+			return Result{}, err
+		}
+		if err = verificaTemporario(ctx, s.Verify, orig, tmpPath, req, delta); err != nil {
 			return Result{}, err
 		}
 	}
@@ -444,4 +451,24 @@ func syncDir(dir string) error {
 	}
 	defer func() { _ = d.Close() }()
 	return d.Sync()
+}
+
+// deltaEsperado diz quantas anotações a página deve ganhar (+1) ou perder (-N) na gravação.
+//
+// WHY o delta da exclusão vem do Outcome e não é constante: o PDFium conta o Popup filho como
+// anotação, então excluir uma marca com Popup tira 2 e sem Popup tira 1. Só o worker sabe qual.
+//
+// WHY limitar a 1 ou 2: o número vem do worker, e o worker é justamente o processo que a
+// conferência fiscaliza. Um worker que não excluiu nada e declara Removidas=0 faria a conferência
+// esperar delta 0, e o arquivo intacto passaria como "exclusão feita". Uma Anotação com seu Popup
+// nunca passa de 2 entradas em /Annots, então qualquer valor fora de 1..2 é recusado.
+func deltaEsperado(req worker.Request, outcome worker.Outcome) (int, error) {
+	if !req.Excluir {
+		return 1, nil
+	}
+	if outcome.Removidas < 1 || outcome.Removidas > 2 {
+		return 0, fmt.Errorf("%w: worker declarou %d anotações removidas (esperado 1 ou 2)",
+			ErrVerificacaoTemporario, outcome.Removidas)
+	}
+	return -outcome.Removidas, nil
 }

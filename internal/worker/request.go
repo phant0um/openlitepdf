@@ -30,6 +30,10 @@ type Request struct {
 	// Force autoriza reescrever mesmo um PDF assinado, que a reescrita invalida. Sem Rewrite
 	// não tem efeito, porque o worker só checa Force dentro do ramo de reescrita.
 	Force bool `json:"force"`
+	// Excluir pede a exclusão da anotação que casa com a chave (página, tipo, quads, texto), em vez
+	// de gravar uma nova. WHY campo do mesmo pedido: o pai já manda este JSON, e o DisallowUnknownFields
+	// faria um pedido novo de outro formato ser recusado de cara. Com Excluir, Date é só validado.
+	Excluir bool `json:"excluir"`
 }
 
 // maxRequestBytes é o teto do stdin. WHY 1 MiB: o pedido real cabe em pouco mais de 1 KB

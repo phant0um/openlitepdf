@@ -51,43 +51,20 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) (Outcome, error
 		return Outcome{}, err
 	}
 
-	// Lê um byte além do teto para detectar arquivo grande sem carregar o resto.
-	n, err := io.Copy(out, io.LimitReader(in, domain.ReadCapBytes))
-	if err != nil {
-		return Outcome{}, fmt.Errorf("copiar entrada: %w", err)
-	}
-	if err := domain.CheckFileSize(n); err != nil {
-		return Outcome{}, err
-	}
-	// Gancho de teste: no binário de produção é uma função vazia (testhook_default.go).
-	afterCopyHook()
-
-	if _, err := out.Seek(0, io.SeekStart); err != nil {
-		return Outcome{}, fmt.Errorf("voltar ao início: %w", err)
-	}
 	ctx := context.Background()
 	conf := model.NewDefaultConfiguration()
-	// ReadAndValidate e não ReadContext: só o caminho validado preenche PageCount. Sem isso a
-	// contagem fica zero e toda página parece fora do documento.
-	rc, err := api.ReadAndValidate(ctx, out, conf)
+	rc, err := copiaEAbre(ctx, in, out, conf)
 	if err != nil {
-		return Outcome{}, fmt.Errorf("ler PDF: %w", err)
+		return Outcome{}, err
 	}
 	if req.Page > rc.PageCount {
 		return Outcome{}, fmt.Errorf("%w: página %d de %d", domain.ErrPageRange, req.Page, rc.PageCount)
 	}
 
-	// PageBoundaries devolve uma entrada por página, na ordem. A MediaBox real, com origem,
-	// é o que as coordenadas precisam respeitar; PageDims daria só largura e altura.
-	pbs, err := rc.PageBoundaries(ctx, nil)
+	media, err := mediaDaPagina(ctx, rc, req.Page)
 	if err != nil {
-		return Outcome{}, fmt.Errorf("MediaBox: %w", err)
+		return Outcome{}, err
 	}
-	mb := pbs[req.Page-1].MediaBox()
-	if mb == nil {
-		return Outcome{}, errors.New("página sem MediaBox")
-	}
-	media := domain.Rect{X0: mb.LL.X, Y0: mb.LL.Y, X1: mb.UR.X, Y1: mb.UR.Y}
 
 	quads, err := domain.ParseQuads(req.Quads, media)
 	if err != nil {
@@ -134,6 +111,47 @@ func Annotate(in io.Reader, out io.ReadWriteSeeker, req Request) (Outcome, error
 		return Outcome{}, fmt.Errorf("anexar anotação: %w", err)
 	}
 	return Outcome{}, nil
+}
+
+// copiaEAbre copia o original para out e lê a estrutura do PDF pelo próprio out. Usado pela gravação
+// e pela exclusão: as duas precisam que a validação rode sobre os bytes que serão anexados.
+//
+// WHY ReadAndValidate e não ReadContext: só o caminho validado preenche PageCount. Sem isso a
+// contagem fica zero e toda página parece fora do documento.
+func copiaEAbre(ctx context.Context, in io.Reader, out io.ReadWriteSeeker, conf *model.Configuration) (*model.Context, error) {
+	// Lê um byte além do teto para detectar arquivo grande sem carregar o resto.
+	n, err := io.Copy(out, io.LimitReader(in, domain.ReadCapBytes))
+	if err != nil {
+		return nil, fmt.Errorf("copiar entrada: %w", err)
+	}
+	if err := domain.CheckFileSize(n); err != nil {
+		return nil, err
+	}
+	// Gancho de teste: no binário de produção é uma função vazia (testhook_default.go).
+	afterCopyHook()
+
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("voltar ao início: %w", err)
+	}
+	rc, err := api.ReadAndValidate(ctx, out, conf)
+	if err != nil {
+		return nil, fmt.Errorf("ler PDF: %w", err)
+	}
+	return rc, nil
+}
+
+// mediaDaPagina devolve a MediaBox real da página, com origem. WHY a MediaBox e não PageDims:
+// PageDims daria só largura e altura, e as coordenadas do pedido são absolutas na página.
+func mediaDaPagina(ctx context.Context, rc *model.Context, page int) (domain.Rect, error) {
+	pbs, err := rc.PageBoundaries(ctx, nil)
+	if err != nil {
+		return domain.Rect{}, fmt.Errorf("MediaBox: %w", err)
+	}
+	mb := pbs[page-1].MediaBox()
+	if mb == nil {
+		return domain.Rect{}, errors.New("página sem MediaBox")
+	}
+	return domain.Rect{X0: mb.LL.X, Y0: mb.LL.Y, X1: mb.UR.X, Y1: mb.UR.Y}, nil
 }
 
 // reescreve grava o PDF inteiro, com a anotação, em out. Só serve para versão efetiva < 1.4,

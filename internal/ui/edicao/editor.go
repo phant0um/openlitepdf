@@ -22,6 +22,10 @@ const (
 // ErrFerramenta é o erro de uma ferramenta fora das quatro conhecidas.
 var ErrFerramenta = errors.New("ferramenta desconhecida")
 
+// ErrIndicePendencia é o erro de remover uma pendência que não é criação: índice fora da lista ou
+// uma exclusão, que se desfaz com Desfaz.
+var ErrIndicePendencia = errors.New("essa pendência não pode ser removida direto")
+
 // ErrSemDuplicataPendente é o erro de confirmar ou cancelar quando nenhum save parou numa duplicata.
 var ErrSemDuplicataPendente = errors.New("nenhuma duplicata aguarda confirmação")
 
@@ -139,6 +143,39 @@ func (e *Editor) Adiciona(a domain.Annotation, paginas int, media domain.Rect) e
 		return err
 	}
 	return e.pilha.Push(a)
+}
+
+// Exclui põe na pendência a exclusão de uma anotação que já está no arquivo (AC19.4). Entra na mesma
+// pilha de desfazer da criação, então Desfaz a tira de volta. Nada muda no disco até Salvar. WHY não
+// valida a anotação de novo: ela veio do próprio arquivo, e a chave (página, tipo, quads, texto) é a
+// que o worker procura. Recusada enquanto um Grava roda, pelo mesmo motivo de Adiciona.
+func (e *Editor) Exclui(a domain.Annotation) error {
+	if e.gravando {
+		return ErrSalvandoEmAndamento
+	}
+	a.Excluir = true
+	return e.pilha.Push(a)
+}
+
+// RemovePendente tira da pendência a criação de índice i, que ainda não foi salva (AC19.7). É recusado
+// para uma exclusão: essa já é uma mudança registrada, e o jeito de desfazê-la é o Desfaz. WHY não entra
+// no desfazer: a criação nunca chegou ao arquivo, então tirá-la é só deixar de gravar.
+func (e *Editor) RemovePendente(i int) error {
+	if e.gravando {
+		return ErrSalvandoEmAndamento
+	}
+	items := e.pilha.Items()
+	if i < 0 || i >= len(items) || items[i].Excluir {
+		return ErrIndicePendencia
+	}
+	// WHY limpar a parada de duplicata: se a anotação removida era a que aguardava confirmação, a
+	// confirmação não pode sobrar para a próxima da fila.
+	if e.aguarda != nil && reflect.DeepEqual(*e.aguarda, items[i]) {
+		e.aguarda = nil
+		e.confirmada = false
+	}
+	e.pilha.RemoveAt(i)
+	return nil
 }
 
 // Desfaz e Refaz trocam a última mudança de pendência, como na pilha de edição. Recusados enquanto

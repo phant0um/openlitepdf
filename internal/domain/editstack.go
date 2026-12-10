@@ -36,6 +36,17 @@ func (s *EditStack) Undo() bool {
 	return true
 }
 
+// RemoveAt tira a pendência de índice i, sem passar pelo desfazer. WHY existe: excluir uma anotação
+// que ainda não foi salva só a tira da lista (AC19.7); não é uma mudança no arquivo, então não há o
+// que desfazer no disco. Índice fora da lista é recusado sem mexer em nada.
+func (s *EditStack) RemoveAt(i int) bool {
+	if i < 0 || i >= len(s.items) {
+		return false
+	}
+	s.items = append(s.items[:i:i], s.items[i+1:]...)
+	return true
+}
+
 // Redo refaz o último Undo. Simétrico ao Undo.
 func (s *EditStack) Redo() bool {
 	if len(s.redo) == 0 {

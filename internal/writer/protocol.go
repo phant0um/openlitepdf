@@ -47,6 +47,7 @@ type workerResponse struct {
 	Error     string `json:"error"`
 	Code      string `json:"code"`
 	Rewritten bool   `json:"rewritten"`
+	Removidas int    `json:"removidas"`
 }
 
 // checkResponse decide se a execução do filho foi um sucesso. Função pura para o teste
@@ -75,7 +76,7 @@ func checkResponse(raw []byte, nonce string, exitCode int) (worker.Outcome, erro
 
 	if exitCode == 0 {
 		if resp.OK {
-			return worker.Outcome{Rewritten: resp.Rewritten}, nil
+			return worker.Outcome{Rewritten: resp.Rewritten, Removidas: resp.Removidas}, nil
 		}
 		return worker.Outcome{}, fmt.Errorf("exit 0 com ok=false: %w", domain.ErrWorkerProtocol)
 	}

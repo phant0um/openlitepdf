@@ -162,6 +162,11 @@ type Annotation struct {
 	// não entra no /NM, então duas marcas da mesma área com cores diferentes continuam duplicata. É
 	// a regra que quer o usuário: a mesma marca na mesma área é a mesma anotação, em qualquer cor.
 	Cor CorDestaque
+	// Excluir marca a pendência como exclusão de uma anotação que já está no arquivo. WHY um campo
+	// e não um tipo novo: a pilha de desfazer guarda só Annotation, e a exclusão precisa entrar nela
+	// para o Cmd+Z cobri-la (AC19.4) sem mudar a API da pilha. A chave (página, tipo, quads, texto)
+	// é a mesma da criação, então o pedido de exclusão sai dos mesmos campos.
+	Excluir bool
 }
 
 // Validate aplica as regras de forma e conteúdo. Um tipo desconhecido é erro, e

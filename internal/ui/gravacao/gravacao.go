@@ -62,6 +62,11 @@ func (a *Adaptador) Grava(ctx context.Context, p edicao.Pedido) (edicao.Resposta
 		return edicao.Resposta{}, nil
 	}
 	if err != nil {
+		// WHY registrar no log: a chave que casa com mais de uma anotação não exclui nada (AC19.6 e
+		// Segurança). O usuário vê o erro, e o log guarda o caso para investigar o arquivo.
+		if errors.Is(err, domain.ErrChaveAmbigua) {
+			log.Printf("exclusão em %s recusada: %v", a.Caminho, err)
+		}
 		return edicao.Resposta{}, err
 	}
 	if res.Duplicate {
@@ -109,6 +114,9 @@ func pedidoDe(a domain.Annotation, agora time.Time) (worker.Request, error) {
 		// WHY a cor vai como índice: o pedido é JSON e o worker decide o RGB. Zero (sem cor) segue como zero.
 		Cor:  int(a.Cor),
 		Date: "D:" + agora.UTC().Format("20060102150405") + "Z",
+		// WHY o flag vai junto: a exclusão usa a mesma chave da criação, e o worker decide o que fazer
+		// pelo Excluir. O pedido não ganha caminho de arquivo nem campo novo.
+		Excluir: a.Excluir,
 	}, nil
 }
 
