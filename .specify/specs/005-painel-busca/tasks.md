@@ -5,7 +5,7 @@ ID na mensagem.
 
 - [x] T501 → none. US20: `Antes`, `Termo` e `Depois` em `SearchHit`; `janelaTrecho` pura;
   saneamento no adapter; fake preenche. AC20.1–AC20.4.
-- [ ] T502 → T501. US22: `busca.MontaLista` pura, com grupos, marca da atual e teto.
+- [x] T502 → T501. US22: `busca.MontaLista` pura, com grupos, marca da atual e teto.
   AC22.1, AC22.5, AC22.6.
 - [ ] T503 → T502. US21 e US22 na tela: painel à esquerda, campo e botões no topo, lista
   clicável, rolagem até a linha atual, largura com dois painéis. AC21.1–AC21.7,

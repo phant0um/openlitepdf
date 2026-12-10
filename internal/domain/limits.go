@@ -52,6 +52,10 @@ const (
 	// linha do painel de busca junto com o termo; mais que isso seria cortado no desenho.
 	ContextoBusca = 40
 
+	// Teto de linhas da lista do painel de busca (AC22.5). O motor pode devolver até 10.000
+	// ocorrências; desenhar todas a cada quadro pesaria. O contador continua contando todas.
+	MaxSearchListed = 500
+
 	// Decimal (10^6) porque megapixel é a unidade que o usuário lê em medidores de câmera.
 	// Pixels, não bytes: o custo de renderizar cresce com a área.
 	MaxRenderPixels int64 = 64_000_000

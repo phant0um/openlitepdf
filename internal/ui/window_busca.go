@@ -187,7 +187,7 @@ func deveAplicarBusca(geracaoAtual, geracaoDaBusca uint64) bool {
 func ocorrenciasDe(hits []engine.SearchHit) []busca.Ocorrencia {
 	out := make([]busca.Ocorrencia, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, busca.Ocorrencia{Pagina: h.Page, Rects: h.Rects})
+		out = append(out, busca.Ocorrencia{Pagina: h.Page, Rects: h.Rects, Antes: h.Antes, Termo: h.Termo, Depois: h.Depois})
 	}
 	return out
 }

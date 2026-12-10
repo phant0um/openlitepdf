@@ -10,6 +10,9 @@ import "openlitepdf/internal/domain"
 type Ocorrencia struct {
 	Pagina int
 	Rects  []domain.Rect
+	// Antes, Termo e Depois são o texto em volta da ocorrência, já saneado pelo motor (AC20.1).
+	// Só a lista do painel usa; o salto e o realce usam Pagina e Rects.
+	Antes, Termo, Depois string
 }
 
 // Estado é a busca corrente. Zero value é "sem busca": termo vazio e nenhuma ocorrência.
@@ -61,6 +64,17 @@ func (e *Estado) Atual() (Ocorrencia, bool) {
 		return Ocorrencia{}, false
 	}
 	return e.hits[e.indice], true
+}
+
+// Escolhe torna atual a ocorrência i (base 0), para o clique numa linha da lista (AC22.3). Devolve
+// falso, sem mudar nada, para i fora da lista: um clique atrasado numa lista que já mudou não pode
+// apontar para uma ocorrência que não existe mais.
+func (e *Estado) Escolhe(i int) bool {
+	if i < 0 || i >= len(e.hits) {
+		return false
+	}
+	e.indice = i
+	return true
 }
 
 // Proxima avança uma ocorrência e, no fim, volta à primeira. A volta é o comportamento
