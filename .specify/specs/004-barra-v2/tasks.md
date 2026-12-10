@@ -13,5 +13,5 @@ ID na mensagem.
 - [x] T405 → T403. US17: quatro cores, amostras na barra, `/C` no worker. AC17.1–AC17.5.
 - [x] T406 → T405. US19: botão Selecionar, seleção de Anotação, Delete, desfazer, remoção
   no worker com o Popup filho. AC19.1–AC19.7.
-- [ ] T407 → T406. Revisão de segurança (shield) do diff da 004 e verify-report com o
+- [x] T407 → T406. Revisão de segurança (shield) do diff da 004 e verify-report com o
   checklist manual.

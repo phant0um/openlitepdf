@@ -1150,3 +1150,12 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
   - Checklist manual da UI: Cmd+Shift+C, "Copiar como citação", NSSavePanel real e nome padrão do arquivo.
   - Render real dos escapes no Obsidian e teste com App Sandbox.
   - AC12.4 parcial: 5 s por página e teto de memória das vizinhas não medidos (só 64 MP provado).
+
+## 2026-12-10 — T406 fechada, fix de teclado, T407
+
+- **Fase / checkpoint:** spec 004 com todas as tasks feitas (T401–T407). A checagem humana ainda está pendente: goldens, checklist manual e ADR 0006 Emenda 3.
+- **Feito:** fix do teclado (c157cee): a tag da janela não registrava `key.FocusFilter`, e nenhuma tecla sem Cmd chegava ao keymap. Revisão de segurança T407: a primeira passada deu FAIL, com 3 achados médios. Os achados 1–4 e 6 foram corrigidos (13a0d89), e a segunda passada deu PASS com ressalvas. Relatório em `docs/verify-report-v04.md`.
+- **Evidência:** `make lint`, `make ci`, `make integration` e `go test -race ./... -count=1` com exit 0. Os testes novos reprovam com o mutante de cada fix. Michel confirmou no app que o Backspace apaga a marca selecionada.
+- **Bloqueio:** nenhum técnico. Aguardam humano: goldens, o checklist da seção 3 do relatório e a Emenda 3 do ADR 0006.
+- **Próximo passo:** escolha de Michel. Candidatos: o TOCTOU do cache no render (achado 5); os nomes de tecla do keymap ("Right" contra o "→" do Gio), que exige liberar teste commitado; a impressão sem `Esconder`.
+- **Lição:** o atalho com Cmd passava pelo menu nativo e escondia que o roteador do Gio não entregava tecla nenhuma à janela. Teste de teclado tem de passar pelo `input.Router` real.
