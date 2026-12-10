@@ -503,7 +503,13 @@ func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 		// WHY o FocusFilter: o Gio só mantém o foco numa tag que se declara focável. Sem ele, o
 		// roteador tira o foco da janela a cada quadro, o filtro abaixo nunca casa e toda tecla sem
 		// Cmd some (Backspace, setas, H, U, Esc). O FocusEvent que ele traz é ignorado pelo laço.
-		ev, ok := src.Event(key.FocusFilter{Target: &e.raiz}, key.Filter{Focus: &e.raiz})
+		//
+		// WHY Optional com todos os modificadores: o Gio só entrega a tecla se cada modificador apertado
+		// estiver em Required ou Optional. Sem isto, Cmd+Up, Cmd+Down e qualquer atalho com Cmd que não
+		// está no menu nativo nunca chegavam; quem decide se a combinação vale é o keymap, não o filtro.
+		// Atalho que está no menu não dispara duas vezes: o AppKit consome o keyEquivalent antes de a
+		// tecla chegar à view do Gio.
+		ev, ok := src.Event(key.FocusFilter{Target: &e.raiz}, key.Filter{Focus: &e.raiz, Optional: todosMods})
 		if !ok {
 			return
 		}
@@ -511,7 +517,7 @@ func (e *estado) tratarTeclas(src input.Source, foco domain.Focus) {
 		if !ok || ke.State != key.Press {
 			continue
 		}
-		act, ok := e.km.Resolve(domain.Key{Mods: modsDe(ke.Modifiers), Name: string(ke.Name)}, foco)
+		act, ok := e.km.Resolve(domain.Key{Mods: modsDe(ke.Modifiers), Name: nomeDoDominio(ke.Name)}, foco)
 		if !ok {
 			continue
 		}
@@ -875,6 +881,35 @@ func Texto(id string) string {
 
 // modsDe converte os modificadores do Gio para o bitmask do domínio. Só os quatro que o
 // keymap usa; o resto do Gio não tem significado no app.
+// nomesDoGio liga o nome-símbolo que o Gio dá às teclas especiais ao nome de palavra que o keymap do
+// domínio usa. WHY traduzir aqui e não trocar os nomes do domínio: o domínio não conhece o Gio, e o
+// menu nativo (macbridge) também lê "Right", "Escape" etc. para montar o keyEquivalent. Sem esta
+// tabela, setas, Home, End, PageUp, PageDown e Escape chegavam como "→", "⇱", "⎋" e o keymap não
+// achava ação nenhuma.
+// todosMods são os modificadores que o filtro da janela deixa passar (ver tratarTeclas).
+const todosMods = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
+
+var nomesDoGio = map[key.Name]string{
+	key.NameLeftArrow:  "Left",
+	key.NameRightArrow: "Right",
+	key.NameUpArrow:    "Up",
+	key.NameDownArrow:  "Down",
+	key.NameHome:       "Home",
+	key.NameEnd:        "End",
+	key.NamePageUp:     "PageUp",
+	key.NamePageDown:   "PageDown",
+	key.NameEscape:     "Escape",
+}
+
+// nomeDoDominio devolve o nome que o keymap entende. Tecla fora da tabela (letra, "⌫", "⌦") passa
+// como veio: o keymap já usa o nome do Gio para elas.
+func nomeDoDominio(n key.Name) string {
+	if d, ok := nomesDoGio[n]; ok {
+		return d
+	}
+	return string(n)
+}
+
 func modsDe(m key.Modifiers) domain.Mod {
 	var out domain.Mod
 	if m.Contain(key.ModCommand) {
