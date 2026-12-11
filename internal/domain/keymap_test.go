@@ -19,6 +19,8 @@ var todasAcoes = []Action{
 	ActTogglePanel,
 	// v0.4 (AC19.3): excluir a Anotação selecionada, Delete. Liberado por Michel em 2026-12-09.
 	ActDeleteAnnot,
+	// v0.5 (AC23.1): mostrar e esconder o painel de busca, Cmd+Shift+F. Liberado por Michel em 2026-12-10.
+	ActToggleSearchPanel,
 }
 
 // indiceDe acha a posição do binding de uma ação. Os negativos plantados mexem nele
@@ -52,16 +54,17 @@ func TestDefaultKeymapTemAsVinteESeisAcoes(t *testing.T) {
 	for _, b := range DefaultKeymap() {
 		presentes[b.Action] = true
 	}
-	if len(todasAcoes) != 28 {
-		t.Fatalf("lista de teste tem %d ações, quer 28", len(todasAcoes))
+	// 29 desde a v0.5 (AC23.1, painel de busca). Liberado por Michel em 2026-12-10.
+	if len(todasAcoes) != 29 {
+		t.Fatalf("lista de teste tem %d ações, quer 29", len(todasAcoes))
 	}
 	for _, a := range todasAcoes {
 		if !presentes[a] {
 			t.Errorf("ação %v sem binding no default", a)
 		}
 	}
-	if len(presentes) != 28 {
-		t.Errorf("default tem %d ações distintas, quer 28", len(presentes))
+	if len(presentes) != 29 {
+		t.Errorf("default tem %d ações distintas, quer 29", len(presentes))
 	}
 }
 

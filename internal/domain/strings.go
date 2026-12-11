@@ -121,6 +121,7 @@ var UITexts = []UIText{
 	{"menu_visualizar_proxima", Label, "Próxima ocorrência"},
 	{"menu_visualizar_anterior", Label, "Ocorrência anterior"},
 	{"menu_visualizar_painel", Label, "Painel de Anotações"},
+	{"menu_visualizar_painel_busca", Label, "Painel de busca"},
 	{"menu_ir", Label, "Ir"},
 	{"menu_ir_pagina_seguinte", Label, "Página seguinte"},
 	{"menu_ir_pagina_anterior", Label, "Página anterior"},

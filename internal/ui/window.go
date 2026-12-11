@@ -634,6 +634,19 @@ func (e *estado) aplicaAcao(act domain.Action) {
 	}
 	// WHY antes da edição e sem e.mu: mostrar o painel é só layout. O valor é atômico, então alternar não
 	// precisa da trava que o modelo usa (trava_test.go). Invalidate acorda o quadro para a mudança aparecer.
+	// WHY o mesmo caminho do botão (AC23.2): atalho, menu e barra chegam aqui por dispara, então os três
+	// alternam igual. Fechar limpa a busca (fechaBusca); abrir põe o foco no campo (abreBusca).
+	if act == domain.ActToggleSearchPanel {
+		e.mu.Lock()
+		fecha := buscaAlternaFecha(e.buscaAberta)
+		e.mu.Unlock()
+		if fecha {
+			e.fechaBusca()
+		} else {
+			e.abreBusca()
+		}
+		return
+	}
 	if act == domain.ActTogglePanel {
 		alternaPainel(&e.painelVisivel)
 		e.w.Invalidate()

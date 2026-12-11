@@ -23,7 +23,8 @@ func TestToolbarItemsOrdemEGrupos(t *testing.T) {
 		{GrupoAnotacao, ActNote, "barra_nota"},
 		{GrupoEdicao, ActUndo, "menu_editar_desfazer"},
 		{GrupoEdicao, ActRedo, "menu_editar_refazer"},
-		{GrupoSaida, ActFind, "menu_visualizar_buscar"},
+		// v0.5 (AC21.4): o botão de busca alterna o painel. Liberado por Michel em 2026-12-10.
+		{GrupoSaida, ActToggleSearchPanel, "menu_visualizar_painel_busca"},
 		{GrupoSaida, ActCopyCitation, "menu_editar_copiar_citacao"},
 		{GrupoSaida, ActExportAnnots, "menu_arquivo_exportar_anotacoes"},
 		// v0.4 (AC18.1). Edição liberada por Michel em 2026-12-09.

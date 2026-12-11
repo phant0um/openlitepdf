@@ -382,7 +382,7 @@ func acaoHabilitadaEm(a domain.Action, s estadoAcoes) bool {
 	case domain.ActDeleteAnnot:
 		return s.temDocumento && s.temAnotSel
 	case domain.ActPrevPage, domain.ActNextPage, domain.ActZoomOut, domain.ActZoomIn,
-		domain.ActHighlight, domain.ActUnderline, domain.ActNote, domain.ActFind, domain.ActExportAnnots, domain.ActPrint,
+		domain.ActHighlight, domain.ActUnderline, domain.ActNote, domain.ActFind, domain.ActToggleSearchPanel, domain.ActExportAnnots, domain.ActPrint,
 		domain.ActNextMatch, domain.ActPrevMatch:
 		return s.temDocumento
 	}

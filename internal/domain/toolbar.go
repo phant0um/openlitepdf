@@ -58,7 +58,8 @@ func ToolbarItems() []ToolbarItem {
 		{GrupoEdicao, ActUndo, "menu_editar_desfazer"},
 		{GrupoEdicao, ActRedo, "menu_editar_refazer"},
 
-		{GrupoSaida, ActFind, "menu_visualizar_buscar"},
+		// O botão de busca alterna o painel (AC21.4), em vez de só abrir: o mesmo clique fecha.
+		{GrupoSaida, ActToggleSearchPanel, "menu_visualizar_painel_busca"},
 		{GrupoSaida, ActCopyCitation, "menu_editar_copiar_citacao"},
 		{GrupoSaida, ActExportAnnots, "menu_arquivo_exportar_anotacoes"},
 		// No fim do grupo Saída (AC18.1): o painel é a última coisa da barra, e o fim do grupo não muda

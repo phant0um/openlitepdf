@@ -15,6 +15,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
+	"openlitepdf/internal/domain"
 	"openlitepdf/internal/ui/busca"
 )
 
@@ -241,5 +242,27 @@ func TestCliqueNaPaginaTiraFocoDoCampo(t *testing.T) {
 	clica(esq + 300)
 	if r.Source().Focused(&e.campoBusca) || !r.Source().Focused(&e.raiz) {
 		t.Fatal("clique na Página: o foco ficou no campo; Backspace apagaria a busca")
+	}
+}
+
+// TestAlternaPainelBusca (AC23.2): o atalho, o menu e o botão da barra usam a mesma decisão. Painel
+// aberto fecha; fechado abre. Negativo plantado: devolver sempre false nunca fecha e reprova.
+func TestAlternaPainelBusca(t *testing.T) {
+	if !buscaAlternaFecha(true) {
+		t.Fatal("painel aberto: alternar devia fechar")
+	}
+	if buscaAlternaFecha(false) {
+		t.Fatal("painel fechado: alternar devia abrir")
+	}
+}
+
+// TestToggleSearchPanelPedeDocumento: sem documento não há o que buscar, então o botão e o item de
+// menu ficam apagados, como o Buscar. Com documento ficam ativos.
+func TestToggleSearchPanelPedeDocumento(t *testing.T) {
+	if acaoHabilitadaEm(domain.ActToggleSearchPanel, estadoAcoes{}) {
+		t.Fatal("painel de busca ativo sem documento")
+	}
+	if !acaoHabilitadaEm(domain.ActToggleSearchPanel, estadoAcoes{temDocumento: true}) {
+		t.Fatal("painel de busca apagado com documento")
 	}
 }

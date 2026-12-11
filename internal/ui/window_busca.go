@@ -48,6 +48,13 @@ func cmdFFecha(aberto, campoFocado bool) bool {
 	return aberto && campoFocado
 }
 
+// buscaAlternaFecha decide o Cmd+Shift+F, o item de menu e o botão da barra: painel aberto fecha,
+// escondido abre. WHY função própria: é a decisão que os três caminhos compartilham, e o teste a
+// prova sem precisar de janela.
+func buscaAlternaFecha(aberta bool) bool {
+	return aberta
+}
+
 // apagaRealceBusca tira a pintura das ocorrências da Página e deixa a lista (AC21.2).
 func (e *estado) apagaRealceBusca() {
 	e.mu.Lock()

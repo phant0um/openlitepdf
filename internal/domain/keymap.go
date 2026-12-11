@@ -97,6 +97,10 @@ const (
 	// ActDeleteAnnot exclui a Anotação escolhida com Selecionar (AC19.3): Delete e Backspace, e o item
 	// Editar > Excluir Anotação. Tem binding, então entra em requiredActions.
 	ActDeleteAnnot
+	// ActToggleSearchPanel mostra e esconde o painel de busca à esquerda (AC23.1), com Cmd+Shift+F. Tem
+	// binding, então entra em requiredActions. WHY separada do ActFind: Cmd+F abre e põe o foco no
+	// campo; esta só alterna o painel, como o botão da barra (AC21.4).
+	ActToggleSearchPanel
 )
 
 // requiredActions é o conjunto obrigatório do AC9.3. Está numa lista própria, e não
@@ -106,7 +110,7 @@ var requiredActions = []Action{
 	ActNextPage, ActPrevPage, ActHome, ActEnd, ActScrollUp, ActScrollDown,
 	ActZoomIn, ActZoomOut, ActZoomActual, ActHighlight, ActUnderline, ActNote,
 	ActUndo, ActRedo, ActCancelSelection, ActBack, ActForward, ActCopy, ActPrint,
-	ActCopyCitation, ActTogglePanel, ActDeleteAnnot,
+	ActCopyCitation, ActTogglePanel, ActDeleteAnnot, ActToggleSearchPanel,
 }
 
 // String devolve o nome estável em snake_case, usado em mensagens de erro e em
@@ -171,6 +175,8 @@ func (a Action) String() string {
 		return "toggle_panel"
 	case ActDeleteAnnot:
 		return "delete_annot"
+	case ActToggleSearchPanel:
+		return "toggle_search_panel"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
 }
@@ -236,6 +242,8 @@ func DefaultKeymap() []Binding {
 		// "Alt". Sem DocumentOnly: o painel não depende de foco, e a combinação não colide com nenhuma
 		// tecla de campo de texto.
 		{Action: ActTogglePanel, Primary: Key{ModCmd | ModAlt, "A"}},
+		// Sem DocumentOnly (AC23.1): com o foco no campo de busca, o mesmo atalho fecha o painel.
+		{Action: ActToggleSearchPanel, Primary: Key{ModCmd | ModShift, "F"}},
 		// Delete e Backspace (AC19.3). Os nomes são os do Gio: a tecla "apagar para trás" é "⌫" e a "apagar
 		// para frente" é "⌦". DocumentOnly: num campo de texto a tecla tem de apagar o caractere do campo.
 		{Action: ActDeleteAnnot, Primary: Key{Name: "⌫"}, Aliases: []Key{{Name: "⌦"}}, DocumentOnly: true},
