@@ -11,4 +11,4 @@ ID na mensagem.
   clicável, rolagem até a linha atual, largura com dois painéis. AC21.1–AC21.7,
   AC22.2–AC22.4.
 - [x] T504 → T503. US23: `ActToggleSearchPanel`, Cmd+Shift+F, item de menu. AC23.1–AC23.2.
-- [ ] T505 → T504. Teste manual no app e registro em `docs/progress.md`.
+- [x] T505 → T504. Teste manual no app e registro em `docs/progress.md`.

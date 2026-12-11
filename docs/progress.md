@@ -1167,3 +1167,14 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Evidência:** `go vet`, `go test -race ./... -count=1`, `make lint` (0 issues), `make fixtures-check` e a integração do pdfium com exit 0. Mutantes: 8 de 8 na T601, 3 de 3 na T602, 5 de 6 na T603. Sobrevive a guarda de faixa, que só age com caractere fora do plano básico. Busca no `perf-300p.pdf`: 38 ms para 26 ms com 300 ocorrências. Michel confirmou no app.
 - **Lacuna fechada de passagem:** nenhum teste cobria o teto de ocorrências da busca. `TestSearchPageRespeitaTeto` cobre agora.
 - **Lição:** a sonda com o motor real, antes da spec, mostrou o U+FFFE no trecho da lista. Esse defeito não estava no pedido.
+
+## 2026-12-10 — spec 005 fechada: painel de busca à esquerda
+
+- **Escopo:** spec 005 (`.specify/specs/005-painel-busca/`), T501–T505. Commits `94cd260..90ccb9f`, intercalados com a spec 006.
+- **Entregue:** a busca saiu da faixa de cima e virou um painel à esquerda, como o painel de Anotações. No topo ficam o campo, o contador e os botões Anterior e Próxima. Embaixo fica a lista, agrupada por Página, com o trecho de cada ocorrência e o termo em negrito. Clicar numa linha leva à ocorrência, e a lista rola para acompanhar a atual. O teto é de 500 linhas, com um aviso das que ficaram de fora. Esc no campo devolve o foco à Página e apaga o realce, e o painel continua aberto. Para alternar o painel: Cmd+Shift+F, o item Visualizar > "Painel de busca" ou o botão de busca da barra.
+- **Defeitos achados no teste no app (T503):**
+  - O marca-texto saía 280 dp à direita, porque o ponteiro não descontava o painel. Agora `larguraColunaBusca` serve ao desenho e ao clique.
+  - Backspace apagava a busca em vez da Anotação, porque o campo guardava o foco depois do clique na Página. Agora o clique na Página devolve o foco à janela.
+- **Evidência:** `go vet`, `go test -race ./... -count=1` e `make lint` (0 issues) com exit 0. Mutantes: todos reprovam na T501 e na T502, 13 de 13 na T503 e 7 de 7 na T504. Michel confirmou no app o painel, a lista, o marca-texto, o Backspace, o atalho, o menu e o botão.
+- **Testes commitados editados:** com a liberação do Michel em 2026-12-10, `keymap_test.go` (lista e contagem de 28 para 29 ações), `itens_test.go` e `toolbar_test.go`.
+- **Lição:** um painel novo à esquerda muda a origem da área da Página. Todo código que converte coordenada de janela em coordenada de Página precisa usar a mesma largura que o layout usa.
