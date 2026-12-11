@@ -8,4 +8,4 @@ ID na mensagem.
 - [x] T602 → T601. US26: o trecho troca U+FFFE por "-". AC26.1–AC26.2.
 - [x] T603 → T602. US25: `searchPage` lê o texto da Página e usa `Ocorrencias`; fixture
   `acentos.pdf`; fake usa `Ocorrencias`; medida no `perf-300p.pdf`. AC25.1–AC25.6.
-- [ ] T604 → T603. Teste manual no app e registro em `docs/progress.md`.
+- [x] T604 → T603. Teste manual no app e registro em `docs/progress.md`.

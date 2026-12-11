@@ -1159,3 +1159,11 @@ Atualizar no fim de toda sessão (File-as-Bus). A próxima sessão começa lendo
 - **Bloqueio:** nenhum técnico. Aguardam humano: goldens, o checklist da seção 3 do relatório e a Emenda 3 do ADR 0006.
 - **Próximo passo:** escolha de Michel. Candidatos: o TOCTOU do cache no render (achado 5); os nomes de tecla do keymap ("Right" contra o "→" do Gio), que exige liberar teste commitado; a impressão sem `Esconder`.
 - **Lição:** o atalho com Cmd passava pelo menu nativo e escondia que o roteador do Gio não entregava tecla nenhuma à janela. Teste de teclado tem de passar pelo `input.Router` real.
+
+## 2026-12-10 — spec 006 fechada: busca tolerante a acento, hífen e aspas
+
+- **Escopo:** spec 006 (`.specify/specs/006-busca-tolerante/`), T601–T604. Commits `b12124c..ad3b30e`. A spec nasceu da análise do pdf.js e do SumatraPDF. Só as regras de normalização da busca do pdf.js (Apache 2.0) serviram, reescritas em Go. O SumatraPDF (GPLv3, Win32, MuPDF) ficou de fora.
+- **Entregue:** `domain.Normaliza` e `domain.Ocorrencias` com mapa de índices. A busca do adapter lê o texto da Página uma vez e não usa mais `FPDFText_FindStart`. "acao" acha "ação", "prototipo" acha a palavra partida no fim da linha, e aspas retas acham aspas curvas. O trecho da lista mostra "proto-tipo" em vez do U+FFFE do PDFium. Fixture nova `acentos.pdf`.
+- **Evidência:** `go vet`, `go test -race ./... -count=1`, `make lint` (0 issues), `make fixtures-check` e a integração do pdfium com exit 0. Mutantes: 8 de 8 na T601, 3 de 3 na T602, 5 de 6 na T603. Sobrevive a guarda de faixa, que só age com caractere fora do plano básico. Busca no `perf-300p.pdf`: 38 ms para 26 ms com 300 ocorrências. Michel confirmou no app.
+- **Lacuna fechada de passagem:** nenhum teste cobria o teto de ocorrências da busca. `TestSearchPageRespeitaTeto` cobre agora.
+- **Lição:** a sonda com o motor real, antes da spec, mostrou o U+FFFE no trecho da lista. Esse defeito não estava no pedido.
