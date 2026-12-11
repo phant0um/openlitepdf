@@ -48,15 +48,15 @@ func baseRuntimeConfig() wazero.RuntimeConfig {
 }
 
 type runOpts struct {
-	file       string
-	dpi        int
-	pages      string // "1" = só a pág. 1; "all" = todas
-	passes     int
-	recycle    int // recria instância a cada N páginas renderizadas; 0 = nunca
-	cacheDir   string
-	memPages   uint32
-	ctxCancel  int // ms após o início do render para cancelar o contexto do pool; 0 = off
-	fsEmpty    bool
+	file      string
+	dpi       int
+	pages     string // "1" = só a pág. 1; "all" = todas
+	passes    int
+	recycle   int // recria instância a cada N páginas renderizadas; 0 = nunca
+	cacheDir  string
+	memPages  uint32
+	ctxCancel int // ms após o início do render para cancelar o contexto do pool; 0 = off
+	fsEmpty   bool
 }
 
 type runResult struct {
@@ -332,10 +332,10 @@ func cmdBench(args []string) {
 	must(err)
 
 	type sample struct {
-		res    runResult
+		res      runResult
 		childRSS int64
-		exit   string
-		stderr string
+		exit     string
+		stderr   string
 	}
 	var samples []sample
 	for i := 0; i < warm+n; i++ {
@@ -565,12 +565,12 @@ func cmdWasm(path string) {
 		counts = append(counts, sc)
 	}
 	emit(map[string]any{
-		"wasm_bytes":          len(raw),
-		"exports":             len(exports),
-		"name_section_funcs":  len(nameFns),
-		"custom_sections":     sections,
-		"contagem":            counts,
-		"exports_amostra":     head(exports, 12),
+		"wasm_bytes":               len(raw),
+		"exports":                  len(exports),
+		"name_section_funcs":       len(nameFns),
+		"custom_sections":          sections,
+		"contagem":                 counts,
+		"exports_amostra":          head(exports, 12),
 		"name_amostra_fxjs_v8_xfa": filterContains(nameFns, []string{"FXJS_", "v8", "XFA", "xfa", "fxjs"}, 25),
 	})
 }
